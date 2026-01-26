@@ -41,6 +41,14 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
             const level = engine.getCurrentZoomLevelDef();
             const detail = level.detail;
             
+            // If Pixi mode is active, hide the entire overlay layer
+            const renderMode = useGraphStore.getState().renderMode;
+            if (renderMode === 'pixi') {
+                overlayRef.current.style.display = 'none';
+                return;
+            }
+            overlayRef.current.style.display = 'block';
+
             const showMini = detail === 4;
             const showFull = detail === 5;
             

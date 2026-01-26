@@ -26,6 +26,8 @@ interface GraphState {
   // Controls
   isGroupingEnabled: boolean;
   toggleGrouping: () => void;
+  renderMode: import('../types').RenderMode;
+  setRenderMode: (mode: import('../types').RenderMode) => void;
 
   // Physics & Advanced Controls
   physicsConfig: PhysicsConfig;
@@ -97,6 +99,15 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     const engine = get().engine;
     if (engine) {
         engine.setGroupingEnabled(newState);
+    }
+  },
+
+  renderMode: 'react',
+  setRenderMode: (mode) => {
+    set({ renderMode: mode });
+    const engine = get().engine;
+    if (engine) {
+        engine.setRenderMode(mode);
     }
   },
 

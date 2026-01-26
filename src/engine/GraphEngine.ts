@@ -51,6 +51,9 @@ export class GraphEngine {
         this.cameraSystem = new CameraSystem(this.app, this.worldContainer);
         this.renderSystem = new RenderSystem(this.worldContainer);
         
+        // Init render mode from store
+        this.renderSystem.setRenderMode(useGraphStore.getState().renderMode, this.cameraSystem);
+
         // Input system needs access to hit testing which is now visual
         this.inputSystem = new InputSystem(
             this.app, 
@@ -178,6 +181,10 @@ export class GraphEngine {
         if (this.groupingField === field) return;
         this.groupingField = field;
         this.updateGroupStructure();
+    }
+
+    setRenderMode(mode: import('../types').RenderMode) {
+        this.renderSystem.setRenderMode(mode, this.cameraSystem);
     }
 
     updatePhysicsConfig(config: PhysicsConfig) {

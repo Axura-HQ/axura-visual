@@ -10,6 +10,9 @@ export const GraphControls: React.FC = () => {
     const isGroupingEnabled = useGraphStore(state => state.isGroupingEnabled);
     const toggleGrouping = useGraphStore(state => state.toggleGrouping);
 
+    const renderMode = useGraphStore(state => state.renderMode);
+    const setRenderMode = useGraphStore(state => state.setRenderMode);
+
     const physics = useGraphStore(state => state.physicsConfig);
     const setPhysics = useGraphStore(state => state.setPhysicsConfig);
 
@@ -56,6 +59,8 @@ export const GraphControls: React.FC = () => {
                 toggleGrouping={toggleGrouping}
                 groupingField={groupingField}
                 setGroupingField={setGroupingField}
+                renderMode={renderMode}
+                setRenderMode={setRenderMode}
                 physics={physics}
                 handlePhysicsChange={handlePhysicsChange}
                 resetPhysics={resetPhysics}

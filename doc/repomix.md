@@ -5,12 +5,10 @@ src/
     controls/
       GraphInspector.tsx
       PhysicsSlider.tsx
-    DevTools.tsx
     GraphCard.tsx
     GraphControls.tsx
     GraphOverlay.tsx
     MiniCard.tsx
-    Minimap.tsx
     WorkforceGraph.tsx
     ZoomControls.tsx
   engine/
@@ -21,8 +19,6 @@ src/
       PhysicsSystem.ts
       RenderSystem.ts
     GraphEngine.ts
-  hooks/
-    useMinimap.ts
   store/
     graphStore.ts
   utils/
@@ -210,6 +206,90 @@ export const PhysicsSlider: React.FC<PhysicsSliderProps> = ({ label, value, min,
 );
 ```
 
+## File: src/components/GraphCard.tsx
+```typescript
+import React from 'react';
+import { NodeData } from '../types';
+import { COLORS } from '../utils/constants';
+
+interface GraphCardProps {
+    node: NodeData;
+    style?: React.CSSProperties;
+    scale?: number;
+}
+
+export const GraphCard = React.forwardRef<HTMLDivElement, GraphCardProps>(({ node, style }, ref) => {
+    const colorHex = (COLORS as any)[node.type];
+    const colorString = `#${colorHex.toString(16).padStart(6, '0')}`;
+
+    return (
+        <div
+            ref={ref}
+            className="absolute top-0 left-0 w-[200px] -ml-[100px] -mt-[50px] pointer-events-none select-none transition-opacity duration-200"
+            style={style}
+        >
+            <div className="relative group bg-[#0f1217]/95 backdrop-blur-md rounded-lg border border-white/10 shadow-xl overflow-hidden">
+                {/* Top colored bar */}
+                <div
+                    className="h-1 w-full"
+                    style={{ backgroundColor: colorString }}
+                />
+
+                <div className="p-3">
+                    <div className="flex justify-between items-start mb-2">
+                        <span
+                            className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                            style={{
+                                color: colorString,
+                                backgroundColor: `${colorString}20`
+                            }}
+                        >
+                            {node.type}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                            <span className="text-[8px] text-gray-500 uppercase">{node.status}</span>
+                            <div
+                                className={`w-2 h-2 rounded-full ${node.status === 'active' ? 'animate-pulse' : ''}`}
+                                style={{ backgroundColor: colorString }}
+                            />
+                        </div>
+                    </div>
+
+                    <h3 className="text-white font-semibold text-xs leading-tight mb-2 truncate">
+                        {node.name}
+                    </h3>
+
+                    <div className="flex gap-3 mb-2 text-[9px] text-gray-400">
+                        <div>
+                            <span className="text-gray-500">Assignees: </span>
+                            <span className="text-white font-medium">{node.assignees}</span>
+                        </div>
+                        <div>
+                            <span className="text-gray-500">P</span>
+                            <span className="text-white font-medium">{node.priority}</span>
+                        </div>
+                        <div>
+                            <span className="text-white font-medium">{node.progress}%</span>
+                        </div>
+                    </div>
+
+                    <div className="relative h-1 w-full bg-gray-800/50 rounded-full overflow-hidden">
+                        <div
+                            className="absolute top-0 left-0 h-full rounded-full"
+                            style={{
+                                width: `${node.progress}%`,
+                                backgroundColor: colorString
+                            }}
+                        />
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+});
+GraphCard.displayName = 'GraphCard';
+```
+
 ## File: src/components/GraphOverlay.tsx
 ```typescript
 import { forwardRef } from 'react';
@@ -255,6 +335,70 @@ export const GraphOverlay = forwardRef<HTMLDivElement, GraphOverlayProps>(({ nod
 GraphOverlay.displayName = 'GraphOverlay';
 ```
 
+## File: src/components/MiniCard.tsx
+```typescript
+import React from 'react';
+import { NodeData } from '../types';
+import { COLORS } from '../utils/constants';
+import { getTypeIcon } from '../utils/helpers';
+
+interface MiniCardProps {
+    node: NodeData;
+    style?: React.CSSProperties;
+}
+
+export const MiniCard = React.forwardRef<HTMLDivElement, MiniCardProps>(({ node, style }, ref) => {
+    const colorHex = (COLORS as any)[node.type];
+    const colorString = `#${colorHex.toString(16).padStart(6, '0')}`;
+
+    return (
+        <div
+            ref={ref}
+            className="absolute top-0 left-0 w-[140px] -ml-[70px] -mt-[24px] pointer-events-none select-none transition-opacity duration-200"
+            style={style}
+        >
+            <div className="relative group bg-[#0f1217]/90 backdrop-blur-sm rounded-lg border border-white/10 shadow-lg overflow-hidden">
+                {/* Colored left edge */}
+                <div 
+                    className="absolute left-0 top-0 bottom-0 w-1" 
+                    style={{ backgroundColor: colorString }} 
+                />
+                
+                <div className="px-3 py-2 pl-4 flex items-center gap-2">
+                    {/* Icon */}
+                    <div 
+                        className="text-lg leading-none"
+                        style={{ color: colorString }}
+                    >
+                        {getTypeIcon(node.type)}
+                    </div>
+                    
+                    {/* Content */}
+                    <div className="flex-1 min-w-0">
+                        <div className="text-white text-xs font-medium truncate leading-tight">
+                            {node.name}
+                        </div>
+                        <div 
+                            className="text-[9px] font-mono uppercase tracking-wider mt-0.5"
+                            style={{ color: colorString }}
+                        >
+                            {node.type}
+                        </div>
+                    </div>
+                    
+                    {/* Status dot */}
+                    <div 
+                        className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${node.status === 'active' ? 'animate-pulse' : ''}`}
+                        style={{ backgroundColor: colorString }}
+                    />
+                </div>
+            </div>
+        </div>
+    );
+});
+MiniCard.displayName = 'MiniCard';
+```
+
 ## File: src/engine/systems/CameraSystem.ts
 ```typescript
 import * as PIXI from 'pixi.js';
@@ -278,12 +422,15 @@ export class CameraSystem {
     constructor(app: PIXI.Application, worldContainer: PIXI.Container) {
         this.app = app;
         this.worldContainer = worldContainer;
-        this.zoomCenter = { x: app.screen.width / 2, y: app.screen.height / 2 };
-        
+    }
+
+    init() {
+        this.zoomCenter = { x: this.app.screen.width / 2, y: this.app.screen.height / 2 };
+
         // Initial set
         this.worldContainer.scale.set(0.5);
-        this.worldContainer.x = app.screen.width / 2;
-        this.worldContainer.y = app.screen.height / 2;
+        this.worldContainer.x = this.app.screen.width / 2;
+        this.worldContainer.y = this.app.screen.height / 2;
     }
 
     setZoom(zoom: number, centerX = this.app.screen.width / 2, centerY = this.app.screen.height / 2) {
@@ -1319,147 +1466,6 @@ export class RenderSystem {
 }
 ```
 
-## File: src/hooks/useMinimap.ts
-```typescript
-import { useEffect, useRef, useState } from 'react';
-import { COLORS } from '../utils/constants';
-import { useGraphStore } from '../store/graphStore';
-
-export const useMinimap = (expanded: boolean) => {
-    const data = useGraphStore(state => state.data);
-    const engine = useGraphStore(state => state.engine);
-    
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    const animationRef = useRef<number>();
-    
-    const [position, setPosition] = useState({ x: 0, y: 0 });
-    const minimapDragStart = useRef({ x: 0, y: 0 });
-    const positionStart = useRef({ x: 0, y: 0 });
-    
-    const transformRef = useRef<{
-        scale: number;
-        offsetX: number;
-        offsetY: number;
-        bounds: { minX: number; minY: number; maxX: number; maxY: number };
-    }>({ scale: 1, offsetX: 0, offsetY: 0, bounds: { minX: 0, minY: 0, maxX: 0, maxY: 0 } });
-    
-    useEffect(() => {
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-        
-        const width = expanded ? 300 : 200;
-        const height = expanded ? 200 : 150;
-        
-        canvas.width = width * window.devicePixelRatio;
-        canvas.height = height * window.devicePixelRatio;
-        canvas.style.width = `${width}px`;
-        canvas.style.height = `${height}px`;
-        
-        ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
-        
-        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        if (data.nodes.length > 0) {
-            data.nodes.forEach(node => {
-                minX = Math.min(minX, node.x);
-                minY = Math.min(minY, node.y);
-                maxX = Math.max(maxX, node.x);
-                maxY = Math.max(maxY, node.y);
-            });
-        } else {
-            minX = -100; minY = -100; maxX = 100; maxY = 100;
-        }
-        
-        const padding = 50;
-        const contentWidth = maxX - minX + padding * 2;
-        const contentHeight = maxY - minY + padding * 2;
-        const margin = 20;
-        const scale = Math.min((width - margin * 2) / contentWidth, (height - margin * 2) / contentHeight);
-        
-        const offsetX = (width - contentWidth * scale) / 2 - minX * scale + padding * scale;
-        const offsetY = (height - contentHeight * scale) / 2 - minY * scale + padding * scale;
-        
-        transformRef.current = { scale, offsetX, offsetY, bounds: { minX, minY, maxX, maxY } };
-        
-        const render = () => {
-            ctx.clearRect(0, 0, width, height);
-            ctx.fillStyle = 'rgba(10, 12, 15, 0.5)';
-            ctx.fillRect(0, 0, width, height);
-            
-            data.nodes.forEach(node => {
-                const cx = node.x * scale + offsetX;
-                const cy = node.y * scale + offsetY;
-                if (cx < -5 || cx > width + 5 || cy < -5 || cy > height + 5) return;
-                
-                const colorHex = (COLORS as any)[node.type];
-                const colorString = `#${colorHex.toString(16).padStart(6, '0')}`;
-                ctx.beginPath();
-                ctx.arc(cx, cy, expanded ? 3 : 2, 0, Math.PI * 2);
-                ctx.fillStyle = colorString;
-                ctx.fill();
-            });
-            
-            if (engine && engine.app.renderer) {
-                const wt = engine.getWorldTransform();
-                const vpX = (-wt.x / wt.scale) * scale + offsetX;
-                const vpY = (-wt.y / wt.scale) * scale + offsetY;
-                const vpW = (engine.app.screen.width / wt.scale) * scale;
-                const vpH = (engine.app.screen.height / wt.scale) * scale;
-                
-                ctx.strokeStyle = '#38bdba';
-                ctx.lineWidth = 1.5;
-                ctx.strokeRect(vpX, vpY, vpW, vpH);
-                ctx.fillStyle = 'rgba(56, 189, 186, 0.1)';
-                ctx.fillRect(vpX, vpY, vpW, vpH);
-            }
-            animationRef.current = requestAnimationFrame(render);
-        };
-        render();
-        return () => { if (animationRef.current) cancelAnimationFrame(animationRef.current); };
-    }, [data, engine, expanded]);
-
-    // Handlers... (drag, pan) - condensed for brevity but functional
-    const handleMinimapMouseDown = (e: React.MouseEvent) => {
-        minimapDragStart.current = { x: e.clientX, y: e.clientY };
-        positionStart.current = { ...position };
-        const mm = (ev: MouseEvent) => {
-            setPosition({
-                x: positionStart.current.x + (ev.clientX - minimapDragStart.current.x),
-                y: positionStart.current.y + (ev.clientY - minimapDragStart.current.y)
-            });
-        };
-        const mu = () => { window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); };
-        window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu);
-    };
-
-    const handleCanvasMouseDown = (e: React.MouseEvent) => {
-        if (!engine) return;
-        const start = { x: e.clientX, y: e.clientY };
-        const wStart = engine.getWorldTransform();
-        const mm = (ev: MouseEvent) => {
-            const dx = (ev.clientX - start.x) / transformRef.current.scale;
-            const dy = (ev.clientY - start.y) / transformRef.current.scale;
-            engine.worldContainer.x = wStart.x - dx * engine.currentZoom;
-            engine.worldContainer.y = wStart.y - dy * engine.currentZoom;
-        };
-        const mu = (ev: MouseEvent) => {
-            window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu);
-            if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 5) {
-                const rect = canvasRef.current!.getBoundingClientRect();
-                const wx = (ev.clientX - rect.left - transformRef.current.offsetX) / transformRef.current.scale;
-                const wy = (ev.clientY - rect.top - transformRef.current.offsetY) / transformRef.current.scale;
-                engine.panTo(wx, wy);
-            }
-        };
-        window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu);
-    };
-
-    return { canvasRef, position, handleMinimapMouseDown, handleCanvasMouseDown };
-};
-```
-
 ## File: src/utils/mockData.ts
 ```typescript
 import { GraphData, NodeData, EdgeData, GroupData } from '../types';
@@ -1526,329 +1532,6 @@ export const generateGraphData = (): GraphData => {
     
     return { nodes, edges, groups };
 };
-```
-
-## File: src/components/DevTools.tsx
-```typescript
-import React, { useEffect, useState, useRef } from 'react';
-import { useGraphStore } from '../store/graphStore';
-import { Activity, X, Bug, Cpu, Layers, MousePointer2, GripHorizontal } from 'lucide-react';
-
-export const DevTools: React.FC = () => {
-    const [isVisible, setIsVisible] = useState(false);
-    const [stats, setStats] = useState({ 
-        fps: 0, 
-        nodes: 0, 
-        edges: 0, 
-        zoom: 0,
-        groups: 0,
-        pointerX: 0,
-        pointerY: 0
-    });
-    
-    // Drag state
-    const [position, setPosition] = useState({ x: 0, y: 0 });
-    const dragStart = useRef({ x: 0, y: 0 });
-    const posStart = useRef({ x: 0, y: 0 });
-
-    const handleMouseDown = (e: React.MouseEvent) => {
-        e.preventDefault();
-        dragStart.current = { x: e.clientX, y: e.clientY };
-        posStart.current = { ...position };
-
-        const handleMouseMove = (e: MouseEvent) => {
-            const dx = e.clientX - dragStart.current.x;
-            const dy = e.clientY - dragStart.current.y;
-            setPosition({
-                x: posStart.current.x + dx,
-                y: posStart.current.y + dy
-            });
-        };
-
-        const handleMouseUp = () => {
-            window.removeEventListener('mousemove', handleMouseMove);
-            window.removeEventListener('mouseup', handleMouseUp);
-        };
-
-        window.addEventListener('mousemove', handleMouseMove);
-        window.addEventListener('mouseup', handleMouseUp);
-    };
-    
-    const engine = useGraphStore(state => state.engine);
-    const data = useGraphStore(state => state.data);
-    const requestRef = useRef<number>();
-
-    useEffect(() => {
-        if (!isVisible || !engine) return;
-
-        const updateStats = () => {
-            if (engine.app && engine.app.ticker) {
-                const worldPos = engine.worldContainer ? { x: engine.worldContainer.x, y: engine.worldContainer.y } : { x: 0, y: 0 };
-                
-                setStats({
-                    fps: Math.round(engine.app.ticker.FPS),
-                    nodes: data.nodes.length,
-                    edges: data.edges.length,
-                    zoom: parseFloat(engine.currentZoom.toFixed(2)),
-                    groups: engine.computedGroups.size,
-                    pointerX: Math.round(worldPos.x),
-                    pointerY: Math.round(worldPos.y)
-                });
-            }
-            requestRef.current = requestAnimationFrame(updateStats);
-        };
-
-        requestRef.current = requestAnimationFrame(updateStats);
-
-        return () => {
-            if (requestRef.current) cancelAnimationFrame(requestRef.current);
-        };
-    }, [isVisible, engine, data]);
-
-    if (!isVisible) {
-        return (
-            <button
-                onClick={() => setIsVisible(true)}
-                className="fixed bottom-4 left-4 z-50 p-2.5 bg-black/20 hover:bg-black/80 text-gray-500 hover:text-green-400 rounded-lg transition-all backdrop-blur-sm border border-transparent hover:border-green-500/30 active:scale-95 shadow-sm"
-                title="Open DevTools"
-            >
-                <Bug size={18} />
-            </button>
-        );
-    }
-
-    return (
-        <div 
-            className="fixed bottom-4 left-4 z-50 w-64 bg-[#0a0c0f]/95 border border-green-500/20 rounded-lg shadow-2xl backdrop-blur-md font-mono text-[10px] text-green-400 p-4 select-none animate-in slide-in-from-bottom-2 duration-200"
-            style={{ transform: `translate(${position.x}px, ${position.y}px)` }}
-        >
-            <div 
-                className="flex justify-between items-center mb-3 pb-2 border-b border-green-500/20 cursor-grab active:cursor-grabbing"
-                onMouseDown={handleMouseDown}
-            >
-                <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-xs">
-                    <GripHorizontal size={14} className="text-green-500/30" />
-                    <Activity size={14} />
-                    Graph Stats
-                </div>
-                <button 
-                    onClick={() => setIsVisible(false)} 
-                    className="text-green-500/50 hover:text-green-400 transition-colors p-1"
-                    onMouseDown={(e) => e.stopPropagation()}
-                >
-                    <X size={14} />
-                </button>
-            </div>
-
-            <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-gray-500">
-                        <Cpu size={12} />
-                        <span>FPS</span>
-                    </div>
-                    <div className="flex items-baseline gap-1">
-                        <span className={`font-bold text-sm ${stats.fps < 30 ? 'text-red-500' : 'text-green-400'}`}>
-                            {stats.fps}
-                        </span>
-                        <span className="text-gray-600 text-[9px]">hz</span>
-                    </div>
-                </div>
-                
-                <div className="h-px bg-green-500/10 my-2" />
-
-                <div className="grid grid-cols-2 gap-x-4 gap-y-1">
-                    <div className="flex items-center justify-between">
-                        <span className="text-gray-500">Nodes</span>
-                        <span className="text-gray-300">{stats.nodes}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                        <span className="text-gray-500">Edges</span>
-                        <span className="text-gray-300">{stats.edges}</span>
-                    </div>
-                    <div className="flex items-center justify-between col-span-2">
-                        <div className="flex items-center gap-2 text-gray-500">
-                            <Layers size={12} />
-                            <span>Active Groups</span>
-                        </div>
-                        <span className="text-gray-300">{stats.groups}</span>
-                    </div>
-                </div>
-                
-                 <div className="h-px bg-green-500/10 my-2" />
-                 
-                <div className="flex items-center justify-between">
-                    <span className="text-gray-500">Zoom Level</span>
-                    <span className="text-gray-300">{stats.zoom.toFixed(2)}x</span>
-                </div>
-                <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-gray-500">
-                        <MousePointer2 size={12} />
-                        <span>World Offset</span>
-                    </div>
-                    <span className="text-gray-300 font-mono">
-                        {stats.pointerX}, {stats.pointerY}
-                    </span>
-                </div>
-                <div className="flex items-center justify-between">
-                    <span className="text-gray-500">Device Pixel Ratio</span>
-                    <span className="text-gray-300">{window.devicePixelRatio}x</span>
-                </div>
-            </div>
-            
-            <div className="mt-4 pt-2 border-t border-green-500/10 text-[9px] text-green-500/30 text-center uppercase tracking-widest font-semibold">
-                Workforce Graph Engine
-            </div>
-        </div>
-    );
-};
-```
-
-## File: src/components/GraphCard.tsx
-```typescript
-import React from 'react';
-import { NodeData } from '../types';
-import { COLORS } from '../utils/constants';
-
-interface GraphCardProps {
-    node: NodeData;
-    style?: React.CSSProperties;
-    scale?: number;
-}
-
-export const GraphCard = React.forwardRef<HTMLDivElement, GraphCardProps>(({ node, style }, ref) => {
-    const colorHex = (COLORS as any)[node.type];
-    const colorString = `#${colorHex.toString(16).padStart(6, '0')}`;
-
-    return (
-        <div
-            ref={ref}
-            className="absolute top-0 left-0 w-[200px] -ml-[100px] -mt-[50px] pointer-events-none select-none transition-opacity duration-200"
-            style={style}
-        >
-            <div className="relative group bg-[#0f1217]/95 backdrop-blur-md rounded-lg border border-white/10 shadow-xl overflow-hidden">
-                {/* Top colored bar */}
-                <div
-                    className="h-1 w-full"
-                    style={{ backgroundColor: colorString }}
-                />
-
-                <div className="p-3">
-                    <div className="flex justify-between items-start mb-2">
-                        <span
-                            className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
-                            style={{
-                                color: colorString,
-                                backgroundColor: `${colorString}20`
-                            }}
-                        >
-                            {node.type}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                            <span className="text-[8px] text-gray-500 uppercase">{node.status}</span>
-                            <div
-                                className={`w-2 h-2 rounded-full ${node.status === 'active' ? 'animate-pulse' : ''}`}
-                                style={{ backgroundColor: colorString }}
-                            />
-                        </div>
-                    </div>
-
-                    <h3 className="text-white font-semibold text-xs leading-tight mb-2 truncate">
-                        {node.name}
-                    </h3>
-
-                    <div className="flex gap-3 mb-2 text-[9px] text-gray-400">
-                        <div>
-                            <span className="text-gray-500">Assignees: </span>
-                            <span className="text-white font-medium">{node.assignees}</span>
-                        </div>
-                        <div>
-                            <span className="text-gray-500">P</span>
-                            <span className="text-white font-medium">{node.priority}</span>
-                        </div>
-                        <div>
-                            <span className="text-white font-medium">{node.progress}%</span>
-                        </div>
-                    </div>
-
-                    <div className="relative h-1 w-full bg-gray-800/50 rounded-full overflow-hidden">
-                        <div
-                            className="absolute top-0 left-0 h-full rounded-full"
-                            style={{
-                                width: `${node.progress}%`,
-                                backgroundColor: colorString
-                            }}
-                        />
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
-});
-GraphCard.displayName = 'GraphCard';
-```
-
-## File: src/components/MiniCard.tsx
-```typescript
-import React from 'react';
-import { NodeData } from '../types';
-import { COLORS } from '../utils/constants';
-import { getTypeIcon } from '../utils/helpers';
-
-interface MiniCardProps {
-    node: NodeData;
-    style?: React.CSSProperties;
-}
-
-export const MiniCard = React.forwardRef<HTMLDivElement, MiniCardProps>(({ node, style }, ref) => {
-    const colorHex = (COLORS as any)[node.type];
-    const colorString = `#${colorHex.toString(16).padStart(6, '0')}`;
-
-    return (
-        <div
-            ref={ref}
-            className="absolute top-0 left-0 w-[140px] -ml-[70px] -mt-[24px] pointer-events-none select-none transition-opacity duration-200"
-            style={style}
-        >
-            <div className="relative group bg-[#0f1217]/90 backdrop-blur-sm rounded-lg border border-white/10 shadow-lg overflow-hidden">
-                {/* Colored left edge */}
-                <div 
-                    className="absolute left-0 top-0 bottom-0 w-1" 
-                    style={{ backgroundColor: colorString }} 
-                />
-                
-                <div className="px-3 py-2 pl-4 flex items-center gap-2">
-                    {/* Icon */}
-                    <div 
-                        className="text-lg leading-none"
-                        style={{ color: colorString }}
-                    >
-                        {getTypeIcon(node.type)}
-                    </div>
-                    
-                    {/* Content */}
-                    <div className="flex-1 min-w-0">
-                        <div className="text-white text-xs font-medium truncate leading-tight">
-                            {node.name}
-                        </div>
-                        <div 
-                            className="text-[9px] font-mono uppercase tracking-wider mt-0.5"
-                            style={{ color: colorString }}
-                        >
-                            {node.type}
-                        </div>
-                    </div>
-                    
-                    {/* Status dot */}
-                    <div 
-                        className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${node.status === 'active' ? 'animate-pulse' : ''}`}
-                        style={{ backgroundColor: colorString }}
-                    />
-                </div>
-            </div>
-        </div>
-    );
-});
-MiniCard.displayName = 'MiniCard';
 ```
 
 ## File: src/index.css
@@ -2168,23 +1851,6 @@ export function getConvexHull(points: {x: number, y: number}[]): {x: number, y: 
 }
 ```
 
-## File: src/main.tsx
-```typescript
-import React from 'react';
-import ReactDOM from 'react-dom/client';
-import { WorkforceGraph } from './components/WorkforceGraph';
-import { generateGraphData } from './utils/mockData';
-import './index.css';
-
-const data = generateGraphData();
-
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <WorkforceGraph data={data} />
-  </React.StrictMode>,
-);
-```
-
 ## File: src/components/ZoomControls.tsx
 ```typescript
 import React from 'react';
@@ -2248,141 +1914,21 @@ export { useGraphStore } from './store/graphStore';
 export * from './types';
 ```
 
-## File: src/components/GraphControls.tsx
+## File: src/main.tsx
 ```typescript
-import React, { useState } from 'react';
-import { useGraphStore } from '../store/graphStore';
-import { Settings } from 'lucide-react';
-import { PhysicsConfig } from '../types';
-import { GraphInspector } from './controls/GraphInspector';
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import { WorkforceGraph } from './components/WorkforceGraph';
+import { generateGraphData } from './utils/mockData';
+import './index.css';
 
-export const GraphControls: React.FC = () => {
-    const [isOpen, setIsOpen] = useState(false);
+const data = generateGraphData();
 
-    const isGroupingEnabled = useGraphStore(state => state.isGroupingEnabled);
-    const toggleGrouping = useGraphStore(state => state.toggleGrouping);
-
-    const physics = useGraphStore(state => state.physicsConfig);
-    const setPhysics = useGraphStore(state => state.setPhysicsConfig);
-
-    const groupingField = useGraphStore(state => state.groupingField);
-    const setGroupingField = useGraphStore(state => state.setGroupingField);
-
-    const handlePhysicsChange = (key: keyof PhysicsConfig, value: number) => {
-        setPhysics({ [key]: value });
-    };
-
-    const resetPhysics = () => {
-        setPhysics({
-            gravity: 0.3,
-            friction: 0.75,
-            repulsion: 0.4,
-            stiffness: 0.05,
-            collisionRadius: 80,
-            groupingForce: 0.5,
-            groupDistance: 100,
-            orbitSpeed: 1.0
-        });
-    };
-
-    return (
-        <>
-            <div className="fixed top-4 left-4 z-50 flex gap-2">
-                <button
-                    onClick={() => setIsOpen(!isOpen)}
-                    className={`flex items-center gap-2 px-3 py-2 rounded-lg border backdrop-blur-md transition-all shadow-lg text-xs font-bold tracking-wider uppercase ${
-                        isOpen
-                        ? 'bg-graph-teal/10 border-graph-teal text-graph-teal shadow-[0_0_15px_rgba(56,189,186,0.2)]'
-                        : 'bg-graph-panel border-white/10 text-graph-muted hover:border-white/30'
-                    }`}
-                >
-                    <Settings size={14} />
-                    <span className="hidden md:inline">Controls</span>
-                </button>
-            </div>
-
-            <GraphInspector
-                isOpen={isOpen}
-                onClose={() => setIsOpen(false)}
-                isGroupingEnabled={isGroupingEnabled}
-                toggleGrouping={toggleGrouping}
-                groupingField={groupingField}
-                setGroupingField={setGroupingField}
-                physics={physics}
-                handlePhysicsChange={handlePhysicsChange}
-                resetPhysics={resetPhysics}
-            />
-        </>
-    );
-};
-```
-
-## File: src/components/Minimap.tsx
-```typescript
-import React, { useEffect, useState } from 'react';
-import { Map, ChevronsLeft, ChevronsRight, GripVertical, X } from 'lucide-react';
-import { useMinimap } from '../hooks/useMinimap';
-
-export const Minimap: React.FC = () => {
-    const [expanded, setExpanded] = useState(false);
-    const [isVisible, setIsVisible] = useState(true);
-    const { canvasRef, position, handleMinimapMouseDown, handleCanvasMouseDown } = useMinimap(expanded);
-    
-    useEffect(() => {
-        if (window.innerWidth < 768) setIsVisible(false);
-    }, []);
-
-    if (!isVisible) {
-        return (
-            <button
-                onClick={() => setIsVisible(true)}
-                className="absolute top-4 right-4 md:top-20 md:right-6 z-40 bg-[#0f1217]/95 backdrop-blur-md border border-[#38bdba]/30 rounded-lg p-2 text-[#38bdba] hover:bg-[#38bdba]/10 hover:border-[#38bdba]/50 transition-all shadow-lg active:scale-95"
-            >
-                <Map size={24} />
-            </button>
-        );
-    }
-
-    return (
-        <div 
-            className={`absolute top-4 right-4 md:top-20 md:right-6 z-40 flex flex-col items-end select-none`}
-            style={{ transform: `translate(${position.x}px, ${position.y}px)` }}
-        >
-            <div 
-                className={`bg-[#0f1217]/95 backdrop-blur-md border border-white/10 rounded-lg shadow-xl overflow-hidden transition-all duration-300 ${
-                    expanded ? 'w-[300px] h-[200px]' : 'w-[200px] h-[150px]'
-                }`}
-            >
-                <div 
-                    className="absolute top-0 left-0 right-0 h-6 bg-white/5 hover:bg-white/10 cursor-grab active:cursor-grabbing flex items-center justify-between px-2 border-b border-white/5 transition-colors z-10"
-                    onMouseDown={(e) => { e.stopPropagation(); handleMinimapMouseDown(e); }}
-                >
-                    <div className="w-4" />
-                    <GripVertical size={12} className="text-white/30" />
-                    <button onClick={(e) => { e.stopPropagation(); setIsVisible(false); }} className="text-white/30 hover:text-white/80 transition-colors">
-                        <X size={12} />
-                    </button>
-                </div>
-                <canvas
-                    ref={canvasRef}
-                    className="w-full h-full cursor-crosshair"
-                    onMouseDown={handleCanvasMouseDown}
-                />
-            </div>
-            
-            <button
-                onClick={() => setExpanded(!expanded)}
-                className="mt-2 flex items-center gap-2 bg-[#0f1217]/95 backdrop-blur-md border border-[#38bdba]/30 rounded-md px-3 py-2 text-[#38bdba] hover:bg-[#38bdba]/10 hover:border-[#38bdba]/50 transition-all active:scale-95 shadow-lg"
-            >
-                <Map size={14} />
-                <span className="text-[10px] uppercase tracking-wider font-semibold">
-                    {expanded ? 'Collapse' : 'Expand'}
-                </span>
-                {expanded ? <ChevronsLeft size={14} /> : <ChevronsRight size={14} />}
-            </button>
-        </div>
-    );
-};
+ReactDOM.createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <WorkforceGraph data={data} />
+  </React.StrictMode>,
+);
 ```
 
 ## File: src/types.ts
@@ -2452,6 +1998,75 @@ export interface ZoomLevelDef {
   name: string;
   detail: number;
 }
+```
+
+## File: src/components/GraphControls.tsx
+```typescript
+import React, { useState } from 'react';
+import { useGraphStore } from '../store/graphStore';
+import { Settings } from 'lucide-react';
+import { PhysicsConfig } from '../types';
+import { GraphInspector } from './controls/GraphInspector';
+
+export const GraphControls: React.FC = () => {
+    const [isOpen, setIsOpen] = useState(false);
+
+    const isGroupingEnabled = useGraphStore(state => state.isGroupingEnabled);
+    const toggleGrouping = useGraphStore(state => state.toggleGrouping);
+
+    const physics = useGraphStore(state => state.physicsConfig);
+    const setPhysics = useGraphStore(state => state.setPhysicsConfig);
+
+    const groupingField = useGraphStore(state => state.groupingField);
+    const setGroupingField = useGraphStore(state => state.setGroupingField);
+
+    const handlePhysicsChange = (key: keyof PhysicsConfig, value: number) => {
+        setPhysics({ [key]: value });
+    };
+
+    const resetPhysics = () => {
+        setPhysics({
+            gravity: 0.3,
+            friction: 0.75,
+            repulsion: 0.4,
+            stiffness: 0.05,
+            collisionRadius: 80,
+            groupingForce: 0.5,
+            groupDistance: 100,
+            orbitSpeed: 1.0
+        });
+    };
+
+    return (
+        <>
+            <div className="fixed top-4 left-4 z-50 flex gap-2">
+                <button
+                    onClick={() => setIsOpen(!isOpen)}
+                    className={`flex items-center gap-2 px-3 py-2 rounded-lg border backdrop-blur-md transition-all shadow-lg text-xs font-bold tracking-wider uppercase ${
+                        isOpen
+                        ? 'bg-graph-teal/10 border-graph-teal text-graph-teal shadow-[0_0_15px_rgba(56,189,186,0.2)]'
+                        : 'bg-graph-panel border-white/10 text-graph-muted hover:border-white/30'
+                    }`}
+                >
+                    <Settings size={14} />
+                    <span className="hidden md:inline">Controls</span>
+                </button>
+            </div>
+
+            <GraphInspector
+                isOpen={isOpen}
+                onClose={() => setIsOpen(false)}
+                isGroupingEnabled={isGroupingEnabled}
+                toggleGrouping={toggleGrouping}
+                groupingField={groupingField}
+                setGroupingField={setGroupingField}
+                physics={physics}
+                handlePhysicsChange={handlePhysicsChange}
+                resetPhysics={resetPhysics}
+            />
+        </>
+    );
+};
 ```
 
 ## File: src/components/WorkforceGraph.tsx
@@ -2813,7 +2428,8 @@ export class GraphEngine {
         this.container.appendChild(this.app.canvas);
         this.app.stage.addChild(this.worldContainer);
         this.worldContainer.eventMode = 'static';
-        
+
+        this.cameraSystem.init();
         this.setData(data);
         this.inputSystem.bindEvents();
         useGraphStore.getState().setZoomLevel(0.5);

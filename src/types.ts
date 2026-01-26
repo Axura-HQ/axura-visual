@@ -57,6 +57,8 @@ export interface PhysicsConfig {
 
 export type GroupingField = 'type' | 'status' | 'priority' | 'groupId';
 
+export type RenderMode = 'react' | 'pixi';
+
 export interface ZoomLevelDef {
   min: number;
   max: number;

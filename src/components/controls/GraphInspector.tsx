@@ -1,6 +1,6 @@
 import React from 'react';
-import { Sliders, X, RotateCcw, ChevronRight } from 'lucide-react';
-import { PhysicsConfig, GroupingField } from '../../types';
+import { Sliders, X, RotateCcw, ChevronRight, Zap, Cpu } from 'lucide-react';
+import { PhysicsConfig, GroupingField, RenderMode } from '../../types';
 import { PhysicsSlider } from './PhysicsSlider';
 
 interface GraphInspectorProps {
@@ -10,6 +10,8 @@ interface GraphInspectorProps {
     toggleGrouping: () => void;
     groupingField: GroupingField;
     setGroupingField: (field: GroupingField) => void;
+    renderMode: RenderMode;
+    setRenderMode: (mode: RenderMode) => void;
     physics: PhysicsConfig;
     handlePhysicsChange: (key: keyof PhysicsConfig, value: number) => void;
     resetPhysics: () => void;
@@ -33,6 +35,37 @@ export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar">
+                {/* Render Mode Section */}
+                <div className="space-y-3">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Rendering Engine</label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 bg-white/5 p-1 rounded-lg">
+                        <button
+                            onClick={() => props.setRenderMode('react')}
+                            className={`flex items-center justify-center gap-2 py-2 rounded text-[10px] font-bold transition-all ${
+                                props.renderMode === 'react'
+                                    ? 'bg-graph-teal text-black shadow-lg'
+                                    : 'text-gray-400 hover:text-white'
+                            }`}
+                        >
+                            <Cpu size={12} /> REACT
+                        </button>
+                        <button
+                            onClick={() => props.setRenderMode('pixi')}
+                            className={`flex items-center justify-center gap-2 py-2 rounded text-[10px] font-bold transition-all ${
+                                props.renderMode === 'pixi'
+                                    ? 'bg-graph-amber text-black shadow-lg'
+                                    : 'text-gray-400 hover:text-white'
+                            }`}
+                        >
+                            <Zap size={12} /> GPU / PIXI
+                        </button>
+                    </div>
+                </div>
+
+                <div className="h-px bg-white/10" />
+
                 {/* Grouping Section */}
                 <div className="space-y-3">
                     <div className="flex justify-between items-center">

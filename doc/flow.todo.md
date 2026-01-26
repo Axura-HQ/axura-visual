@@ -1,3 +1,19 @@
+
+
+=== DONE
+
+add feature to UI control wether the mini card and full detail card be as react or as pixi.js... even as pixi.js the UI look should be very identical. this way, the consumer can have control to switch for full pixi.js performance...
+
+===
+
+modifying physic control should not redraw everything, especially orbit speed
+
+===
+
+current layout not so mobile friendly.. so make everything mobile first architecture, every feature should be available to mobile view...  
+
+===
+
 while aim for DRY , each file should be 650 token at max. so please breakdown to another files... do it all without regression
 
 ===

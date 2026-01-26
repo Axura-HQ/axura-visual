@@ -1,9 +1,11 @@
 import * as PIXI from 'pixi.js';
-import { GraphData, NodeData } from '../../types';
+import { GraphData, NodeData, RenderMode } from '../../types';
 import { COLORS } from '../../utils/constants';
 import { lerpColor, getTypeIcon } from '../../utils/helpers';
 import { GroupSystem } from './GroupSystem';
 import { CameraSystem } from './CameraSystem';
+import { createPixiMiniCard } from '../visuals/PixiMiniCard';
+import { createPixiFullCard } from '../visuals/PixiFullCard';
 
 export class RenderSystem {
     // Containers & Graphics
@@ -18,6 +20,7 @@ export class RenderSystem {
     // Visual State
     nodeSprites: PIXI.Container[] = [];
     groupTextMap: Map<string, PIXI.Text> = new Map();
+    renderMode: RenderMode = 'react';
     
     // Selection State (Synced from Engine/Store)
     private selectedNodeSprite: PIXI.Container | null = null;
@@ -110,6 +113,18 @@ export class RenderSystem {
         badge.visible = false;
         container.addChild(badge);
         
+        // Level 4: Pixi Mini Card (Hidden by default)
+        const miniCard = createPixiMiniCard(node);
+        miniCard.label = 'miniCard';
+        miniCard.visible = false;
+        container.addChild(miniCard);
+        
+        // Level 5: Pixi Full Card (Hidden by default)
+        const fullCard = createPixiFullCard(node);
+        fullCard.label = 'fullCard';
+        fullCard.visible = false;
+        container.addChild(fullCard);
+        
         // Selection ring
         const selectionRing = new PIXI.Graphics();
         selectionRing.label = 'selectionRing';
@@ -121,6 +136,18 @@ export class RenderSystem {
         
         return container;
     }
+
+    setRenderMode(mode: RenderMode, cameraSystem?: CameraSystem) {
+        this.renderMode = mode;
+        // Force refresh if we have a camera (either passed or cached)
+        const cam = cameraSystem || this.lastCameraSystem;
+        if (cam) {
+            this.updateDetailLevel(cam);
+        }
+    }
+    
+    // Store camera system ref for force refresh
+    private lastCameraSystem: CameraSystem | null = null;
 
     syncSprites(nodes: NodeData[]) {
         nodes.forEach((node, i) => {
@@ -245,6 +272,7 @@ export class RenderSystem {
     }
 
     private updateDetailLevel(cameraSystem: CameraSystem) {
+        this.lastCameraSystem = cameraSystem;
         const level = cameraSystem.getCurrentZoomLevelDef();
         const detail = level.detail;
         const lerpSpeed = 0.12;
@@ -260,22 +288,34 @@ export class RenderSystem {
             currentHitArea = new PIXI.Rectangle(-100, -50, 200, 120);
         }
         
+        const usePixiCards = this.renderMode === 'pixi';
+
         this.nodeSprites.forEach((sprite, index) => {
             sprite.hitArea = currentHitArea;
             
             const heatDot = sprite.getChildByLabel('heatDot')!;
             const glowDot = sprite.getChildByLabel('glowDot')!;
             const badge = sprite.getChildByLabel('badge')!;
+            const miniCard = sprite.getChildByLabel('miniCard')!;
+            const fullCard = sprite.getChildByLabel('fullCard')!;
             const selectionRing = sprite.getChildByLabel('selectionRing') as PIXI.Graphics;
             
             const isFocused = this.isNodeFocused(index);
             const focusAlpha = isFocused ? 1.0 : 0.15;
             
+            // Standard levels
             const targetHeat = detail === 1 ? focusAlpha : 0;
             const targetGlow = detail === 2 ? focusAlpha : 0;
             const targetBadge = detail === 3 ? focusAlpha : 0;
             
+            // Card levels (Only if using Pixi mode)
+            const targetMini = (detail === 4 && usePixiCards) ? focusAlpha : 0;
+            const targetFull = (detail === 5 && usePixiCards) ? focusAlpha : 0;
+
             const updateChild = (child: PIXI.Container, target: number) => {
+                // If target is 0 and already invisible, skip math
+                if (target === 0 && child.alpha < 0.01 && !child.visible) return;
+                
                 child.visible = true;
                 child.alpha = child.alpha + (target - child.alpha) * lerpSpeed;
                 if (child.alpha < 0.01) child.visible = false;
@@ -284,6 +324,8 @@ export class RenderSystem {
             updateChild(heatDot, targetHeat);
             updateChild(glowDot, targetGlow);
             updateChild(badge, targetBadge);
+            updateChild(miniCard, targetMini);
+            updateChild(fullCard, targetFull);
             
             if (sprite === this.selectedNodeSprite || sprite === this.hoveredNodeSprite) {
                 selectionRing.visible = true;
