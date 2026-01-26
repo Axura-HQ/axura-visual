@@ -1,6 +1,6 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { COLORS } from '../utils/constants';
-import { Map, ChevronsLeft, ChevronsRight, GripVertical } from 'lucide-react';
+import { Map, ChevronsLeft, ChevronsRight, GripVertical, X } from 'lucide-react';
 import { useGraphStore } from '../store/graphStore';
 
 export const Minimap: React.FC = () => {
@@ -10,6 +10,7 @@ export const Minimap: React.FC = () => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const [expanded, setExpanded] = useState(false);
+    const [isVisible, setIsVisible] = useState(true);
     const animationRef = useRef<number>();
     
     // Draggable minimap position state
@@ -30,6 +31,12 @@ export const Minimap: React.FC = () => {
         bounds: { minX: number; minY: number; maxX: number; maxY: number };
     }>({ scale: 1, offsetX: 0, offsetY: 0, bounds: { minX: 0, minY: 0, maxX: 0, maxY: 0 } });
     
+    useEffect(() => {
+        if (window.innerWidth < 768) {
+            setIsVisible(false);
+        }
+    }, []);
+
     useEffect(() => {
         const canvas = canvasRef.current;
         if (!canvas) return;
@@ -205,10 +212,21 @@ export const Minimap: React.FC = () => {
         window.addEventListener('mouseup', handleMouseUp);
     };
     
+    if (!isVisible) {
+        return (
+            <button
+                onClick={() => setIsVisible(true)}
+                className="absolute top-4 right-4 md:top-20 md:right-6 z-40 bg-[#0f1217]/95 backdrop-blur-md border border-[#38bdba]/30 rounded-lg p-2 text-[#38bdba] hover:bg-[#38bdba]/10 hover:border-[#38bdba]/50 transition-all shadow-lg active:scale-95"
+            >
+                <Map size={24} />
+            </button>
+        );
+    }
+
     return (
         <div 
             ref={containerRef}
-            className={`absolute top-20 right-6 z-40 flex flex-col items-end select-none`}
+            className={`absolute top-4 right-4 md:top-20 md:right-6 z-40 flex flex-col items-end select-none`}
             style={{ transform: `translate(${position.x}px, ${position.y}px)` }}
         >
             <div 
@@ -217,13 +235,20 @@ export const Minimap: React.FC = () => {
                 }`}
             >
                 <div 
-                    className="absolute top-0 left-0 right-0 h-6 bg-white/5 hover:bg-white/10 cursor-grab active:cursor-grabbing flex items-center justify-center border-b border-white/5 transition-colors z-10"
+                    className="absolute top-0 left-0 right-0 h-6 bg-white/5 hover:bg-white/10 cursor-grab active:cursor-grabbing flex items-center justify-between px-2 border-b border-white/5 transition-colors z-10"
                     onMouseDown={(e) => {
                         e.stopPropagation();
                         handleMinimapMouseDown(e);
                     }}
                 >
+                    <div className="w-4" />
                     <GripVertical size={12} className="text-white/30" />
+                    <button 
+                        onClick={(e) => { e.stopPropagation(); setIsVisible(false); }}
+                        className="text-white/30 hover:text-white/80 transition-colors"
+                    >
+                        <X size={12} />
+                    </button>
                 </div>
                 <canvas
                     ref={canvasRef}

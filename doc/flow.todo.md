@@ -2,6 +2,14 @@ can you improve the performance because when load the react, the pixi feel lag.
 
 === DONE
 
+1. mobile view: touch,drag behaviour should identical to google map mobile: double tap to zoom in, pinch out to zoom out, drag to pan
+2. desktop view: also fix behaviour like stickness focuse/unfocused node on panning
+3. all view: de/focus should auto center the node, of all level of details
+
+1. single tap should be nothing on empty area, except hitting the relationship line, hitting the node 2. double tab should one level zoom in, 3. triple tap one level zoom out
+
+=== DONE
+
 why dont we globalize the state management especially for pixi and react components can communicate . also to make sure everything non redundant dry
 
 === DONE

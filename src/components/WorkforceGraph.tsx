@@ -94,7 +94,7 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
     }, []);
 
     return (
-        <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono">
+        <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono touch-none">
             <div ref={containerRef} className={`w-full h-full absolute inset-0 ${className || ''}`} />
 
             {/* DOM Overlay for Cards */}

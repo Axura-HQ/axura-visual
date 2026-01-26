@@ -9,12 +9,12 @@ export const ZoomControls: React.FC = () => {
 
     return (
         <>
-            <div className="fixed bottom-6 left-6 bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg">
+            <div className="fixed top-4 left-4 md:top-auto md:bottom-6 md:left-6 bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg transition-all">
                 <div className="text-sm font-bold text-graph-text mb-1">{currentLevelDef.name}</div>
                 <div className="text-[10px] text-graph-muted">Detail Level</div>
             </div>
 
-            <div className="fixed right-6 top-1/2 -translate-y-1/2 bg-graph-panel border border-graph-teal/20 rounded-lg p-2 z-50 backdrop-blur-sm flex flex-col gap-1 shadow-lg">
+            <div className="fixed bottom-12 right-4 md:bottom-auto md:top-1/2 md:right-6 md:-translate-y-1/2 bg-graph-panel border border-graph-teal/20 rounded-lg p-2 z-50 backdrop-blur-sm flex flex-col gap-1 shadow-lg transition-all">
                 <button 
                     onClick={zoomIn}
                     className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"

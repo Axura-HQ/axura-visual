@@ -62,6 +62,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   hoveredNodeId: null,
   
   setSelectedNode: (id) => {
+    if (get().selectedNodeId === id) return; // Prevent loop/redundant updates
     set({ selectedNodeId: id });
     // Notify engine to update visuals
     const engine = get().engine;

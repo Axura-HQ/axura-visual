@@ -17,27 +17,41 @@ export class GraphEngine {
     
     currentZoom: number = 0.5;
     targetZoom: number = 0.5;
-    isDragging: boolean = false;
-    dragStart = { x: 0, y: 0 };
-    private panAnimationId: number = 0;
-
-    // External Tick Callback for React Sync
-    public onTick: (() => void) | null = null;
-
-    // Smooth Zoom & Interaction
-    private zoomCenter = { x: 0, y: 0 };
+    
+    // Interaction State
+    private isDragging: boolean = false;
+    private hasMoved: boolean = false; // To distinguish click vs drag
+    private dragThreshold: number = 5;
+    
+    // Pointer State
     private activePointers = new Map<number, { x: number, y: number }>();
+    private startPointerPos = new Map<number, { x: number, y: number }>();
     private lastCentroid = { x: 0, y: 0 };
+    
+    // Pinch State
     private pinchStartDist = 0;
     private pinchStartZoom = 0;
+    
+    // Double Tap State
+    private lastTapTime = 0;
+    private lastTapPos = { x: 0, y: 0 };
+    private tapCount = 0;
+    private tapTimer: any = null;
+    
+    // Animation
+    private zoomCenter = { x: 0, y: 0 };
+    private panAnimationId: number = 0;
     private lastLevelName = '';
     private lastDetailLevel = 0;
     private lodTransitionFrames = 0;
+
+    // External Tick Callback for React Sync
+    public onTick: (() => void) | null = null;
     
     // Connected nodes cache for focus mode
     private connectedNodes: Set<number> = new Set();
     
-    // Internal reference to currently highlighted sprites
+    // Visual References
     private selectedNodeSprite: PIXI.Container | null = null;
     private hoveredNodeSprite: PIXI.Container | null = null;
     
@@ -79,11 +93,13 @@ export class GraphEngine {
         
         this.app.canvas.style.width = '100%';
         this.app.canvas.style.height = '100%';
+        this.app.canvas.style.touchAction = 'none'; // Critical for mobile gestures
         this.container.appendChild(this.app.canvas);
         this.app.stage.addChild(this.worldContainer);
         
         this.worldContainer.x = this.app.screen.width / 2;
         this.worldContainer.y = this.app.screen.height / 2;
+        this.worldContainer.eventMode = 'static'; // Make world interactable
         
         this.zoomCenter = { x: this.app.screen.width / 2, y: this.app.screen.height / 2 };
         this.setData(data);
@@ -179,32 +195,22 @@ export class GraphEngine {
         selectionRing.visible = false;
         container.addChild(selectionRing);
 
-        // Interactions - Update Store
+        // Hover Visuals Only - Selection is handled in bindEvents to prevent drag conflicts
         container.on('pointerover', () => {
-            useGraphStore.getState().setHoveredNode(node.id);
-        });
-        
-        container.on('pointerout', () => {
-            // Check race condition
-            if (useGraphStore.getState().hoveredNodeId === node.id) {
-                useGraphStore.getState().setHoveredNode(null);
+            if (!this.isDragging) {
+                useGraphStore.getState().setHoveredNode(node.id);
             }
         });
         
-        container.on('pointertap', () => {
-            const currentSelected = useGraphStore.getState().selectedNodeId;
-            if (currentSelected === node.id) {
-                useGraphStore.getState().setSelectedNode(null);
-            } else {
-                useGraphStore.getState().setSelectedNode(node.id);
-                this.panTo(node.x, node.y);
+        container.on('pointerout', () => {
+            if (useGraphStore.getState().hoveredNodeId === node.id) {
+                useGraphStore.getState().setHoveredNode(null);
             }
         });
         
         return container;
     }
 
-    // React to Store Changes
     handleStoreSelectionChange(nodeId: string | number | null) {
         if (nodeId === null) {
             this.selectedNodeSprite = null;
@@ -212,8 +218,12 @@ export class GraphEngine {
         } else {
             const index = this.graphData.nodes.findIndex(n => n.id === nodeId);
             if (index !== -1) {
+                const node = this.graphData.nodes[index];
                 this.selectedNodeSprite = this.nodeSprites[index];
                 this.updateConnectedNodes(index);
+                
+                // Auto-center on focus
+                this.panTo(node.x, node.y);
             }
         }
     }
@@ -232,8 +242,12 @@ export class GraphEngine {
     bindEvents() {
         const canvas = this.app.canvas;
 
+        // Wheel Zoom
         canvas.addEventListener('wheel', (e) => {
             e.preventDefault();
+            // Cancel any auto-pan animation on user interaction
+            this.panAnimationId++;
+            
             const rect = canvas.getBoundingClientRect();
             const x = e.clientX - rect.left;
             const y = e.clientY - rect.top;
@@ -242,44 +256,63 @@ export class GraphEngine {
             this.setZoom(this.targetZoom * delta, x, y);
         }, { passive: false });
         
+        // Pointer Down
         canvas.addEventListener('pointerdown', (e) => {
+            // Cancel any auto-pan animation on user interaction
+            this.panAnimationId++;
+
             canvas.setPointerCapture(e.pointerId);
             const rect = canvas.getBoundingClientRect();
-            this.activePointers.set(e.pointerId, { 
-                x: e.clientX - rect.left, 
-                y: e.clientY - rect.top 
-            });
-            this.dragStart = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-            this.handlePointerChange();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            this.activePointers.set(e.pointerId, { x, y });
+            this.startPointerPos.set(e.pointerId, { x, y });
+            
+            this.hasMoved = false; // Reset move flag
+            
+            this.handlePointerDown();
         });
         
+        // Pointer Move
         canvas.addEventListener('pointermove', (e) => {
             if (!this.activePointers.has(e.pointerId)) return;
+            
             const rect = canvas.getBoundingClientRect();
-            this.activePointers.set(e.pointerId, { 
-                x: e.clientX - rect.left, 
-                y: e.clientY - rect.top 
-            });
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            
+            // Update pointer position
+            this.activePointers.set(e.pointerId, { x, y });
+            
+            // Check threshold for "Drag" vs "Click"
+            const start = this.startPointerPos.get(e.pointerId);
+            if (start) {
+                const dist = Math.hypot(x - start.x, y - start.y);
+                if (dist > this.dragThreshold) {
+                    this.hasMoved = true;
+                }
+            }
+
             this.handlePointerMove();
         });
         
+        // Pointer Up / Leave
         const onPointerUp = (e: PointerEvent) => {
             canvas.releasePointerCapture(e.pointerId);
-            const rect = canvas.getBoundingClientRect();
-            const endX = e.clientX - rect.left;
-            const endY = e.clientY - rect.top;
-            const dragDist = Math.hypot(endX - this.dragStart.x, endY - this.dragStart.y);
             
-            // Check for background click
-            if (dragDist < 5 && this.activePointers.size <= 1) {
-                const hit = this.app.renderer.events.pointer.hitTest(e.clientX, e.clientY);
-                if (!hit || hit === this.app.stage || hit === this.worldContainer) {
-                     useGraphStore.getState().setSelectedNode(null);
-                }
+            // Handle Tap interactions only if we haven't dragged significantly
+            if (this.activePointers.size === 1 && !this.hasMoved) {
+                const rect = canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                this.handleTap(x, y);
             }
             
             this.activePointers.delete(e.pointerId);
-            this.handlePointerChange();
+            this.startPointerPos.delete(e.pointerId);
+            
+            this.handlePointerUp();
         };
         
         canvas.addEventListener('pointerup', onPointerUp);
@@ -293,17 +326,14 @@ export class GraphEngine {
         });
     }
 
-    handlePointerChange() {
-        if (this.activePointers.size === 0) {
-            this.isDragging = false;
-            this.app.canvas.style.cursor = 'grab';
-            return;
-        }
-
+    handlePointerDown() {
+        if (this.activePointers.size === 0) return;
+        
         this.isDragging = true;
         this.app.canvas.style.cursor = 'grabbing';
         this.lastCentroid = this.getCentroid();
         
+        // Initialize Pinch
         if (this.activePointers.size === 2) {
             const points = Array.from(this.activePointers.values());
             this.pinchStartDist = Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y);
@@ -316,12 +346,15 @@ export class GraphEngine {
         const currentCentroid = this.getCentroid();
 
         if (this.activePointers.size >= 2) {
+            // Pinch Zoom Logic
             const points = Array.from(this.activePointers.values());
             const dist = Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y);
             
             if (this.pinchStartDist > 0) {
                 const scale = dist / this.pinchStartDist;
                 const newZoom = Math.max(0.1, Math.min(5, this.pinchStartZoom * scale));
+                
+                // Zoom towards the centroid of the fingers
                 const worldX = (currentCentroid.x - this.worldContainer.x) / this.currentZoom;
                 const worldY = (currentCentroid.y - this.worldContainer.y) / this.currentZoom;
                 
@@ -331,19 +364,191 @@ export class GraphEngine {
                 this.worldContainer.x = currentCentroid.x - worldX * this.currentZoom;
                 this.worldContainer.y = currentCentroid.y - worldY * this.currentZoom;
                 
-                const currentLevelDef = this.getCurrentZoomLevelDef();
-                if (currentLevelDef.name !== this.lastLevelName) {
-                    this.lastLevelName = currentLevelDef.name;
-                    useGraphStore.getState().setZoomLevel(this.currentZoom);
-                }
+                this.syncZoomLevel();
             }
         } else {
+            // Pan Logic (Single Pointer)
             const dx = currentCentroid.x - this.lastCentroid.x;
             const dy = currentCentroid.y - this.lastCentroid.y;
             this.worldContainer.x += dx;
             this.worldContainer.y += dy;
         }
         this.lastCentroid = currentCentroid;
+    }
+
+    handlePointerUp() {
+        if (this.activePointers.size === 0) {
+            this.isDragging = false;
+            this.app.canvas.style.cursor = 'grab';
+        } else {
+            // If one finger lifts during pinch, reset centroid for the remaining finger
+            // to prevent jumping
+            this.lastCentroid = this.getCentroid();
+        }
+    }
+
+    handleTap(x: number, y: number) {
+        const now = Date.now();
+        const distFromLastTap = Math.hypot(x - this.lastTapPos.x, y - this.lastTapPos.y);
+        
+        // Reset count if too much time passed or moved too far
+        if (now - this.lastTapTime > 400 || distFromLastTap > 40) {
+            this.tapCount = 0;
+        }
+        
+        this.tapCount++;
+        this.lastTapTime = now;
+        this.lastTapPos = { x, y };
+        
+        if (this.tapTimer) {
+            clearTimeout(this.tapTimer);
+            this.tapTimer = null;
+        }
+        
+        if (this.tapCount === 3) {
+            this.handleTripleTap(x, y);
+            this.tapCount = 0;
+        } else {
+            this.tapTimer = setTimeout(() => {
+                if (this.tapCount === 1) this.handleSingleTap(x, y);
+                else if (this.tapCount === 2) this.handleDoubleTap(x, y);
+                this.tapCount = 0;
+                this.tapTimer = null;
+            }, 300);
+        }
+    }
+
+    handleSingleTap(x: number, y: number) {
+        const foundNodeId = this.hitTestNode(x, y);
+        const currentSelected = useGraphStore.getState().selectedNodeId;
+
+        if (foundNodeId !== null) {
+            if (currentSelected !== foundNodeId) {
+                useGraphStore.getState().setSelectedNode(foundNodeId);
+            } else {
+                useGraphStore.getState().setSelectedNode(null);
+            }
+            return;
+        }
+
+        // Background click: Deselect if something is active
+        if (currentSelected !== null) {
+            useGraphStore.getState().setSelectedNode(null);
+        }
+    }
+
+    handleDoubleTap(x: number, y: number) {
+        const foundNodeId = this.hitTestNode(x, y);
+        
+        if (foundNodeId !== null) {
+            const node = this.graphData.nodes.find(n => n.id === foundNodeId);
+            if (node) {
+                // Center zoom on the node itself to prevent visual drift
+                const t = this.getWorldTransform();
+                const screenX = t.x + node.x * t.scale;
+                const screenY = t.y + node.y * t.scale;
+                
+                this.zoomInLevel(screenX, screenY);
+                
+                // Ensure node is selected
+                useGraphStore.getState().setSelectedNode(foundNodeId);
+                return;
+            }
+        }
+        
+        this.zoomInLevel(x, y);
+    }
+
+    hitTestNode(x: number, y: number): string | number | null {
+        // Manual Hit Test for reliability across LOD states (Desktop & Mobile)
+        const t = this.getWorldTransform();
+        const wx = (x - t.x) / t.scale;
+        const wy = (y - t.y) / t.scale;
+        
+        const level = this.getCurrentZoomLevelDef();
+        const detail = level.detail;
+        
+        // Iterate nodes in reverse to match render order (last on top)
+        for (let i = this.graphData.nodes.length - 1; i >= 0; i--) {
+            const node = this.graphData.nodes[i];
+            const dx = wx - node.x;
+            const dy = wy - node.y;
+            
+            let isHit = false;
+            
+            if (detail <= 3) {
+                // Circular detection for dots/badges
+                const radius = detail === 1 ? 15 : (detail === 2 ? 25 : 40);
+                if (dx * dx + dy * dy <= radius * radius) isHit = true;
+            } else if (detail === 4) {
+                // Mini Card: Rect -70, -24, 140, 48
+                if (dx >= -70 && dx <= 70 && dy >= -24 && dy <= 24) isHit = true;
+            } else {
+                // Full Card: Rect -100, -50, 200, 120
+                if (dx >= -100 && dx <= 100 && dy >= -50 && dy <= 70) isHit = true;
+            }
+            
+            if (isHit) return node.id;
+        }
+        return null;
+    }
+
+    handleTripleTap(x: number, y: number) {
+        this.zoomOutLevel(x, y);
+    }
+
+    zoomInLevel(x?: number, y?: number) {
+        const levels = Object.values(ZOOM_LEVELS).sort((a, b) => a.min - b.min);
+        const currentDef = this.getCurrentZoomLevelDef();
+        const idx = levels.findIndex(l => l.name === currentDef.name);
+        
+        if (idx < levels.length - 1) {
+            const nextLevel = levels[idx + 1];
+            const target = (nextLevel.min + nextLevel.max) / 2;
+            this.setZoom(target, x, y);
+        } else {
+            // Mobile Optimization: Ensure full details can reach max zoom
+            if (this.currentZoom < currentDef.max - 0.1) {
+                this.setZoom(currentDef.max, x, y);
+            } else {
+                this.setZoom(this.currentZoom * 1.5, x, y);
+            }
+        }
+    }
+
+    zoomOutLevel(x?: number, y?: number) {
+        const levels = Object.values(ZOOM_LEVELS).sort((a, b) => a.min - b.min);
+        const currentDef = this.getCurrentZoomLevelDef();
+        const idx = levels.findIndex(l => l.name === currentDef.name);
+        
+        if (idx > 0) {
+            const prevLevel = levels[idx - 1];
+            const target = (prevLevel.min + prevLevel.max) / 2;
+            this.setZoom(target, x, y);
+        } else {
+            this.setZoom(this.currentZoom * 0.7, x, y);
+        }
+    }
+
+    hitTestEdge(wx: number, wy: number): boolean {
+        const threshold = 12 / this.currentZoom; 
+        for (const edge of this.graphData.edges) {
+            const n1 = this.graphData.nodes[edge.source];
+            const n2 = this.graphData.nodes[edge.target];
+            if (!n1 || !n2) continue;
+            if (this.distToSegment({x: wx, y: wy}, n1, n2) < threshold) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    distToSegment(p: {x: number, y: number}, v: {x: number, y: number}, w: {x: number, y: number}) {
+        const l2 = (v.x - w.x) ** 2 + (v.y - w.y) ** 2;
+        if (l2 === 0) return Math.hypot(p.x - v.x, p.y - v.y);
+        let t = ((p.x - v.x) * (w.x - v.x) + (p.y - v.y) * (w.y - v.y)) / l2;
+        t = Math.max(0, Math.min(1, t));
+        return Math.hypot(p.x - (v.x + t * (w.x - v.x)), p.y - (v.y + t * (w.y - v.y)));
     }
 
     getCentroid() {
@@ -356,6 +561,14 @@ export class GraphEngine {
     setZoom(zoom: number, centerX = this.app.screen.width / 2, centerY = this.app.screen.height / 2) {
         this.targetZoom = Math.max(0.1, Math.min(5, zoom));
         this.zoomCenter = { x: centerX, y: centerY };
+    }
+    
+    syncZoomLevel() {
+        const currentLevelDef = this.getCurrentZoomLevelDef();
+        if (currentLevelDef.name !== this.lastLevelName) {
+            this.lastLevelName = currentLevelDef.name;
+            useGraphStore.getState().setZoomLevel(this.currentZoom);
+        }
     }
 
     // Public Actions
@@ -377,11 +590,7 @@ export class GraphEngine {
             this.currentZoom = newZoom;
             this.worldContainer.scale.set(this.currentZoom);
             
-            const currentLevelDef = this.getCurrentZoomLevelDef();
-            if (currentLevelDef.name !== this.lastLevelName) {
-                this.lastLevelName = currentLevelDef.name;
-                useGraphStore.getState().setZoomLevel(this.currentZoom);
-            }
+            this.syncZoomLevel();
         }
     }
     
@@ -592,7 +801,12 @@ export class GraphEngine {
 
     applyPhysics() {
         const time = Date.now() * 0.001;
+        const selectedId = useGraphStore.getState().selectedNodeId;
+
         this.graphData.nodes.forEach((node, i) => {
+            // If node is selected, dampen physics so it doesn't drift while camera is focused on it
+            if (node.id === selectedId) return;
+
             const offset = i * 0.5;
             node.x += Math.sin(time + offset) * 0.02;
             node.y += Math.cos(time * 0.7 + offset) * 0.02;
