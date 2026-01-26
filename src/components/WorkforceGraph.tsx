@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useCallback } from 'react';
 import { GraphEngine } from '../engine/GraphEngine';
 import { ZoomControls } from './ZoomControls';
 import { GraphControls } from './GraphControls';
@@ -21,6 +21,10 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
     const vignetteRef = useRef<HTMLDivElement>(null);
     const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
     
+    const [visibleNodes, setVisibleNodes] = React.useState<typeof data.nodes>([]);
+    const lastFilterTime = useRef(0);
+    const prevVisibleIds = useRef<string>('');
+
     const setEngine = useGraphStore(state => state.setEngine);
     const setData = useGraphStore(state => state.setData);
     
@@ -41,17 +45,59 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
             if (!overlayRef.current) return;
             const level = engine.getCurrentZoomLevelDef();
             const detail = level.detail;
+            const renderMode = useGraphStore.getState().renderMode;
+
+            // Viewport Culling for React Components
+            // We only calculate this if we are in React mode and at a zoom level where cards are visible
+            const showMini = detail === 4;
+            const showFull = detail === 5;
+            const shouldRenderOverlay = renderMode === 'react' && (showMini || showFull);
+
+            const currentNodes = engine.graphData.nodes;
+
+            if (shouldRenderOverlay) {
+                const now = Date.now();
+                // Throttle the bounding box calculation and state update
+                if (now - lastFilterTime.current > 100) {
+                    lastFilterTime.current = now;
+                    
+                    const t = engine.getWorldTransform();
+                    const screenW = containerRef.current?.clientWidth || window.innerWidth;
+                    const screenH = containerRef.current?.clientHeight || window.innerHeight;
+                    
+                    // Add padding to prevent pop-in during panning (in world units)
+                    const padding = 600; 
+                    const worldLeft = (-t.x - padding) / t.scale;
+                    const worldTop = (-t.y - padding) / t.scale;
+                    const worldRight = (screenW - t.x + padding) / t.scale;
+                    const worldBottom = (screenH - t.y + padding) / t.scale;
+
+                    const nextVisibleNodes = currentNodes.filter(n => 
+                        n.x >= worldLeft && n.x <= worldRight &&
+                        n.y >= worldTop && n.y <= worldBottom
+                    );
+
+                    // Sort to ensure stable key generation if needed, but ID string check is enough
+                    const ids = nextVisibleNodes.map(n => n.id).sort().join(',');
+                    if (ids !== prevVisibleIds.current) {
+                        prevVisibleIds.current = ids;
+                        setVisibleNodes(nextVisibleNodes);
+                    }
+                }
+            } else {
+                // If overlay is hidden or using Pixi render mode, clear React nodes to save memory
+                if (prevVisibleIds.current !== '') {
+                    prevVisibleIds.current = '';
+                    setVisibleNodes([]);
+                }
+            }
             
             // If Pixi mode is active, hide the entire overlay layer
-            const renderMode = useGraphStore.getState().renderMode;
             if (renderMode === 'pixi') {
                 overlayRef.current.style.display = 'none';
                 return;
             }
             overlayRef.current.style.display = 'block';
-
-            const showMini = detail === 4;
-            const showFull = detail === 5;
             
             overlayRef.current.style.opacity = (showMini || showFull) ? '1' : '0';
             
@@ -72,7 +118,7 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
             if (vignetteRef.current) {
                 if (isTunnel && selectedId) {
                     vignetteRef.current.classList.add('active');
-                    const selectedNode = data.nodes.find(n => n.id === selectedId);
+                    const selectedNode = currentNodes.find(n => n.id === selectedId);
                     if (selectedNode) {
                         const screenX = selectedNode.x * t.scale + t.x;
                         const screenY = selectedNode.y * t.scale + t.y;
@@ -84,9 +130,10 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
                 }
             }
 
-            data.nodes.forEach((node, index) => {
+            // Sync positions for visible nodes
+            currentNodes.forEach((node, index) => {
                 const refs = nodeRefsMap.current.get(node.id);
-                if (refs) {
+                if (refs && (refs.mini || refs.full)) {
                     const transform = `translate(${node.x}px, ${node.y}px)`;
 
                     let opacity = '0.15';
@@ -120,12 +167,17 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
         };
     }, []);
 
-    const setNodeRef = (id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => {
+    const setNodeRef = useCallback((id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => {
         const existing = nodeRefsMap.current.get(id) || { mini: null, full: null };
         if (type === 'mini') existing.mini = el;
         else existing.full = el;
-        nodeRefsMap.current.set(id, existing);
-    };
+        
+        if (!existing.mini && !existing.full) {
+            nodeRefsMap.current.delete(id);
+        } else {
+            nodeRefsMap.current.set(id, existing);
+        }
+    }, []);
 
     return (
         <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono touch-none">
@@ -133,7 +185,7 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
             
             <GraphOverlay 
                 ref={overlayRef} 
-                nodes={data.nodes} 
+                nodes={visibleNodes} 
                 setNodeRef={setNodeRef} 
             />
             

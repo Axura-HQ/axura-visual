@@ -8,7 +8,7 @@ add feature to UI control wether the mini card and full detail card be as react 
 
 modifying physic control should not redraw everything, especially orbit speed
 
-===
+=== DONE
 
 1. add pixi tunnel vision effect while focused node state, make sure card react components overlayed. this will be useful for ADHD user, but can be controlled in control UI
 2. make the card both react and pixi, both full and mini: not transparent
@@ -17,11 +17,11 @@ modifying physic control should not redraw everything, especially orbit speed
 
 current layout not so mobile friendly.. so make everything mobile first architecture, every feature should be available to mobile view...  
 
-===
+=== DONE
 
 while aim for DRY , each file should be 650 token at max. so please breakdown to another files... do it all without regression
 
-===
+=== DONE
 
 there must be advanced dev tools that hide and showable... like showing fps etc. 
 
