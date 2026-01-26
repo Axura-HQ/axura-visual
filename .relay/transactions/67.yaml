@@ -1,0 +1,382 @@
+uuid: 44033284-486d-4952-b6ab-7e79c948011f
+projectId: quackgraph-visual
+createdAt: '2026-01-26T06:02:45.285Z'
+gitCommitMsg: 'feat: add DevTools component for performance monitoring'
+promptSummary: >-
+  Create an advanced dev tools component that is hideable/showable and displays
+  FPS and other stats.
+reasoning:
+  - >-
+    I will add a new `DevTools` component that displays real-time performance
+    metrics (FPS, node count, etc.) and integrates it into the main graph view.
+  - '### 1. Create `src/components/DevTools.tsx`'
+  - >-
+    This component will connect to the `GraphEngine` via the store to read
+    performance metrics and render a toggleable debug panel.
+  - '### 2. Export `DevTools` in `src/index.ts`'
+  - '### 3. Integrate `DevTools` into `WorkforceGraph`'
+operations:
+  - type: write
+    path: src/components/DevTools.tsx
+    content: >-
+      import React, { useEffect, useState, useRef } from 'react';
+
+      import { useGraphStore } from '../store/graphStore';
+
+      import { Activity, X, Bug, Cpu, Layers, MousePointer2 } from
+      'lucide-react';
+
+
+      export const DevTools: React.FC = () => {
+          const [isVisible, setIsVisible] = useState(false);
+          const [stats, setStats] = useState({ 
+              fps: 0, 
+              nodes: 0, 
+              edges: 0, 
+              zoom: 0,
+              groups: 0,
+              pointerX: 0,
+              pointerY: 0
+          });
+          
+          const engine = useGraphStore(state => state.engine);
+          const data = useGraphStore(state => state.data);
+          const requestRef = useRef<number>();
+
+          useEffect(() => {
+              if (!isVisible || !engine) return;
+
+              const updateStats = () => {
+                  if (engine.app && engine.app.ticker) {
+                      const worldPos = engine.worldContainer ? { x: engine.worldContainer.x, y: engine.worldContainer.y } : { x: 0, y: 0 };
+                      
+                      setStats({
+                          fps: Math.round(engine.app.ticker.FPS),
+                          nodes: data.nodes.length,
+                          edges: data.edges.length,
+                          zoom: parseFloat(engine.currentZoom.toFixed(2)),
+                          groups: engine.computedGroups.size,
+                          pointerX: Math.round(worldPos.x),
+                          pointerY: Math.round(worldPos.y)
+                      });
+                  }
+                  requestRef.current = requestAnimationFrame(updateStats);
+              };
+
+              requestRef.current = requestAnimationFrame(updateStats);
+
+              return () => {
+                  if (requestRef.current) cancelAnimationFrame(requestRef.current);
+              };
+          }, [isVisible, engine, data]);
+
+          if (!isVisible) {
+              return (
+                  <button
+                      onClick={() => setIsVisible(true)}
+                      className="fixed bottom-4 left-4 z-50 p-2.5 bg-black/20 hover:bg-black/80 text-gray-500 hover:text-green-400 rounded-lg transition-all backdrop-blur-sm border border-transparent hover:border-green-500/30 active:scale-95 shadow-sm"
+                      title="Open DevTools"
+                  >
+                      <Bug size={18} />
+                  </button>
+              );
+          }
+
+          return (
+              <div className="fixed bottom-4 left-4 z-50 w-64 bg-[#0a0c0f]/95 border border-green-500/20 rounded-lg shadow-2xl backdrop-blur-md font-mono text-[10px] text-green-400 p-4 select-none animate-in slide-in-from-bottom-2 duration-200">
+                  <div className="flex justify-between items-center mb-3 pb-2 border-b border-green-500/20">
+                      <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-xs">
+                          <Activity size={14} />
+                          Graph Stats
+                      </div>
+                      <button 
+                          onClick={() => setIsVisible(false)} 
+                          className="text-green-500/50 hover:text-green-400 transition-colors p-1"
+                      >
+                          <X size={14} />
+                      </button>
+                  </div>
+
+                  <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2 text-gray-500">
+                              <Cpu size={12} />
+                              <span>FPS</span>
+                          </div>
+                          <div className="flex items-baseline gap-1">
+                              <span className={`font-bold text-sm ${stats.fps < 30 ? 'text-red-500' : 'text-green-400'}`}>
+                                  {stats.fps}
+                              </span>
+                              <span className="text-gray-600 text-[9px]">hz</span>
+                          </div>
+                      </div>
+                      
+                      <div className="h-px bg-green-500/10 my-2" />
+
+                      <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+                          <div className="flex items-center justify-between">
+                              <span className="text-gray-500">Nodes</span>
+                              <span className="text-gray-300">{stats.nodes}</span>
+                          </div>
+                          <div className="flex items-center justify-between">
+                              <span className="text-gray-500">Edges</span>
+                              <span className="text-gray-300">{stats.edges}</span>
+                          </div>
+                          <div className="flex items-center justify-between col-span-2">
+                              <div className="flex items-center gap-2 text-gray-500">
+                                  <Layers size={12} />
+                                  <span>Active Groups</span>
+                              </div>
+                              <span className="text-gray-300">{stats.groups}</span>
+                          </div>
+                      </div>
+                      
+                       <div className="h-px bg-green-500/10 my-2" />
+                       
+                      <div className="flex items-center justify-between">
+                          <span className="text-gray-500">Zoom Level</span>
+                          <span className="text-gray-300">{stats.zoom.toFixed(2)}x</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2 text-gray-500">
+                              <MousePointer2 size={12} />
+                              <span>World Offset</span>
+                          </div>
+                          <span className="text-gray-300 font-mono">
+                              {stats.pointerX}, {stats.pointerY}
+                          </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                          <span className="text-gray-500">Device Pixel Ratio</span>
+                          <span className="text-gray-300">{window.devicePixelRatio}x</span>
+                      </div>
+                  </div>
+                  
+                  <div className="mt-4 pt-2 border-t border-green-500/10 text-[9px] text-green-500/30 text-center uppercase tracking-widest font-semibold">
+                      Workforce Graph Engine
+                  </div>
+              </div>
+          );
+      };
+    patchStrategy: replace
+  - type: write
+    path: src/index.ts
+    content: |
+      <<<<<<< SEARCH
+      export { GraphControls } from './components/GraphControls';
+      export { useGraphStore } from './store/graphStore';
+      =======
+      export { GraphControls } from './components/GraphControls';
+      export { DevTools } from './components/DevTools';
+      export { useGraphStore } from './store/graphStore';
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/components/WorkforceGraph.tsx
+    content: |
+      <<<<<<< SEARCH
+      import { GraphControls } from './GraphControls';
+      import { GraphData } from '../types';
+      =======
+      import { GraphControls } from './GraphControls';
+      import { DevTools } from './DevTools';
+      import { GraphData } from '../types';
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/components/WorkforceGraph.tsx
+    content: |
+      <<<<<<< SEARCH
+                  {showUI && (
+                      <>
+                          <GraphControls />
+                          <ZoomControls />
+                      </>
+                  )}
+      =======
+                  {showUI && (
+                      <>
+                          <GraphControls />
+                          <ZoomControls />
+                          <DevTools />
+                      </>
+                  )}
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+snapshot:
+  src/components/DevTools.tsx: null
+  src/components/WorkforceGraph.tsx: >-
+    import React, { useEffect, useRef } from 'react';
+
+    import { GraphEngine } from '../engine/GraphEngine';
+
+    import { ZoomControls } from './ZoomControls';
+
+    import { GraphControls } from './GraphControls';
+
+    import { GraphData } from '../types';
+
+    import { GraphCard } from './GraphCard';
+
+    import { MiniCard } from './MiniCard';
+
+    import { Minimap } from './Minimap';
+
+    import { useGraphStore } from '../store/graphStore';
+
+
+    export interface WorkforceGraphProps {
+        data: GraphData;
+        className?: string;
+        showUI?: boolean;
+    }
+
+
+    export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data,
+    className, showUI = true }) => {
+        const containerRef = useRef<HTMLDivElement>(null);
+        const engineRef = useRef<GraphEngine | null>(null);
+        const setEngine = useGraphStore(state => state.setEngine);
+        const setData = useGraphStore(state => state.setData);
+        
+        const overlayRef = useRef<HTMLDivElement>(null);
+        const miniOverlayRef = useRef<HTMLDivElement>(null);
+        const fullOverlayRef = useRef<HTMLDivElement>(null);
+        const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
+        
+        // Sync data to store
+        useEffect(() => {
+            setData(data);
+        }, [data, setData]);
+
+        useEffect(() => {
+            if (!containerRef.current) return;
+            
+            const engine = new GraphEngine(containerRef.current);
+            engine.init(data);
+            engine.setGroupingEnabled(useGraphStore.getState().isGroupingEnabled);
+            engineRef.current = engine;
+            setEngine(engine);
+
+            // Frame Loop for DOM Overlay Sync
+            engine.onTick = () => {
+                if (!overlayRef.current) return;
+
+                const level = engine.getCurrentZoomLevelDef();
+                const detail = level.detail;
+                
+                const showMini = detail === 4;
+                const showFull = detail === 5;
+                const showOverlay = showMini || showFull;
+                
+                overlayRef.current.style.opacity = showOverlay ? '1' : '0';
+                overlayRef.current.style.pointerEvents = 'none';
+                
+                if (miniOverlayRef.current) miniOverlayRef.current.style.display = showMini ? 'block' : 'none';
+                if (fullOverlayRef.current) fullOverlayRef.current.style.display = showFull ? 'block' : 'none';
+
+                const t = engine.getWorldTransform();
+                overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
+
+                // Efficiently update DOM node positions
+                data.nodes.forEach(node => {
+                    const refs = nodeRefsMap.current.get(node.id);
+                    if (refs) {
+                        const transform = `translate(${node.x}px, ${node.y}px)`;
+                        // Check focus state from engine for visual opacity
+                        const isFocused = engine.isNodeFocusedById(node.id);
+                        const opacity = isFocused ? '1' : '0.15';
+
+                        if (refs.mini) {
+                            refs.mini.style.transform = transform;
+                            refs.mini.style.opacity = opacity;
+                        }
+                        if (refs.full) {
+                            refs.full.style.transform = transform;
+                            refs.full.style.opacity = opacity;
+                        }
+                    }
+                });
+            };
+            
+            // Show initial hint
+            const hint = document.getElementById('focus-hint');
+            if (hint) {
+                hint.style.opacity = '1';
+                setTimeout(() => { if(hint) hint.style.opacity = '0'; }, 3000);
+            }
+
+            return () => {
+                engine.onTick = null;
+                setEngine(null);
+                engine.destroy();
+                engineRef.current = null;
+            };
+        }, []);
+
+        return (
+            <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono touch-none">
+                <div ref={containerRef} className={`w-full h-full absolute inset-0 ${className || ''}`} />
+
+                {/* DOM Overlay for Cards */}
+                <div
+                    ref={overlayRef}
+                    className="absolute top-0 left-0 w-full h-full pointer-events-none origin-top-left will-change-transform opacity-0 transition-opacity duration-200"
+                >
+                    <div ref={miniOverlayRef} style={{ display: 'none' }}>
+                        {data.nodes.map(node => (
+                            <MiniCard
+                                key={`mini-${node.id}`}
+                                node={node}
+                                ref={(el) => {
+                                    const existing = nodeRefsMap.current.get(node.id) || { mini: null, full: null };
+                                    existing.mini = el;
+                                    nodeRefsMap.current.set(node.id, existing);
+                                }}
+                                style={{ transform: `translate(${node.x}px, ${node.y}px)` }}
+                            />
+                        ))}
+                    </div>
+                    
+                    <div ref={fullOverlayRef} style={{ display: 'none' }}>
+                        {data.nodes.map(node => (
+                            <GraphCard
+                                key={`full-${node.id}`}
+                                node={node}
+                                ref={(el) => {
+                                    const existing = nodeRefsMap.current.get(node.id) || { mini: null, full: null };
+                                    existing.full = el;
+                                    nodeRefsMap.current.set(node.id, existing);
+                                }}
+                                style={{ transform: `translate(${node.x}px, ${node.y}px)` }}
+                            />
+                        ))}
+                    </div>
+                </div>
+
+                {showUI && (
+                    <>
+                        <GraphControls />
+                        <ZoomControls />
+                    </>
+                )}
+                <Minimap />
+            </div>
+        );
+    };
+  src/index.ts: |-
+    export { WorkforceGraph } from './components/WorkforceGraph';
+    export { ZoomControls } from './components/ZoomControls';
+    export { GraphCard } from './components/GraphCard';
+    export { MiniCard } from './components/MiniCard';
+    export { Minimap } from './components/Minimap';
+    export { GraphControls } from './components/GraphControls';
+    export { useGraphStore } from './store/graphStore';
+    export * from './types';
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 67

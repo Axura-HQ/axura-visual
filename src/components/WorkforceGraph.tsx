@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { GraphEngine } from '../engine/GraphEngine';
 import { ZoomControls } from './ZoomControls';
 import { GraphControls } from './GraphControls';
+import { DevTools } from './DevTools';
 import { GraphData } from '../types';
 import { GraphCard } from './GraphCard';
 import { MiniCard } from './MiniCard';
@@ -139,6 +140,7 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
                 <>
                     <GraphControls />
                     <ZoomControls />
+                    <DevTools />
                 </>
             )}
             <Minimap />

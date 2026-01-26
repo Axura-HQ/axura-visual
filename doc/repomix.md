@@ -589,6 +589,56 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 );
 ```
 
+## File: src/components/ZoomControls.tsx
+```typescript
+import React from 'react';
+import { useGraphStore } from '../store/graphStore';
+
+export const ZoomControls: React.FC = () => {
+    const currentLevelDef = useGraphStore(state => state.currentLevelDef);
+    const zoomIn = useGraphStore(state => state.zoomIn);
+    const zoomOut = useGraphStore(state => state.zoomOut);
+    const fitView = useGraphStore(state => state.fitView);
+
+    return (
+        <>
+            <div className="fixed top-4 left-4 md:top-auto md:bottom-6 md:left-6 bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg transition-all">
+                <div className="text-sm font-bold text-graph-text mb-1">{currentLevelDef.name}</div>
+                <div className="text-[10px] text-graph-muted">Detail Level</div>
+            </div>
+
+            <div className="fixed bottom-12 right-4 md:bottom-auto md:top-1/2 md:right-6 md:-translate-y-1/2 bg-graph-panel border border-graph-teal/20 rounded-lg p-2 z-50 backdrop-blur-sm flex flex-col gap-1 shadow-lg transition-all">
+                <button 
+                    onClick={zoomIn}
+                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    aria-label="Zoom In"
+                >
+                    +
+                </button>
+                <button 
+                    onClick={zoomOut}
+                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    aria-label="Zoom Out"
+                >
+                    −
+                </button>
+                <button 
+                    onClick={fitView}
+                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    aria-label="Fit View"
+                >
+                    ◎
+                </button>
+            </div>
+            
+            <div id="focus-hint" className="fixed top-6 left-1/2 -translate-x-1/2 bg-graph-panel border border-graph-amber/30 rounded-lg px-5 py-2.5 text-graph-amber text-[11px] tracking-wider backdrop-blur-sm z-50 opacity-0 transition-opacity duration-300 pointer-events-none">
+                Scroll to zoom • Drag to pan • Click node to focus
+            </div>
+        </>
+    );
+};
+```
+
 ## File: src/components/GraphControls.tsx
 ```typescript
 import React, { useState } from 'react';
@@ -620,7 +670,8 @@ export const GraphControls: React.FC = () => {
             stiffness: 0.05,
             collisionRadius: 80,
             groupingForce: 0.5,
-            groupDistance: 100
+            groupDistance: 100,
+            orbitSpeed: 1.0
         });
     };
 
@@ -737,6 +788,12 @@ export const GraphControls: React.FC = () => {
                             min={50} max={1000} step={50}
                             onChange={(v) => handlePhysicsChange('groupDistance', v)}
                         />
+                        <PhysicsSlider
+                            label="Orbit Speed"
+                            value={physics.orbitSpeed ?? 1.0}
+                            min={0} max={5} step={0.1}
+                            onChange={(v) => handlePhysicsChange('orbitSpeed', v)}
+                        />
                     </div>
                 </div>
 
@@ -772,124 +829,6 @@ const PhysicsSlider: React.FC<{
         />
     </div>
 );
-```
-
-## File: src/components/ZoomControls.tsx
-```typescript
-import React from 'react';
-import { useGraphStore } from '../store/graphStore';
-
-export const ZoomControls: React.FC = () => {
-    const currentLevelDef = useGraphStore(state => state.currentLevelDef);
-    const zoomIn = useGraphStore(state => state.zoomIn);
-    const zoomOut = useGraphStore(state => state.zoomOut);
-    const fitView = useGraphStore(state => state.fitView);
-
-    return (
-        <>
-            <div className="fixed top-4 left-4 md:top-auto md:bottom-6 md:left-6 bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg transition-all">
-                <div className="text-sm font-bold text-graph-text mb-1">{currentLevelDef.name}</div>
-                <div className="text-[10px] text-graph-muted">Detail Level</div>
-            </div>
-
-            <div className="fixed bottom-12 right-4 md:bottom-auto md:top-1/2 md:right-6 md:-translate-y-1/2 bg-graph-panel border border-graph-teal/20 rounded-lg p-2 z-50 backdrop-blur-sm flex flex-col gap-1 shadow-lg transition-all">
-                <button 
-                    onClick={zoomIn}
-                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
-                    aria-label="Zoom In"
-                >
-                    +
-                </button>
-                <button 
-                    onClick={zoomOut}
-                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
-                    aria-label="Zoom Out"
-                >
-                    −
-                </button>
-                <button 
-                    onClick={fitView}
-                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
-                    aria-label="Fit View"
-                >
-                    ◎
-                </button>
-            </div>
-            
-            <div id="focus-hint" className="fixed top-6 left-1/2 -translate-x-1/2 bg-graph-panel border border-graph-amber/30 rounded-lg px-5 py-2.5 text-graph-amber text-[11px] tracking-wider backdrop-blur-sm z-50 opacity-0 transition-opacity duration-300 pointer-events-none">
-                Scroll to zoom • Drag to pan • Click node to focus
-            </div>
-        </>
-    );
-};
-```
-
-## File: src/types.ts
-```typescript
-export type NodeType = 'project' | 'task' | 'person' | 'milestone' | 'blocker';
-export type NodeStatus = 'active' | 'pending' | 'completed' | 'blocked';
-
-export interface NodeData {
-  id: number | string;
-  x: number;
-  y: number;
-  vx?: number;
-  vy?: number;
-  type: NodeType;
-  status: NodeStatus;
-  name: string;
-  priority: number;
-  progress: number;
-  assignees: number;
-  heat: number;
-  groupId?: string;
-  [key: string]: any;
-}
-
-export interface EdgeData {
-  source: number; // Index in nodes array
-  target: number; // Index in nodes array
-  strength: number;
-}
-
-export interface GroupStats {
-  totalNodes: number;
-  avgProgress: number;
-  avgHeat: number;
-}
-
-export interface GroupData {
-  id: string;
-  name: string;
-  color: number; // Hex color
-  stats?: GroupStats;
-  [key: string]: any;
-}
-
-export interface GraphData {
-  nodes: NodeData[];
-  edges: EdgeData[];
-  groups: GroupData[];
-}
-
-export interface PhysicsConfig {
-  gravity: number;
-  friction: number;
-  repulsion: number;
-  stiffness: number;
-  collisionRadius: number;
-  groupingForce: number;
-  groupDistance: number;
-}
-
-export type GroupingField = 'type' | 'status' | 'priority' | 'groupId';
-
-export interface ZoomLevelDef {
-  min: number;
-  max: number;
-  name: string;
-  detail: number;
-}
 ```
 
 ## File: src/components/Minimap.tsx
@@ -1319,6 +1258,225 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
 };
 ```
 
+## File: src/types.ts
+```typescript
+export type NodeType = 'project' | 'task' | 'person' | 'milestone' | 'blocker';
+export type NodeStatus = 'active' | 'pending' | 'completed' | 'blocked';
+
+export interface NodeData {
+  id: number | string;
+  x: number;
+  y: number;
+  vx?: number;
+  vy?: number;
+  type: NodeType;
+  status: NodeStatus;
+  name: string;
+  priority: number;
+  progress: number;
+  assignees: number;
+  heat: number;
+  groupId?: string;
+  [key: string]: any;
+}
+
+export interface EdgeData {
+  source: number; // Index in nodes array
+  target: number; // Index in nodes array
+  strength: number;
+}
+
+export interface GroupStats {
+  totalNodes: number;
+  avgProgress: number;
+  avgHeat: number;
+}
+
+export interface GroupData {
+  id: string;
+  name: string;
+  color: number; // Hex color
+  stats?: GroupStats;
+  [key: string]: any;
+}
+
+export interface GraphData {
+  nodes: NodeData[];
+  edges: EdgeData[];
+  groups: GroupData[];
+}
+
+export interface PhysicsConfig {
+  gravity: number;
+  friction: number;
+  repulsion: number;
+  stiffness: number;
+  collisionRadius: number;
+  groupingForce: number;
+  groupDistance: number;
+  orbitSpeed: number;
+}
+
+export type GroupingField = 'type' | 'status' | 'priority' | 'groupId';
+
+export interface ZoomLevelDef {
+  min: number;
+  max: number;
+  name: string;
+  detail: number;
+}
+```
+
+## File: src/store/graphStore.ts
+```typescript
+import { create } from 'zustand';
+import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField } from '../types';
+import { ZOOM_LEVELS } from '../utils/constants';
+import type { GraphEngine } from '../engine/GraphEngine';
+
+interface GraphState {
+  // Data
+  data: GraphData;
+  setData: (data: GraphData) => void;
+
+  // Engine Reference
+  engine: GraphEngine | null;
+  setEngine: (engine: GraphEngine | null) => void;
+
+  // Viewport State
+  zoomLevel: number;
+  currentLevelDef: ZoomLevelDef;
+  setZoomLevel: (level: number) => void;
+  
+  // Selection & Interaction
+  selectedNodeId: string | number | null;
+  hoveredNodeId: string | number | null;
+  setSelectedNode: (id: string | number | null) => void;
+  setHoveredNode: (id: string | number | null) => void;
+
+  // Controls
+  isGroupingEnabled: boolean;
+  toggleGrouping: () => void;
+
+  // Physics & Advanced Controls
+  physicsConfig: PhysicsConfig;
+  groupingField: GroupingField;
+  setPhysicsConfig: (config: Partial<PhysicsConfig>) => void;
+  setGroupingField: (field: GroupingField) => void;
+
+  // Engine Actions (Proxies)
+  zoomIn: () => void;
+  zoomOut: () => void;
+  fitView: () => void;
+}
+
+export const useGraphStore = create<GraphState>((set, get) => ({
+  data: { nodes: [], edges: [], groups: [] },
+  
+  setData: (data) => {
+    set({ data });
+    // Sync to engine if it exists
+    const engine = get().engine;
+    if (engine) {
+        engine.setData(data);
+    }
+  },
+
+  engine: null,
+  setEngine: (engine) => set({ engine }),
+
+  zoomLevel: 0.5,
+  currentLevelDef: ZOOM_LEVELS.BADGES, // Default
+  setZoomLevel: (level) => {
+    // Calculate new level definition
+    let currentDef = ZOOM_LEVELS.CARDS_FULL;
+    for (const def of Object.values(ZOOM_LEVELS)) {
+        if (level >= def.min && level < def.max) {
+            currentDef = def;
+            break;
+        }
+    }
+    set({ zoomLevel: level, currentLevelDef: currentDef });
+  },
+
+  selectedNodeId: null,
+  hoveredNodeId: null,
+  
+  setSelectedNode: (id) => {
+    if (get().selectedNodeId === id) return; // Prevent loop/redundant updates
+    set({ selectedNodeId: id });
+    // Notify engine to update visuals
+    const engine = get().engine;
+    if (engine) {
+        engine.handleStoreSelectionChange(id);
+    }
+  },
+  
+  setHoveredNode: (id) => {
+    set({ hoveredNodeId: id });
+    // Notify engine to update visuals
+    const engine = get().engine;
+    if (engine) {
+        engine.handleStoreHoverChange(id);
+    }
+  },
+
+  isGroupingEnabled: true,
+  toggleGrouping: () => {
+    const newState = !get().isGroupingEnabled;
+    set({ isGroupingEnabled: newState });
+    const engine = get().engine;
+    if (engine) {
+        engine.setGroupingEnabled(newState);
+    }
+  },
+
+  physicsConfig: {
+    gravity: 0.15,
+    friction: 0.75, // Higher friction (lower value) for better stability
+    repulsion: 0.8,
+    stiffness: 0.05,
+    collisionRadius: 80, // Slightly smaller default to prevent huge spreads
+    groupingForce: 0.3,
+    groupDistance: 100, // Tighter default group spacing
+    orbitSpeed: 1.0
+  },
+
+  groupingField: 'groupId',
+
+  setPhysicsConfig: (config) => {
+    set((state) => ({ physicsConfig: { ...state.physicsConfig, ...config } }));
+    const engine = get().engine;
+    if (engine) {
+      engine.updatePhysicsConfig(get().physicsConfig);
+    }
+  },
+
+  setGroupingField: (field) => {
+    set({ groupingField: field });
+    const engine = get().engine;
+    if (engine) {
+      engine.setGroupingField(field);
+    }
+  },
+
+  zoomIn: () => {
+    const engine = get().engine;
+    if (engine) engine.zoomIn();
+  },
+  
+  zoomOut: () => {
+    const engine = get().engine;
+    if (engine) engine.zoomOut();
+  },
+  
+  fitView: () => {
+    const engine = get().engine;
+    if (engine) engine.fitView();
+  }
+}));
+```
+
 ## File: src/engine/GraphEngine.ts
 ```typescript
 import * as PIXI from 'pixi.js';
@@ -1544,6 +1702,10 @@ export class GraphEngine {
 
     updatePhysicsConfig(config: PhysicsConfig) {
         this.physicsConfig = config;
+        // Recompute groups in case collision radius (group size) changed
+        if (this.isGroupingEnabled) {
+            this.recomputeGroups();
+        }
         // Wake up nodes when physics change
         this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
     }
@@ -1596,8 +1758,9 @@ export class GraphEngine {
             const cy = groupCount === 1 ? 0 : Math.sin(angle) * layoutRadius;
 
             // Radius is less important for physics now, but kept for initialization
-            const nodeRadius = 100; // approx for cards
-            const requiredRadius = Math.max(300, Math.sqrt(nodes.length) * nodeRadius * 1.5);
+            // Use current collision radius to determine group size
+            const nodeRadius = this.physicsConfig.collisionRadius || 80; 
+            const requiredRadius = Math.max(250, Math.sqrt(nodes.length) * nodeRadius * 1.1);
 
             this.computedGroups.set(key, {
                 id: key,
@@ -1611,6 +1774,31 @@ export class GraphEngine {
                 nodes
             });
         });
+
+        // Warmup: Run physics multiple times to snap positions faster
+        this.warmup();
+    }
+    
+    warmup() {
+        // Run physics iterations synchronously to stabilize the graph
+        // Temporarily boost gravity to pull things together
+        const originalGravity = this.physicsConfig.gravity;
+        const originalFriction = this.physicsConfig.friction;
+        
+        // Boost gravity, reduce friction for fast convergence during warmup
+        this.physicsConfig.gravity = 1.0; 
+        this.physicsConfig.friction = 0.5;
+
+        // 120 iterations is usually enough to settle 80-100 nodes
+        for (let i = 0; i < 120; i++) {
+            this.applyGroupPhysics();
+            this.applyPhysics();
+            this.resolveCollisions();
+        }
+
+        // Restore original values
+        this.physicsConfig.gravity = originalGravity;
+        this.physicsConfig.friction = originalFriction;
     }
 
     createNodeSprite(node: NodeData, index: number) {
@@ -2412,56 +2600,79 @@ export class GraphEngine {
         if (!this.isGroupingEnabled) return;
 
         const groups = Array.from(this.computedGroups.values());
-        // Increased solar gravity to keep system tighter and more stable
-        const centerStrength = 0.0005;
-        const spacing = this.physicsConfig.groupDistance || 200;
+        const centerStrength = 0.0002; // Very weak pull to center to keep galaxy together
+        const spacingPadding = 100; // Extra padding between groups
 
+        // 1. Apply Forces
         groups.forEach(g1 => {
             let fx = 0;
             let fy = 0;
 
-            // 1. Solar Gravity (Attract to World Center 0,0)
+            // Solar Gravity (Attract to World Center 0,0)
             fx -= g1.x * centerStrength;
             fy -= g1.y * centerStrength;
 
-            // NEW: Orbital Motion for Groups around Center
-            // Create a gentle rotation force around the world center (0,0)
-            const distFromCenter = Math.sqrt(g1.x * g1.x + g1.y * g1.y);
-            if (distFromCenter > 10) {
-                // Tangent vector (-y, x)
-                const orbitSpeed = 0.005 * (this.physicsConfig.gravity || 0.5);
+            // Gentle Orbital Motion for Groups around World Center
+            const distFromCenter = Math.hypot(g1.x, g1.y);
+            if (distFromCenter > 50) {
+                // Scaled by user-controlled orbit speed
+                // Base speed is low for stability
+                const orbitSpeed = 0.0005 * (this.physicsConfig.gravity || 0.5) * (this.physicsConfig.orbitSpeed ?? 1);
                 fx += -g1.y * orbitSpeed;
                 fy += g1.x * orbitSpeed;
             }
 
-            // 2. Inter-Group Repulsion (Planetary Spacing)
-            groups.forEach(g2 => {
-                if (g1 === g2) return;
-
-                const dx = g1.x - g2.x;
-                const dy = g1.y - g2.y;
-                const distSq = dx*dx + dy*dy;
-
-                // Improved Spacing Logic:
-                const combinedRadius = g1.radius + g2.radius;
-                // Map 0-1000 spacing to a softer curve
-                const targetDist = combinedRadius + (spacing * 1.5);
-
-                if (distSq < targetDist * targetDist && distSq > 0) {
-                    const dist = Math.sqrt(distSq);
-                    const force = (targetDist - dist) * 0.002; // Soft repulsion
-                    fx += (dx / dist) * force;
-                    fy += (dy / dist) * force;
-                }
-            });
-
-            // Heavier damping for groups (planets move slower than people)
-            g1.vx = (g1.vx * 0.90) + fx;
-            g1.vy = (g1.vy * 0.90) + fy;
+            g1.vx = (g1.vx * 0.85) + fx; // High damping for stability
+            g1.vy = (g1.vy * 0.85) + fy;
 
             g1.x += g1.vx;
             g1.y += g1.vy;
         });
+
+        // 2. Resolve Hard Collisions (Groups never overlap)
+        const iterations = 3;
+        for (let k = 0; k < iterations; k++) {
+            for (let i = 0; i < groups.length; i++) {
+                const g1 = groups[i];
+                for (let j = i + 1; j < groups.length; j++) {
+                    const g2 = groups[j];
+
+                    const dx = g1.x - g2.x;
+                    const dy = g1.y - g2.y;
+                    const distSq = dx * dx + dy * dy;
+                    const dist = Math.sqrt(distSq);
+
+                    // Determine strict radius based on visual bounds if available, else computed
+                    const r1 = this.visualGroupBounds.get(g1.id)?.radius || g1.radius;
+                    const r2 = this.visualGroupBounds.get(g2.id)?.radius || g2.radius;
+                    
+                    const minDist = r1 + r2 + spacingPadding;
+
+                    if (dist < minDist) {
+                        // Collision detected
+                        const penetration = minDist - dist;
+                        const nx = dist > 0 ? dx / dist : 1;
+                        const ny = dist > 0 ? dy / dist : 0;
+
+                        // Move apart immediately (Hard Constraint)
+                        const moveFactor = 0.5 * 0.8; // 0.8 for soft correction per step
+                        const tx = nx * penetration * moveFactor;
+                        const ty = ny * penetration * moveFactor;
+
+                        g1.x += tx;
+                        g1.y += ty;
+                        g2.x -= tx;
+                        g2.y -= ty;
+                        
+                        // Kill velocity towards each other to prevent "bouncing"
+                        g1.vx *= 0.9;
+                        g1.vy *= 0.9;
+                        g2.vx *= 0.9;
+                        g2.vy *= 0.9;
+                    }
+                }
+            }
+        }
     }
 
     applyPhysics() {
@@ -2539,15 +2750,16 @@ export class GraphEngine {
                     const dist = Math.sqrt(dx * dx + dy * dy);
 
                     // Centripetal: Pull to group center (Gravity)
-                    const gForce = gravity * 0.05;
+                    // Stronger pull (0.2) to keep outliers in check -> smaller group circles
+                    const gForce = gravity * 0.2; 
                     fx += dx * gForce;
                     fy += dy * gForce;
 
                     // Tangential: Orbital Rotation
                     // Rotates nodes around the group center
                     if (dist > 10) {
-                        const orbitSpeed = 0.015;
-                        // Tangent vector perpendicular to radius (dx, dy) is (-dy, dx)
+                        // Base orbit speed scaled by user control
+                        const orbitSpeed = 0.003 * (this.physicsConfig.orbitSpeed ?? 1);
                         fx += -dy * orbitSpeed;
                         fy += dx * orbitSpeed;
                     }
@@ -2559,11 +2771,51 @@ export class GraphEngine {
             }
 
             // Integration
-            node.vx = (node.vx || 0) * friction + fx;
-            node.vy = (node.vy || 0) * friction + fy;
+            // Apply higher drag when grouping is on to prevent "random quantum" movement
+            const appliedFriction = this.isGroupingEnabled ? friction * 0.9 : friction;
+            
+            node.vx = (node.vx || 0) * appliedFriction + fx;
+            node.vy = (node.vy || 0) * appliedFriction + fy;
+
+            // Speed Limit (prevents explosions)
+            const speed = Math.hypot(node.vx, node.vy);
+            const maxSpeed = 15;
+            if (speed > maxSpeed) {
+                node.vx = (node.vx / speed) * maxSpeed;
+                node.vy = (node.vy / speed) * maxSpeed;
+            }
 
             node.x += node.vx;
             node.y += node.vy;
+
+            // HARD CONSTRAINT: Keep nodes inside group radius
+            if (this.isGroupingEnabled) {
+                const groupKey = String(node[this.groupingField] || 'Unassigned');
+                const group = this.computedGroups.get(groupKey);
+                if (group) {
+                    const dx = node.x - group.x;
+                    const dy = node.y - group.y;
+                    const distSq = dx * dx + dy * dy;
+                    // Use calculated radius as hard limit
+                    const limitRadius = group.radius; 
+
+                    if (distSq > limitRadius * limitRadius) {
+                        const angle = Math.atan2(dy, dx);
+                        node.x = group.x + Math.cos(angle) * limitRadius;
+                        node.y = group.y + Math.sin(angle) * limitRadius;
+
+                        // Kill outward radial velocity component
+                        const nx = Math.cos(angle);
+                        const ny = Math.sin(angle);
+                        const vRadial = node.vx * nx + node.vy * ny;
+                        
+                        if (vRadial > 0) {
+                            node.vx -= vRadial * nx;
+                            node.vy -= vRadial * ny;
+                        }
+                    }
+                }
+            }
 
             totalKineticEnergy += node.vx * node.vx + node.vy * node.vy;
         });
@@ -2585,153 +2837,4 @@ export class GraphEngine {
         }
     }
 }
-```
-
-## File: src/store/graphStore.ts
-```typescript
-import { create } from 'zustand';
-import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField } from '../types';
-import { ZOOM_LEVELS } from '../utils/constants';
-import type { GraphEngine } from '../engine/GraphEngine';
-
-interface GraphState {
-  // Data
-  data: GraphData;
-  setData: (data: GraphData) => void;
-
-  // Engine Reference
-  engine: GraphEngine | null;
-  setEngine: (engine: GraphEngine | null) => void;
-
-  // Viewport State
-  zoomLevel: number;
-  currentLevelDef: ZoomLevelDef;
-  setZoomLevel: (level: number) => void;
-  
-  // Selection & Interaction
-  selectedNodeId: string | number | null;
-  hoveredNodeId: string | number | null;
-  setSelectedNode: (id: string | number | null) => void;
-  setHoveredNode: (id: string | number | null) => void;
-
-  // Controls
-  isGroupingEnabled: boolean;
-  toggleGrouping: () => void;
-
-  // Physics & Advanced Controls
-  physicsConfig: PhysicsConfig;
-  groupingField: GroupingField;
-  setPhysicsConfig: (config: Partial<PhysicsConfig>) => void;
-  setGroupingField: (field: GroupingField) => void;
-
-  // Engine Actions (Proxies)
-  zoomIn: () => void;
-  zoomOut: () => void;
-  fitView: () => void;
-}
-
-export const useGraphStore = create<GraphState>((set, get) => ({
-  data: { nodes: [], edges: [], groups: [] },
-  
-  setData: (data) => {
-    set({ data });
-    // Sync to engine if it exists
-    const engine = get().engine;
-    if (engine) {
-        engine.setData(data);
-    }
-  },
-
-  engine: null,
-  setEngine: (engine) => set({ engine }),
-
-  zoomLevel: 0.5,
-  currentLevelDef: ZOOM_LEVELS.BADGES, // Default
-  setZoomLevel: (level) => {
-    // Calculate new level definition
-    let currentDef = ZOOM_LEVELS.CARDS_FULL;
-    for (const def of Object.values(ZOOM_LEVELS)) {
-        if (level >= def.min && level < def.max) {
-            currentDef = def;
-            break;
-        }
-    }
-    set({ zoomLevel: level, currentLevelDef: currentDef });
-  },
-
-  selectedNodeId: null,
-  hoveredNodeId: null,
-  
-  setSelectedNode: (id) => {
-    if (get().selectedNodeId === id) return; // Prevent loop/redundant updates
-    set({ selectedNodeId: id });
-    // Notify engine to update visuals
-    const engine = get().engine;
-    if (engine) {
-        engine.handleStoreSelectionChange(id);
-    }
-  },
-  
-  setHoveredNode: (id) => {
-    set({ hoveredNodeId: id });
-    // Notify engine to update visuals
-    const engine = get().engine;
-    if (engine) {
-        engine.handleStoreHoverChange(id);
-    }
-  },
-
-  isGroupingEnabled: true,
-  toggleGrouping: () => {
-    const newState = !get().isGroupingEnabled;
-    set({ isGroupingEnabled: newState });
-    const engine = get().engine;
-    if (engine) {
-        engine.setGroupingEnabled(newState);
-    }
-  },
-
-  physicsConfig: {
-    gravity: 0.15,
-    friction: 0.75, // Higher friction (lower value) for better stability
-    repulsion: 0.8,
-    stiffness: 0.05,
-    collisionRadius: 80, // Slightly smaller default to prevent huge spreads
-    groupingForce: 0.3,
-    groupDistance: 100 // Tighter default group spacing
-  },
-
-  groupingField: 'groupId',
-
-  setPhysicsConfig: (config) => {
-    set((state) => ({ physicsConfig: { ...state.physicsConfig, ...config } }));
-    const engine = get().engine;
-    if (engine) {
-      engine.updatePhysicsConfig(get().physicsConfig);
-    }
-  },
-
-  setGroupingField: (field) => {
-    set({ groupingField: field });
-    const engine = get().engine;
-    if (engine) {
-      engine.setGroupingField(field);
-    }
-  },
-
-  zoomIn: () => {
-    const engine = get().engine;
-    if (engine) engine.zoomIn();
-  },
-  
-  zoomOut: () => {
-    const engine = get().engine;
-    if (engine) engine.zoomOut();
-  },
-  
-  fitView: () => {
-    const engine = get().engine;
-    if (engine) engine.fitView();
-  }
-}));
 ```

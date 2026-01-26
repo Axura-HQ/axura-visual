@@ -1,3 +1,11 @@
+while aim for DRY , each file should be 650 token at max. so please breakdown to another files
+
+===
+
+there must be advanced dev tools that hide and showable... like showing fps etc. 
+
+===
+
 LOD zooming should not only on node detail, but also about relationship level depth. why not combine with filter feature?
 
 ===
