@@ -8,6 +8,8 @@ interface GraphInspectorProps {
     onClose: () => void;
     isGroupingEnabled: boolean;
     toggleGrouping: () => void;
+    isTunnelVisionEnabled: boolean;
+    toggleTunnelVision: () => void;
     groupingField: GroupingField;
     setGroupingField: (field: GroupingField) => void;
     renderMode: RenderMode;
@@ -47,6 +49,27 @@ export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar">
+                {/* Visual Settings */}
+                <div className="space-y-3">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Visuals</label>
+                    </div>
+                    <div className="flex items-center justify-between bg-white/5 p-2 rounded-lg border border-white/5">
+                        <div className="flex flex-col">
+                            <span className="text-[11px] font-medium text-white">Tunnel Vision</span>
+                            <span className="text-[9px] text-gray-500">Focus mode (ADHD friendly)</span>
+                        </div>
+                        <div
+                            className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isTunnelVisionEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`}
+                            onClick={props.toggleTunnelVision}
+                        >
+                            <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isTunnelVisionEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                        </div>
+                    </div>
+                </div>
+
+                <div className="h-px bg-white/10" />
+
                 {/* Render Mode Section */}
                 <div className="space-y-3">
                     <div className="flex justify-between items-center">

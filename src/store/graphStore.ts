@@ -26,6 +26,8 @@ interface GraphState {
   // Controls
   isGroupingEnabled: boolean;
   toggleGrouping: () => void;
+  isTunnelVisionEnabled: boolean;
+  toggleTunnelVision: () => void;
   renderMode: import('../types').RenderMode;
   setRenderMode: (mode: import('../types').RenderMode) => void;
 
@@ -100,6 +102,11 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     if (engine) {
         engine.setGroupingEnabled(newState);
     }
+  },
+
+  isTunnelVisionEnabled: false,
+  toggleTunnelVision: () => {
+      set(state => ({ isTunnelVisionEnabled: !state.isTunnelVisionEnabled }));
   },
 
   renderMode: 'react',

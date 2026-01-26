@@ -14,7 +14,8 @@ export class GraphEngine {
     app: PIXI.Application;
     container: HTMLElement;
     worldContainer: PIXI.Container;
-    
+    overlayContainer: PIXI.Container;
+
     // Systems
     groupSystem: GroupSystem;
     physicsSystem: PhysicsSystem;
@@ -39,7 +40,8 @@ export class GraphEngine {
         this.graphData = { nodes: [], edges: [], groups: [] };
         
         this.worldContainer = new PIXI.Container();
-        
+        this.overlayContainer = new PIXI.Container();
+
         const state = useGraphStore.getState();
         this.physicsConfig = state.physicsConfig;
         this.groupingField = state.groupingField;
@@ -49,8 +51,8 @@ export class GraphEngine {
         this.groupSystem = new GroupSystem();
         this.physicsSystem = new PhysicsSystem();
         this.cameraSystem = new CameraSystem(this.app, this.worldContainer);
-        this.renderSystem = new RenderSystem(this.worldContainer);
-        
+        this.renderSystem = new RenderSystem(this.app, this.worldContainer, this.overlayContainer);
+
         // Init render mode from store
         this.renderSystem.setRenderMode(useGraphStore.getState().renderMode, this.cameraSystem);
 
@@ -84,7 +86,11 @@ export class GraphEngine {
         this.app.canvas.style.touchAction = 'none';
         this.container.appendChild(this.app.canvas);
         this.app.stage.addChild(this.worldContainer);
+        // Ensure overlay is always on top
+        this.app.stage.addChild(this.overlayContainer);
+        
         this.worldContainer.eventMode = 'static';
+        this.overlayContainer.eventMode = 'none'; // Click-through
 
         this.cameraSystem.init();
         this.setData(data);

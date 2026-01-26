@@ -1,0 +1,335 @@
+uuid: 9b2d8e4f-56a7-4c8d-b9e0-1f2a3b4c5d6e
+projectId: quackgraph-visual
+createdAt: '2026-01-26T10:02:15.694Z'
+gitCommitMsg: >-
+  fix(visuals): strengthen tunnel vision vignette visibility and correct
+  positioning
+promptSummary: >-
+  Fix the invisible vignette by making the CSS gradient darker (pure black) and
+  ensuring the Z-index and positioning are correct relative to the graph
+  container.
+reasoning:
+  - >-
+    To address the issue where the vignette is not appearing, I will make the
+    following adjustments:
+  - >-
+    1.  **CSS Visibility**: The previous gradient might have been too subtle or
+    blended into the dark background. I will switch to a pure black gradient
+    with higher opacity at the edges to ensure it creates a visible "spotlight"
+    effect.
+  - >-
+    2.  **Positioning**: Change from `fixed` to `absolute` to ensure it
+    coordinates perfectly with the graph container's coordinate system.
+  - >-
+    3.  **Z-Index**: Increase the z-index to ensure it sits above all canvas
+    elements but below the UI controls.
+  - '### 1. Update CSS for High Contrast Vignette'
+  - '### 2. Verify GraphOverlay Logic'
+  - >-
+    I will double-check the logic in `WorkforceGraph.tsx` to ensure the opacity
+    calculation for nodes respects the new vignette mode (connected nodes stay
+    bright, others dim slightly, but the vignette does the heavy lifting).
+  - '### 3. Ensure Vignette Container Integration'
+  - >-
+    Just to be absolutely sure the `ref` integration is correct, I will
+    explicitly replace the return statement block in `WorkforceGraph.tsx`.
+operations:
+  - type: write
+    path: src/index.css
+    content: |
+      <<<<<<< SEARCH
+      .blinders-vignette {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: 40;
+        opacity: 0;
+        transition: opacity 0.5s ease;
+        background: radial-gradient(circle at var(--focus-x, 50%) var(--focus-y, 50%), 
+            transparent 100px, 
+            rgba(10, 10, 12, 0.6) 250px, 
+            rgba(10, 10, 12, 0.95) 100%);
+      }
+
+      .blinders-vignette.active {
+        opacity: 1;
+      }
+      =======
+      .blinders-vignette {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: 30; /* Above canvas/overlay (0-10), below UI (40-50) */
+        opacity: 0;
+        transition: opacity 0.3s ease-in-out;
+        /* Stronger black gradient for clear visibility */
+        background: radial-gradient(
+            circle at var(--focus-x, 50%) var(--focus-y, 50%), 
+            transparent 150px, 
+            rgba(0, 0, 0, 0.6) 300px, 
+            rgba(0, 0, 0, 0.95) 100%
+        );
+        will-change: background-position; /* Optimize repaint */
+      }
+
+      .blinders-vignette.active {
+        opacity: 1;
+      }
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/components/WorkforceGraph.tsx
+    content: >
+      --- src/components/WorkforceGraph.tsx
+
+      +++ src/components/WorkforceGraph.tsx
+
+      @@ -83,5 +83,5 @@
+                           let opacity = '0.15';
+      -                    // Standard mode: Highlight connected nodes
+
+      +                    // Base visibility logic: Highlight connected nodes,
+      dim others
+                           const isFocused = engine.isNodeFocusedByIndex(index);
+      -                    opacity = isFocused ? '1' : '0.15';
+
+      +                    opacity = isFocused ? '1' : '0.2'; // Slightly
+      brighter dim to allow vignette to do the work
+       
+    patchStrategy: standard-diff
+  - type: write
+    path: src/components/WorkforceGraph.tsx
+    content: |
+      <<<<<<< SEARCH
+                  <div ref={vignetteRef} className="blinders-vignette" />
+
+                  {showUI && (
+      =======
+                  <div 
+                      ref={vignetteRef} 
+                      className="blinders-vignette"
+                      style={{
+                          '--focus-x': '50%',
+                          '--focus-y': '50%'
+                      } as React.CSSProperties} 
+                  />
+
+                  {showUI && (
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+snapshot:
+  src/index.css: |-
+    @tailwind base;
+    @tailwind components;
+    @tailwind utilities;
+
+    html, body, #root {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background-color: #0a0c0f;
+    }
+
+    canvas {
+      display: block;
+    }
+
+    .blinders-vignette {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 40;
+      opacity: 0;
+      transition: opacity 0.5s ease;
+      background: radial-gradient(circle at var(--focus-x, 50%) var(--focus-y, 50%), 
+          transparent 100px, 
+          rgba(10, 10, 12, 0.6) 250px, 
+          rgba(10, 10, 12, 0.95) 100%);
+    }
+
+    .blinders-vignette.active {
+      opacity: 1;
+    }
+  src/components/WorkforceGraph.tsx: >-
+    import React, { useEffect, useRef } from 'react';
+
+    import { GraphEngine } from '../engine/GraphEngine';
+
+    import { ZoomControls } from './ZoomControls';
+
+    import { GraphControls } from './GraphControls';
+
+    import { DevTools } from './DevTools';
+
+    import { GraphData } from '../types';
+
+    import { Minimap } from './Minimap';
+
+    import { useGraphStore } from '../store/graphStore';
+
+    import { GraphOverlay } from './GraphOverlay';
+
+
+    export interface WorkforceGraphProps {
+        data: GraphData;
+        className?: string;
+        showUI?: boolean;
+    }
+
+
+    export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data,
+    className, showUI = true }) => {
+        const containerRef = useRef<HTMLDivElement>(null);
+        const engineRef = useRef<GraphEngine | null>(null);
+        const overlayRef = useRef<HTMLDivElement>(null);
+        const vignetteRef = useRef<HTMLDivElement>(null);
+        const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
+        
+        const setEngine = useGraphStore(state => state.setEngine);
+        const setData = useGraphStore(state => state.setData);
+        
+        useEffect(() => {
+            setData(data);
+        }, [data, setData]);
+
+        useEffect(() => {
+            if (!containerRef.current) return;
+            
+            const engine = new GraphEngine(containerRef.current);
+            engine.init(data);
+            engine.setGroupingEnabled(useGraphStore.getState().isGroupingEnabled);
+            engineRef.current = engine;
+            setEngine(engine);
+
+            engine.onTick = () => {
+                if (!overlayRef.current) return;
+                const level = engine.getCurrentZoomLevelDef();
+                const detail = level.detail;
+                
+                // If Pixi mode is active, hide the entire overlay layer
+                const renderMode = useGraphStore.getState().renderMode;
+                if (renderMode === 'pixi') {
+                    overlayRef.current.style.display = 'none';
+                    return;
+                }
+                overlayRef.current.style.display = 'block';
+
+                const showMini = detail === 4;
+                const showFull = detail === 5;
+                
+                overlayRef.current.style.opacity = (showMini || showFull) ? '1' : '0';
+                
+                // Direct DOM manipulation for performance
+                const mini = overlayRef.current.querySelector('#mini-overlay') as HTMLElement;
+                const full = overlayRef.current.querySelector('#full-overlay') as HTMLElement;
+                if (mini) mini.style.display = showMini ? 'block' : 'none';
+                if (full) full.style.display = showFull ? 'block' : 'none';
+
+                const t = engine.getWorldTransform();
+                overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
+
+                // Access state directly for performance in tick loop
+                const state = useGraphStore.getState();
+                const isTunnel = state.isTunnelVisionEnabled;
+                const selectedId = state.selectedNodeId;
+
+                if (vignetteRef.current) {
+                    if (isTunnel && selectedId) {
+                        vignetteRef.current.classList.add('active');
+                        const selectedNode = data.nodes.find(n => n.id === selectedId);
+                        if (selectedNode) {
+                            const screenX = selectedNode.x * t.scale + t.x;
+                            const screenY = selectedNode.y * t.scale + t.y;
+                            vignetteRef.current.style.setProperty('--focus-x', `${screenX}px`);
+                            vignetteRef.current.style.setProperty('--focus-y', `${screenY}px`);
+                        }
+                    } else {
+                        vignetteRef.current.classList.remove('active');
+                    }
+                }
+
+                data.nodes.forEach((node, index) => {
+                    const refs = nodeRefsMap.current.get(node.id);
+                    if (refs) {
+                        const transform = `translate(${node.x}px, ${node.y}px)`;
+
+                        let opacity = '0.15';
+                        // Standard mode: Highlight connected nodes
+                        const isFocused = engine.isNodeFocusedByIndex(index);
+                        opacity = isFocused ? '1' : '0.15';
+
+                        if (refs.mini) {
+                            refs.mini.style.transform = transform;
+                            refs.mini.style.opacity = opacity;
+                        }
+                        if (refs.full) {
+                            refs.full.style.transform = transform;
+                            refs.full.style.opacity = opacity;
+                        }
+                    }
+                });
+            };
+            
+            const hint = document.getElementById('focus-hint');
+            if (hint) {
+                hint.style.opacity = '1';
+                setTimeout(() => { if(hint) hint.style.opacity = '0'; }, 3000);
+            }
+
+            return () => {
+                engine.onTick = null;
+                setEngine(null);
+                engine.destroy();
+                engineRef.current = null;
+            };
+        }, []);
+
+        const setNodeRef = (id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => {
+            const existing = nodeRefsMap.current.get(id) || { mini: null, full: null };
+            if (type === 'mini') existing.mini = el;
+            else existing.full = el;
+            nodeRefsMap.current.set(id, existing);
+        };
+
+        return (
+            <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono touch-none">
+                <div ref={containerRef} className={`w-full h-full absolute inset-0 ${className || ''}`} />
+                
+                <GraphOverlay 
+                    ref={overlayRef} 
+                    nodes={data.nodes} 
+                    setNodeRef={setNodeRef} 
+                />
+                
+                <div ref={vignetteRef} className="blinders-vignette" />
+
+                {showUI && (
+                    <>
+                        <GraphControls />
+                        <ZoomControls />
+                        <DevTools />
+                    </>
+                )}
+                <Minimap />
+            </div>
+        );
+    };
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 83

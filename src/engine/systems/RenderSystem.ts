@@ -6,10 +6,13 @@ import { GroupSystem } from './GroupSystem';
 import { CameraSystem } from './CameraSystem';
 import { createPixiMiniCard } from '../visuals/PixiMiniCard';
 import { createPixiFullCard } from '../visuals/PixiFullCard';
+import { useGraphStore } from '../../store/graphStore';
 
 export class RenderSystem {
     // Containers & Graphics
+    app: PIXI.Application;
     worldContainer: PIXI.Container;
+    overlayContainer: PIXI.Container;
     groupsContainer: PIXI.Container;
     nodesContainer: PIXI.Container;
     edgesContainer: PIXI.Container;
@@ -21,15 +24,17 @@ export class RenderSystem {
     nodeSprites: PIXI.Container[] = [];
     groupTextMap: Map<string, PIXI.Text> = new Map();
     renderMode: RenderMode = 'react';
-    
+
     // Selection State (Synced from Engine/Store)
     private selectedNodeSprite: PIXI.Container | null = null;
     private hoveredNodeSprite: PIXI.Container | null = null;
     private connectedNodes: Set<number> = new Set();
 
-    constructor(worldContainer: PIXI.Container) {
+    constructor(app: PIXI.Application, worldContainer: PIXI.Container, overlayContainer: PIXI.Container) {
+        this.app = app;
         this.worldContainer = worldContainer;
-        
+        this.overlayContainer = overlayContainer;
+
         this.groupsContainer = new PIXI.Container();
         this.edgesContainer = new PIXI.Container();
         this.nodesContainer = new PIXI.Container();
@@ -37,12 +42,12 @@ export class RenderSystem {
         
         this.edgesGraphics = new PIXI.Graphics();
         this.groupsGraphics = new PIXI.Graphics();
-        
+
         this.worldContainer.addChild(this.groupsContainer);
         this.worldContainer.addChild(this.edgesContainer);
         this.worldContainer.addChild(this.nodesContainer);
         this.worldContainer.addChild(this.groupLabels);
-        
+
         this.groupsContainer.addChild(this.groupsGraphics);
         this.edgesContainer.addChild(this.edgesGraphics);
     }
@@ -252,19 +257,19 @@ export class RenderSystem {
     private drawEdges(data: GraphData, cameraSystem: CameraSystem) {
         this.edgesGraphics.clear();
         const level = cameraSystem.getCurrentZoomLevelDef();
-        
+
         data.edges.forEach(edge => {
             const source = data.nodes[edge.source];
             const target = data.nodes[edge.target];
-            
-            const isHighlighted = 
+
+            const isHighlighted =
                 (this.selectedNodeSprite && ((this.selectedNodeSprite as any).nodeIndex === edge.source || (this.selectedNodeSprite as any).nodeIndex === edge.target)) ||
                 (this.hoveredNodeSprite && ((this.hoveredNodeSprite as any).nodeIndex === edge.source || (this.hoveredNodeSprite as any).nodeIndex === edge.target));
-            
+
             const alpha = isHighlighted ? 0.8 : (level.detail <= 2 ? 0.15 : 0.3);
             const color = isHighlighted ? COLORS.edgeActive : COLORS.edge;
             const width = isHighlighted ? 2 : 1;
-            
+
             this.edgesGraphics.moveTo(source.x, source.y);
             this.edgesGraphics.lineTo(target.x, target.y);
             this.edgesGraphics.stroke({ color, width, alpha });

@@ -10,6 +10,9 @@ export const GraphControls: React.FC = () => {
     const isGroupingEnabled = useGraphStore(state => state.isGroupingEnabled);
     const toggleGrouping = useGraphStore(state => state.toggleGrouping);
 
+    const isTunnelVisionEnabled = useGraphStore(state => state.isTunnelVisionEnabled);
+    const toggleTunnelVision = useGraphStore(state => state.toggleTunnelVision);
+
     const renderMode = useGraphStore(state => state.renderMode);
     const setRenderMode = useGraphStore(state => state.setRenderMode);
 
@@ -57,6 +60,8 @@ export const GraphControls: React.FC = () => {
                 onClose={() => setIsOpen(false)}
                 isGroupingEnabled={isGroupingEnabled}
                 toggleGrouping={toggleGrouping}
+                isTunnelVisionEnabled={isTunnelVisionEnabled}
+                toggleTunnelVision={toggleTunnelVision}
                 groupingField={groupingField}
                 setGroupingField={setGroupingField}
                 renderMode={renderMode}

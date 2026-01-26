@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Map, ChevronsLeft, ChevronsRight, GripVertical, X } from 'lucide-react';
 import { useMinimap } from '../hooks/useMinimap';
 

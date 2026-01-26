@@ -10,7 +10,7 @@ modifying physic control should not redraw everything, especially orbit speed
 
 ===
 
-1. add pixi tunnel vision effect while focused node state, make sure card react components overlayed
+1. add pixi tunnel vision effect while focused node state, make sure card react components overlayed. this will be useful for ADHD user, but can be controlled in control UI
 2. make the card both react and pixi, both full and mini: not transparent
 
 === DONE

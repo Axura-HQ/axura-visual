@@ -18,6 +18,7 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
     const containerRef = useRef<HTMLDivElement>(null);
     const engineRef = useRef<GraphEngine | null>(null);
     const overlayRef = useRef<HTMLDivElement>(null);
+    const vignetteRef = useRef<HTMLDivElement>(null);
     const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
     
     const setEngine = useGraphStore(state => state.setEngine);
@@ -63,13 +64,35 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
             const t = engine.getWorldTransform();
             overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
 
+            // Access state directly for performance in tick loop
+            const state = useGraphStore.getState();
+            const isTunnel = state.isTunnelVisionEnabled;
+            const selectedId = state.selectedNodeId;
+
+            if (vignetteRef.current) {
+                if (isTunnel && selectedId) {
+                    vignetteRef.current.classList.add('active');
+                    const selectedNode = data.nodes.find(n => n.id === selectedId);
+                    if (selectedNode) {
+                        const screenX = selectedNode.x * t.scale + t.x;
+                        const screenY = selectedNode.y * t.scale + t.y;
+                        vignetteRef.current.style.setProperty('--focus-x', `${screenX}px`);
+                        vignetteRef.current.style.setProperty('--focus-y', `${screenY}px`);
+                    }
+                } else {
+                    vignetteRef.current.classList.remove('active');
+                }
+            }
+
             data.nodes.forEach((node, index) => {
                 const refs = nodeRefsMap.current.get(node.id);
                 if (refs) {
                     const transform = `translate(${node.x}px, ${node.y}px)`;
-                    // This proxy method ensures we can still highlight correctly
+
+                    let opacity = '0.15';
+                    // Base visibility logic: Highlight connected nodes, dim others
                     const isFocused = engine.isNodeFocusedByIndex(index);
-                    const opacity = isFocused ? '1' : '0.15';
+                    opacity = isFocused ? '1' : '0.2'; // Slightly brighter dim to allow vignette to do the work
 
                     if (refs.mini) {
                         refs.mini.style.transform = transform;
@@ -112,6 +135,15 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
                 ref={overlayRef} 
                 nodes={data.nodes} 
                 setNodeRef={setNodeRef} 
+            />
+            
+            <div 
+                ref={vignetteRef} 
+                className="blinders-vignette"
+                style={{
+                    '--focus-x': '50%',
+                    '--focus-y': '50%'
+                } as React.CSSProperties} 
             />
 
             {showUI && (

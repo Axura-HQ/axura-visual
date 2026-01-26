@@ -1,0 +1,888 @@
+uuid: 4a3e9c2b-12d4-4f56-a1b2-c3d4e5f6a7b8
+projectId: quackgraph-visual
+createdAt: '2026-01-26T09:58:52.205Z'
+gitCommitMsg: >-
+  feat: improved tunnel vision with CSS vignette
+
+  Replaced the harsh canvas-based tunnel vision overlay with a smooth CSS radial
+  gradient (blinders-vignette). Updated rendering logic to keep connected nodes
+  and edges visible under the vignette instead of hiding them completely.
+promptSummary: >-
+  Replaced the SVG/Canvas-based tunnel vision implementation with a smoother CSS
+  radial gradient vignette (blinders effect). Removed the aggressive node hiding
+  logic so connected nodes and edges remain visible but dimmed in the periphery.
+reasoning:
+  - 'Step-by-step reasoning:'
+  - >-
+    1.  **Analyze the Request**: The user wants to replace the current "Tunnel
+    Vision" implementation (which uses a harsh graphic overlay that hides
+    everything except the selected node) with a "peripheral tunnel vision"
+    effect using a CSS radial gradient (vignette). This new effect should allow
+    edges and related nodes to be seen (dimmed) rather than hidden completely.
+  - '2.  **Identify Changes**:'
+  - '*   **CSS**: Add the `.blinders-vignette` class to `src/index.css`.'
+  - >-
+    *   **RenderSystem**: Remove the old `tunnelVisionGraphics` and related
+    drawing logic from `src/engine/systems/RenderSystem.ts`. This removes the
+    "black stroke" approach.
+  - '*   **WorkforceGraph**:'
+  - '*   Add a `div` for the vignette with a ref.'
+  - >-
+    *   Update the `onTick` loop to update the vignette's CSS variables
+    (`--focus-x`, `--focus-y`) based on the selected node's screen position.
+  - >-
+    *   Adjust the opacity logic for React-rendered nodes (`GraphOverlay`).
+    Previously, it set unconnected nodes to `0.05` opacity in tunnel mode. Now,
+    it should use the standard focus logic (highlight connected, dim unconnected
+    to `0.15`), relying on the vignette to provide the "focus" effect.
+  - '3.  **Refine Logic**:'
+  - >-
+    *   The `RenderSystem.ts` already has logic to dim unconnected nodes
+    (`isNodeFocused`). This works well with the vignette.
+  - '*   The vignette needs `pointer-events: none` to pass clicks through.'
+  - >-
+    *   The vignette should only be active if `isTunnelVisionEnabled` is true
+    AND a node is selected.
+  - I will now apply these changes.
+operations:
+  - type: write
+    path: src/index.css
+    content: >
+      --- src/index.css
+
+      +++ src/index.css
+
+      @@ -14,2 +14,14 @@
+       canvas {
+         display: block;
+       }
+      +
+
+      +.blinders-vignette {
+
+      +  position: fixed;
+
+      +  top: 0;
+
+      +  left: 0;
+
+      +  width: 100%;
+
+      +  height: 100%;
+
+      +  pointer-events: none;
+
+      +  z-index: 40;
+
+      +  opacity: 0;
+
+      +  transition: opacity 0.5s ease;
+
+      +  background: radial-gradient(circle at var(--focus-x, 50%)
+      var(--focus-y, 50%), 
+
+      +      transparent 100px, 
+
+      +      rgba(10, 10, 12, 0.6) 250px, 
+
+      +      rgba(10, 10, 12, 0.95) 100%);
+
+      +}
+
+      +
+
+      +.blinders-vignette.active {
+
+      +  opacity: 1;
+
+      +}
+    patchStrategy: standard-diff
+  - type: write
+    path: src/engine/systems/RenderSystem.ts
+    content: |
+      <<<<<<< SEARCH
+          groupsGraphics: PIXI.Graphics;
+          tunnelVisionGraphics: PIXI.Graphics;
+          groupLabels: PIXI.Container;
+      =======
+          groupsGraphics: PIXI.Graphics;
+          groupLabels: PIXI.Container;
+      >>>>>>> REPLACE
+      <<<<<<< SEARCH
+              this.groupsGraphics = new PIXI.Graphics();
+              this.tunnelVisionGraphics = new PIXI.Graphics();
+
+              this.worldContainer.addChild(this.groupsContainer);
+              this.worldContainer.addChild(this.edgesContainer);
+              this.worldContainer.addChild(this.nodesContainer);
+              this.worldContainer.addChild(this.groupLabels);
+
+              this.groupsContainer.addChild(this.groupsGraphics);
+              this.edgesContainer.addChild(this.edgesGraphics);
+
+              this.overlayContainer.addChild(this.tunnelVisionGraphics);
+          }
+      =======
+              this.groupsGraphics = new PIXI.Graphics();
+
+              this.worldContainer.addChild(this.groupsContainer);
+              this.worldContainer.addChild(this.edgesContainer);
+              this.worldContainer.addChild(this.nodesContainer);
+              this.worldContainer.addChild(this.groupLabels);
+
+              this.groupsContainer.addChild(this.groupsGraphics);
+              this.edgesContainer.addChild(this.edgesGraphics);
+          }
+      >>>>>>> REPLACE
+      <<<<<<< SEARCH
+          render(data: GraphData, groupSystem: GroupSystem, cameraSystem: CameraSystem, isGroupingEnabled: boolean) {
+              this.drawGroups(groupSystem, cameraSystem, isGroupingEnabled);
+              this.drawEdges(data, cameraSystem);
+              this.updateDetailLevel(cameraSystem);
+              this.drawTunnelVision(cameraSystem);
+          }
+      =======
+          render(data: GraphData, groupSystem: GroupSystem, cameraSystem: CameraSystem, isGroupingEnabled: boolean) {
+              this.drawGroups(groupSystem, cameraSystem, isGroupingEnabled);
+              this.drawEdges(data, cameraSystem);
+              this.updateDetailLevel(cameraSystem);
+          }
+      >>>>>>> REPLACE
+      <<<<<<< SEARCH
+          private drawTunnelVision(cameraSystem: CameraSystem) {
+              const isTunnelEnabled = useGraphStore.getState().isTunnelVisionEnabled;
+              const screenW = this.app.screen.width;
+              const screenH = this.app.screen.height;
+
+              this.tunnelVisionGraphics.clear();
+
+              if (!isTunnelEnabled || !this.selectedNodeSprite) {
+                  return;
+              }
+
+              // Calculate screen position of the selected node
+              const t = cameraSystem.getWorldTransform();
+              const node = (this.selectedNodeSprite as any).nodeData;
+              const screenX = node.x * t.scale + t.x;
+              const screenY = node.y * t.scale + t.y;
+
+              // Dynamic hole size based on zoom
+              const holeRadius = 160 * (t.scale > 0.8 ? 1 : 0.8 * t.scale);
+              
+              // Robust Spotlight Method: 
+              // Draw a circle with a massive OUTER stroke.
+              // alignment: 1 means the stroke starts at the radius and goes outwards.
+              const maxDim = Math.max(screenW, screenH);
+              
+              this.tunnelVisionGraphics.circle(screenX, screenY, holeRadius);
+              this.tunnelVisionGraphics.stroke({ 
+                  width: maxDim * 2.5, // Ensure it covers corners even if panning
+                  color: 0x0a0c0f, 
+                  alpha: 0.94,
+                  alignment: 1 // Outer stroke
+              });
+
+              // Add a decorative inner ring for the focus area
+              this.tunnelVisionGraphics.circle(screenX, screenY, holeRadius);
+              this.tunnelVisionGraphics.stroke({
+                  width: 2,
+                  color: 0x38bdba,
+                  alpha: 0.5,
+                  alignment: 0 // Center/Inner
+              });
+          }
+
+          private updateDetailLevel(cameraSystem: CameraSystem) {
+      =======
+          private updateDetailLevel(cameraSystem: CameraSystem) {
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/components/WorkforceGraph.tsx
+    content: >
+      --- src/components/WorkforceGraph.tsx
+
+      +++ src/components/WorkforceGraph.tsx
+
+      @@ -19,4 +19,5 @@
+           const engineRef = useRef<GraphEngine | null>(null);
+           const overlayRef = useRef<HTMLDivElement>(null);
+      +    const vignetteRef = useRef<HTMLDivElement>(null);
+           const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
+           
+      @@ -62,13 +63,18 @@
+                   const isTunnel = state.isTunnelVisionEnabled;
+                   const selectedId = state.selectedNodeId;
+       
+      +            if (vignetteRef.current) {
+
+      +                if (isTunnel && selectedId) {
+
+      +                    vignetteRef.current.classList.add('active');
+
+      +                    const selectedNode = data.nodes.find(n => n.id ===
+      selectedId);
+
+      +                    if (selectedNode) {
+
+      +                        const screenX = selectedNode.x * t.scale + t.x;
+
+      +                        const screenY = selectedNode.y * t.scale + t.y;
+
+      +                       
+      vignetteRef.current.style.setProperty('--focus-x', `${screenX}px`);
+
+      +                       
+      vignetteRef.current.style.setProperty('--focus-y', `${screenY}px`);
+
+      +                    }
+
+      +                } else {
+
+      +                    vignetteRef.current.classList.remove('active');
+
+      +                }
+
+      +            }
+
+      +
+                   data.nodes.forEach((node, index) => {
+                       const refs = nodeRefsMap.current.get(node.id);
+                       if (refs) {
+                           const transform = `translate(${node.x}px, ${node.y}px)`;
+       
+                           let opacity = '0.15';
+      -                    if (isTunnel && selectedId) {
+
+      -                        // Tunnel vision: Only selected node is visible,
+      everything else fades away
+
+      -                        opacity = node.id === selectedId ? '1' : '0.05';
+
+      -                    } else {
+
+      -                        // Standard mode: Highlight connected nodes
+
+      -                        const isFocused =
+      engine.isNodeFocusedByIndex(index);
+
+      -                        opacity = isFocused ? '1' : '0.15';
+
+      -                    }
+
+      +                    // Standard mode: Highlight connected nodes
+
+      +                    const isFocused = engine.isNodeFocusedByIndex(index);
+
+      +                    opacity = isFocused ? '1' : '0.15';
+       
+                           if (refs.mini) {
+      @@ -124,4 +130,5 @@
+                       setNodeRef={setNodeRef} 
+                   />
+      +            
+
+      +            <div ref={vignetteRef} className="blinders-vignette" />
+       
+                   {showUI && (
+    patchStrategy: standard-diff
+snapshot:
+  src/index.css: |-
+    @tailwind base;
+    @tailwind components;
+    @tailwind utilities;
+
+    html, body, #root {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background-color: #0a0c0f;
+    }
+
+    canvas {
+      display: block;
+    }
+  src/engine/systems/RenderSystem.ts: |-
+    import * as PIXI from 'pixi.js';
+    import { GraphData, NodeData, RenderMode } from '../../types';
+    import { COLORS } from '../../utils/constants';
+    import { lerpColor, getTypeIcon } from '../../utils/helpers';
+    import { GroupSystem } from './GroupSystem';
+    import { CameraSystem } from './CameraSystem';
+    import { createPixiMiniCard } from '../visuals/PixiMiniCard';
+    import { createPixiFullCard } from '../visuals/PixiFullCard';
+    import { useGraphStore } from '../../store/graphStore';
+
+    export class RenderSystem {
+        // Containers & Graphics
+        app: PIXI.Application;
+        worldContainer: PIXI.Container;
+        overlayContainer: PIXI.Container;
+        groupsContainer: PIXI.Container;
+        nodesContainer: PIXI.Container;
+        edgesContainer: PIXI.Container;
+        edgesGraphics: PIXI.Graphics;
+        groupsGraphics: PIXI.Graphics;
+        tunnelVisionGraphics: PIXI.Graphics;
+        groupLabels: PIXI.Container;
+
+        // Visual State
+        nodeSprites: PIXI.Container[] = [];
+        groupTextMap: Map<string, PIXI.Text> = new Map();
+        renderMode: RenderMode = 'react';
+
+        // Selection State (Synced from Engine/Store)
+        private selectedNodeSprite: PIXI.Container | null = null;
+        private hoveredNodeSprite: PIXI.Container | null = null;
+        private connectedNodes: Set<number> = new Set();
+
+        constructor(app: PIXI.Application, worldContainer: PIXI.Container, overlayContainer: PIXI.Container) {
+            this.app = app;
+            this.worldContainer = worldContainer;
+            this.overlayContainer = overlayContainer;
+
+            this.groupsContainer = new PIXI.Container();
+            this.edgesContainer = new PIXI.Container();
+            this.nodesContainer = new PIXI.Container();
+            this.groupLabels = new PIXI.Container();
+            
+            this.edgesGraphics = new PIXI.Graphics();
+            this.groupsGraphics = new PIXI.Graphics();
+            this.tunnelVisionGraphics = new PIXI.Graphics();
+
+            this.worldContainer.addChild(this.groupsContainer);
+            this.worldContainer.addChild(this.edgesContainer);
+            this.worldContainer.addChild(this.nodesContainer);
+            this.worldContainer.addChild(this.groupLabels);
+
+            this.groupsContainer.addChild(this.groupsGraphics);
+            this.edgesContainer.addChild(this.edgesGraphics);
+
+            this.overlayContainer.addChild(this.tunnelVisionGraphics);
+        }
+
+        setData(data: GraphData, onHover: (id: string | number | null) => void) {
+            this.nodesContainer.removeChildren();
+            this.groupLabels.removeChildren();
+            this.nodeSprites = [];
+            this.groupTextMap.clear();
+            this.selectedNodeSprite = null;
+            this.hoveredNodeSprite = null;
+
+            data.nodes.forEach((node, index) => {
+                const sprite = this.createNodeSprite(node, index, onHover);
+                this.nodeSprites.push(sprite);
+                this.nodesContainer.addChild(sprite);
+            });
+        }
+
+        createNodeSprite(node: NodeData, index: number, onHover: (id: string | number | null) => void) {
+            const container = new PIXI.Container();
+            container.x = node.x;
+            container.y = node.y;
+            container.eventMode = 'static';
+            container.cursor = 'pointer';
+            
+            (container as any).nodeData = node;
+            (container as any).nodeIndex = index;
+            
+            // Level 1: Heat dot
+            const heatDot = new PIXI.Graphics();
+            const heatColor = lerpColor(COLORS.heatLow, COLORS.heatHigh, node.heat);
+            heatDot.circle(0, 0, 8); 
+            heatDot.fill({ color: heatColor, alpha: 0.8 }); 
+            heatDot.label = 'heatDot'; 
+            container.addChild(heatDot);
+            
+            // Level 2: Glow dot
+            const glowDot = new PIXI.Graphics();
+            glowDot.circle(0, 0, 16);
+            glowDot.fill({ color: (COLORS as any)[node.type], alpha: 0.6 });
+            glowDot.circle(0, 0, 12);
+            glowDot.fill({ color: (COLORS as any)[node.type], alpha: 0.9 });
+            glowDot.label = 'glowDot';
+            glowDot.visible = false;
+            container.addChild(glowDot);
+            
+            // Level 3: Badge
+            const badge = new PIXI.Container();
+            const badgeBg = new PIXI.Graphics();
+            badgeBg.roundRect(-20, -20, 40, 40, 8);
+            badgeBg.fill({ color: COLORS.bgLight });
+            badgeBg.stroke({ color: (COLORS as any)[node.type], width: 2 });
+            badge.addChild(badgeBg);
+            
+            const badgeIcon = new PIXI.Text({
+                text: getTypeIcon(node.type),
+                style: {
+                    fontFamily: 'Inter, system-ui, sans-serif',
+                    fontSize: 20,
+                    fill: (COLORS as any)[node.type],
+                },
+                resolution: window.devicePixelRatio * 2
+            });
+            badgeIcon.anchor.set(0.5);
+            badge.addChild(badgeIcon);
+            badge.label = 'badge';
+            badge.visible = false;
+            container.addChild(badge);
+            
+            // Level 4: Pixi Mini Card (Hidden by default)
+            const miniCard = createPixiMiniCard(node);
+            miniCard.label = 'miniCard';
+            miniCard.visible = false;
+            container.addChild(miniCard);
+            
+            // Level 5: Pixi Full Card (Hidden by default)
+            const fullCard = createPixiFullCard(node);
+            fullCard.label = 'fullCard';
+            fullCard.visible = false;
+            container.addChild(fullCard);
+            
+            // Selection ring
+            const selectionRing = new PIXI.Graphics();
+            selectionRing.label = 'selectionRing';
+            selectionRing.visible = false;
+            container.addChild(selectionRing);
+
+            container.on('pointerover', () => onHover(node.id));
+            container.on('pointerout', () => onHover(null));
+            
+            return container;
+        }
+
+        setRenderMode(mode: RenderMode, cameraSystem?: CameraSystem) {
+            this.renderMode = mode;
+            // Force refresh if we have a camera (either passed or cached)
+            const cam = cameraSystem || this.lastCameraSystem;
+            if (cam) {
+                this.updateDetailLevel(cam);
+            }
+        }
+        
+        // Store camera system ref for force refresh
+        private lastCameraSystem: CameraSystem | null = null;
+
+        syncSprites(nodes: NodeData[]) {
+            nodes.forEach((node, i) => {
+                if (this.nodeSprites[i]) {
+                    this.nodeSprites[i].x = node.x;
+                    this.nodeSprites[i].y = node.y;
+                }
+            });
+        }
+
+        updateSelectionState(selectedId: string | number | null, hoveredId: string | number | null, nodes: NodeData[], edges: any[]) {
+            this.connectedNodes.clear();
+            this.selectedNodeSprite = null;
+            this.hoveredNodeSprite = null;
+
+            if (selectedId !== null) {
+                const index = nodes.findIndex(n => n.id === selectedId);
+                if (index !== -1) {
+                    this.selectedNodeSprite = this.nodeSprites[index];
+                    this.connectedNodes.add(index);
+                    edges.forEach(edge => {
+                        if (edge.source === index) this.connectedNodes.add(edge.target);
+                        else if (edge.target === index) this.connectedNodes.add(edge.source);
+                    });
+                }
+            }
+
+            if (hoveredId !== null) {
+                const index = nodes.findIndex(n => n.id === hoveredId);
+                if (index !== -1) {
+                    this.hoveredNodeSprite = this.nodeSprites[index];
+                }
+            }
+        }
+
+        render(data: GraphData, groupSystem: GroupSystem, cameraSystem: CameraSystem, isGroupingEnabled: boolean) {
+            this.drawGroups(groupSystem, cameraSystem, isGroupingEnabled);
+            this.drawEdges(data, cameraSystem);
+            this.updateDetailLevel(cameraSystem);
+            this.drawTunnelVision(cameraSystem);
+        }
+
+        private drawGroups(groupSystem: GroupSystem, cameraSystem: CameraSystem, isGroupingEnabled: boolean) {
+            if (!isGroupingEnabled) {
+                this.groupsGraphics.clear();
+                this.groupLabels.visible = false;
+                return;
+            }
+            this.groupLabels.visible = true;
+            this.groupsGraphics.clear();
+            const zoomLevel = cameraSystem.getCurrentZoomLevelDef();
+
+            groupSystem.computedGroups.forEach(group => {
+                if (group.nodes.length === 0) return;
+
+                let visual = groupSystem.visualGroupBounds.get(group.id);
+                if (!visual) {
+                    visual = { x: group.x, y: group.y, radius: group.radius };
+                    groupSystem.visualGroupBounds.set(group.id, visual);
+                } else {
+                    const t = 0.1;
+                    visual.x += (group.x - visual.x) * t;
+                    visual.y += (group.y - visual.y) * t;
+                    visual.radius += (group.radius - visual.radius) * t;
+                }
+
+                const alpha = zoomLevel.detail >= 4 ? 0.03 : 0.08;
+                const borderAlpha = zoomLevel.detail >= 4 ? 0.08 : 0.2;
+
+                this.groupsGraphics.beginPath();
+                this.groupsGraphics.circle(visual.x, visual.y, visual.radius);
+                this.groupsGraphics.fill({ color: group.color, alpha: alpha });
+                this.groupsGraphics.stroke({ color: group.color, width: 2, alpha: borderAlpha });
+                this.groupsGraphics.stroke({ color: group.color, width: visual.radius * 0.1, alpha: 0.03 });
+                this.groupsGraphics.closePath();
+
+                let label = this.groupTextMap.get(group.id);
+                if (!label) {
+                    label = new PIXI.Text({
+                        text: '',
+                        style: {
+                            fontFamily: 'SF Mono, monospace',
+                            fontSize: 14,
+                            fill: group.color,
+                            fontWeight: 'bold',
+                            letterSpacing: 1,
+                            align: 'center'
+                        },
+                        resolution: window.devicePixelRatio * 2
+                    });
+                    label.anchor.set(0.5);
+                    this.groupLabels.addChild(label);
+                    this.groupTextMap.set(group.id, label);
+                }
+
+                label.x = visual.x;
+                label.y = visual.y - visual.radius - 20;
+                label.text = `${group.label.toUpperCase()}\n${group.nodes.length}`;
+                label.alpha = zoomLevel.detail === 5 ? 0.15 : 0.9;
+            });
+        }
+
+        private drawEdges(data: GraphData, cameraSystem: CameraSystem) {
+            this.edgesGraphics.clear();
+            const level = cameraSystem.getCurrentZoomLevelDef();
+
+            data.edges.forEach(edge => {
+                const source = data.nodes[edge.source];
+                const target = data.nodes[edge.target];
+
+                const isHighlighted =
+                    (this.selectedNodeSprite && ((this.selectedNodeSprite as any).nodeIndex === edge.source || (this.selectedNodeSprite as any).nodeIndex === edge.target)) ||
+                    (this.hoveredNodeSprite && ((this.hoveredNodeSprite as any).nodeIndex === edge.source || (this.hoveredNodeSprite as any).nodeIndex === edge.target));
+
+                const alpha = isHighlighted ? 0.8 : (level.detail <= 2 ? 0.15 : 0.3);
+                const color = isHighlighted ? COLORS.edgeActive : COLORS.edge;
+                const width = isHighlighted ? 2 : 1;
+
+                this.edgesGraphics.moveTo(source.x, source.y);
+                this.edgesGraphics.lineTo(target.x, target.y);
+                this.edgesGraphics.stroke({ color, width, alpha });
+            });
+        }
+
+        private drawTunnelVision(cameraSystem: CameraSystem) {
+            const isTunnelEnabled = useGraphStore.getState().isTunnelVisionEnabled;
+            const screenW = this.app.screen.width;
+            const screenH = this.app.screen.height;
+
+            this.tunnelVisionGraphics.clear();
+
+            if (!isTunnelEnabled || !this.selectedNodeSprite) {
+                return;
+            }
+
+            // Calculate screen position of the selected node
+            const t = cameraSystem.getWorldTransform();
+            const node = (this.selectedNodeSprite as any).nodeData;
+            const screenX = node.x * t.scale + t.x;
+            const screenY = node.y * t.scale + t.y;
+
+            // Dynamic hole size based on zoom
+            const holeRadius = 160 * (t.scale > 0.8 ? 1 : 0.8 * t.scale);
+            
+            // Robust Spotlight Method: 
+            // Draw a circle with a massive OUTER stroke.
+            // alignment: 1 means the stroke starts at the radius and goes outwards.
+            const maxDim = Math.max(screenW, screenH);
+            
+            this.tunnelVisionGraphics.circle(screenX, screenY, holeRadius);
+            this.tunnelVisionGraphics.stroke({ 
+                width: maxDim * 2.5, // Ensure it covers corners even if panning
+                color: 0x0a0c0f, 
+                alpha: 0.94,
+                alignment: 1 // Outer stroke
+            });
+
+            // Add a decorative inner ring for the focus area
+            this.tunnelVisionGraphics.circle(screenX, screenY, holeRadius);
+            this.tunnelVisionGraphics.stroke({
+                width: 2,
+                color: 0x38bdba,
+                alpha: 0.5,
+                alignment: 0 // Center/Inner
+            });
+        }
+
+        private updateDetailLevel(cameraSystem: CameraSystem) {
+            this.lastCameraSystem = cameraSystem;
+            const level = cameraSystem.getCurrentZoomLevelDef();
+            const detail = level.detail;
+            const lerpSpeed = 0.12;
+            const currentZoom = cameraSystem.currentZoom;
+            
+            let currentHitArea: PIXI.Circle | PIXI.Rectangle;
+            if (detail <= 3) {
+                const radius = detail === 1 ? 15 : (detail === 2 ? 25 : 40);
+                currentHitArea = new PIXI.Circle(0, 0, radius);
+            } else if (detail === 4) {
+                currentHitArea = new PIXI.Rectangle(-70, -24, 140, 48);
+            } else {
+                currentHitArea = new PIXI.Rectangle(-100, -50, 200, 120);
+            }
+            
+            const usePixiCards = this.renderMode === 'pixi';
+
+            this.nodeSprites.forEach((sprite, index) => {
+                sprite.hitArea = currentHitArea;
+                
+                const heatDot = sprite.getChildByLabel('heatDot')!;
+                const glowDot = sprite.getChildByLabel('glowDot')!;
+                const badge = sprite.getChildByLabel('badge')!;
+                const miniCard = sprite.getChildByLabel('miniCard')!;
+                const fullCard = sprite.getChildByLabel('fullCard')!;
+                const selectionRing = sprite.getChildByLabel('selectionRing') as PIXI.Graphics;
+                
+                const isFocused = this.isNodeFocused(index);
+                const focusAlpha = isFocused ? 1.0 : 0.15;
+                
+                // Standard levels
+                const targetHeat = detail === 1 ? focusAlpha : 0;
+                const targetGlow = detail === 2 ? focusAlpha : 0;
+                const targetBadge = detail === 3 ? focusAlpha : 0;
+                
+                // Card levels (Only if using Pixi mode)
+                const targetMini = (detail === 4 && usePixiCards) ? focusAlpha : 0;
+                const targetFull = (detail === 5 && usePixiCards) ? focusAlpha : 0;
+
+                const updateChild = (child: PIXI.Container, target: number) => {
+                    // If target is 0 and already invisible, skip math
+                    if (target === 0 && child.alpha < 0.01 && !child.visible) return;
+                    
+                    child.visible = true;
+                    child.alpha = child.alpha + (target - child.alpha) * lerpSpeed;
+                    if (child.alpha < 0.01) child.visible = false;
+                };
+
+                updateChild(heatDot, targetHeat);
+                updateChild(glowDot, targetGlow);
+                updateChild(badge, targetBadge);
+                updateChild(miniCard, targetMini);
+                updateChild(fullCard, targetFull);
+                
+                if (sprite === this.selectedNodeSprite || sprite === this.hoveredNodeSprite) {
+                    selectionRing.visible = true;
+                    const ringSize = this.getInterpolatedRingSize(currentZoom);
+                    selectionRing.clear();
+                    selectionRing.circle(0, 0, ringSize);
+                    selectionRing.stroke({ 
+                        color: sprite === this.selectedNodeSprite ? COLORS.project : COLORS.textMuted, 
+                        width: 2, 
+                        alpha: 0.6 
+                    });
+                } else {
+                    selectionRing.visible = false;
+                }
+            });
+        }
+
+        public isNodeFocused(nodeIndex: number): boolean {
+            if (!this.selectedNodeSprite) return true;
+            return this.connectedNodes.has(nodeIndex);
+        }
+
+        private getInterpolatedRingSize(zoom: number): number {
+            const zoomPoints = [
+                { zoom: 0.1, size: 15 },
+                { zoom: 0.25, size: 25 },
+                { zoom: 0.5, size: 35 },
+                { zoom: 1.0, size: 60 },
+                { zoom: 2.0, size: 90 },
+                { zoom: 5.0, size: 120 },
+            ];
+            
+            for (let i = 0; i < zoomPoints.length - 1; i++) {
+                if (zoom >= zoomPoints[i].zoom && zoom < zoomPoints[i + 1].zoom) {
+                    const t = (zoom - zoomPoints[i].zoom) / (zoomPoints[i + 1].zoom - zoomPoints[i].zoom);
+                    return zoomPoints[i].size + (zoomPoints[i + 1].size - zoomPoints[i].size) * t;
+                }
+            }
+            return zoom < zoomPoints[0].zoom ? zoomPoints[0].size : zoomPoints[zoomPoints.length - 1].size;
+        }
+    }
+  src/components/WorkforceGraph.tsx: >-
+    import React, { useEffect, useRef } from 'react';
+
+    import { GraphEngine } from '../engine/GraphEngine';
+
+    import { ZoomControls } from './ZoomControls';
+
+    import { GraphControls } from './GraphControls';
+
+    import { DevTools } from './DevTools';
+
+    import { GraphData } from '../types';
+
+    import { Minimap } from './Minimap';
+
+    import { useGraphStore } from '../store/graphStore';
+
+    import { GraphOverlay } from './GraphOverlay';
+
+
+    export interface WorkforceGraphProps {
+        data: GraphData;
+        className?: string;
+        showUI?: boolean;
+    }
+
+
+    export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data,
+    className, showUI = true }) => {
+        const containerRef = useRef<HTMLDivElement>(null);
+        const engineRef = useRef<GraphEngine | null>(null);
+        const overlayRef = useRef<HTMLDivElement>(null);
+        const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
+        
+        const setEngine = useGraphStore(state => state.setEngine);
+        const setData = useGraphStore(state => state.setData);
+        
+        useEffect(() => {
+            setData(data);
+        }, [data, setData]);
+
+        useEffect(() => {
+            if (!containerRef.current) return;
+            
+            const engine = new GraphEngine(containerRef.current);
+            engine.init(data);
+            engine.setGroupingEnabled(useGraphStore.getState().isGroupingEnabled);
+            engineRef.current = engine;
+            setEngine(engine);
+
+            engine.onTick = () => {
+                if (!overlayRef.current) return;
+                const level = engine.getCurrentZoomLevelDef();
+                const detail = level.detail;
+                
+                // If Pixi mode is active, hide the entire overlay layer
+                const renderMode = useGraphStore.getState().renderMode;
+                if (renderMode === 'pixi') {
+                    overlayRef.current.style.display = 'none';
+                    return;
+                }
+                overlayRef.current.style.display = 'block';
+
+                const showMini = detail === 4;
+                const showFull = detail === 5;
+                
+                overlayRef.current.style.opacity = (showMini || showFull) ? '1' : '0';
+                
+                // Direct DOM manipulation for performance
+                const mini = overlayRef.current.querySelector('#mini-overlay') as HTMLElement;
+                const full = overlayRef.current.querySelector('#full-overlay') as HTMLElement;
+                if (mini) mini.style.display = showMini ? 'block' : 'none';
+                if (full) full.style.display = showFull ? 'block' : 'none';
+
+                const t = engine.getWorldTransform();
+                overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
+
+                // Access state directly for performance in tick loop
+                const state = useGraphStore.getState();
+                const isTunnel = state.isTunnelVisionEnabled;
+                const selectedId = state.selectedNodeId;
+
+                data.nodes.forEach((node, index) => {
+                    const refs = nodeRefsMap.current.get(node.id);
+                    if (refs) {
+                        const transform = `translate(${node.x}px, ${node.y}px)`;
+
+                        let opacity = '0.15';
+                        if (isTunnel && selectedId) {
+                            // Tunnel vision: Only selected node is visible, everything else fades away
+                            opacity = node.id === selectedId ? '1' : '0.05';
+                        } else {
+                            // Standard mode: Highlight connected nodes
+                            const isFocused = engine.isNodeFocusedByIndex(index);
+                            opacity = isFocused ? '1' : '0.15';
+                        }
+
+                        if (refs.mini) {
+                            refs.mini.style.transform = transform;
+                            refs.mini.style.opacity = opacity;
+                        }
+                        if (refs.full) {
+                            refs.full.style.transform = transform;
+                            refs.full.style.opacity = opacity;
+                        }
+                    }
+                });
+            };
+            
+            const hint = document.getElementById('focus-hint');
+            if (hint) {
+                hint.style.opacity = '1';
+                setTimeout(() => { if(hint) hint.style.opacity = '0'; }, 3000);
+            }
+
+            return () => {
+                engine.onTick = null;
+                setEngine(null);
+                engine.destroy();
+                engineRef.current = null;
+            };
+        }, []);
+
+        const setNodeRef = (id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => {
+            const existing = nodeRefsMap.current.get(id) || { mini: null, full: null };
+            if (type === 'mini') existing.mini = el;
+            else existing.full = el;
+            nodeRefsMap.current.set(id, existing);
+        };
+
+        return (
+            <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono touch-none">
+                <div ref={containerRef} className={`w-full h-full absolute inset-0 ${className || ''}`} />
+                
+                <GraphOverlay 
+                    ref={overlayRef} 
+                    nodes={data.nodes} 
+                    setNodeRef={setNodeRef} 
+                />
+
+                {showUI && (
+                    <>
+                        <GraphControls />
+                        <ZoomControls />
+                        <DevTools />
+                    </>
+                )}
+                <Minimap />
+            </div>
+        );
+    };
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 82
