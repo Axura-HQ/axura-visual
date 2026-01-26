@@ -1,0 +1,237 @@
+import * as PIXI from 'pixi.js';
+import { CameraSystem } from './CameraSystem';
+import { ZOOM_LEVELS } from '../../utils/constants';
+import { useGraphStore } from '../../store/graphStore';
+
+export interface HitTestCallback {
+    (x: number, y: number): string | number | null;
+}
+
+export class InputSystem {
+    private app: PIXI.Application;
+    private camera: CameraSystem;
+    private hitTestNode: HitTestCallback;
+    
+    // Interaction State
+    isDragging: boolean = false;
+    private hasMoved: boolean = false;
+    private dragThreshold: number = 5;
+    
+    // Pointer State
+    private activePointers = new Map<number, { x: number, y: number }>();
+    private startPointerPos = new Map<number, { x: number, y: number }>();
+    private lastCentroid = { x: 0, y: 0 };
+    
+    // Pinch State
+    private pinchStartDist = 0;
+    private pinchStartZoom = 0;
+    
+    // Double Tap State
+    private lastTapTime = 0;
+    private lastTapPos = { x: 0, y: 0 };
+    private tapCount = 0;
+    private tapTimer: any = null;
+
+    constructor(app: PIXI.Application, camera: CameraSystem, hitTestNode: HitTestCallback) {
+        this.app = app;
+        this.camera = camera;
+        this.hitTestNode = hitTestNode;
+    }
+
+    bindEvents() {
+        const canvas = this.app.canvas;
+
+        canvas.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            const delta = e.deltaY > 0 ? 0.9 : 1.1;
+            this.camera.setZoom(this.camera.targetZoom * delta, x, y);
+        }, { passive: false });
+        
+        canvas.addEventListener('pointerdown', (e) => {
+            canvas.setPointerCapture(e.pointerId);
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            this.activePointers.set(e.pointerId, { x, y });
+            this.startPointerPos.set(e.pointerId, { x, y });
+            this.hasMoved = false;
+            this.handlePointerDown();
+        });
+        
+        canvas.addEventListener('pointermove', (e) => {
+            if (!this.activePointers.has(e.pointerId)) return;
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            
+            this.activePointers.set(e.pointerId, { x, y });
+            
+            const start = this.startPointerPos.get(e.pointerId);
+            if (start && Math.hypot(x - start.x, y - start.y) > this.dragThreshold) {
+                this.hasMoved = true;
+            }
+            this.handlePointerMove();
+        });
+        
+        const onPointerUp = (e: PointerEvent) => {
+            canvas.releasePointerCapture(e.pointerId);
+            if (this.activePointers.size === 1 && !this.hasMoved) {
+                const rect = canvas.getBoundingClientRect();
+                this.handleTap(e.clientX - rect.left, e.clientY - rect.top);
+            }
+            this.activePointers.delete(e.pointerId);
+            this.startPointerPos.delete(e.pointerId);
+            this.handlePointerUp();
+        };
+        
+        canvas.addEventListener('pointerup', onPointerUp);
+        canvas.addEventListener('pointercancel', onPointerUp);
+        canvas.addEventListener('pointerleave', onPointerUp);
+    }
+
+    handlePointerDown() {
+        if (this.activePointers.size === 0) return;
+        this.isDragging = true;
+        this.camera.trackNode(null); // Stop tracking on interact
+        this.app.canvas.style.cursor = 'grabbing';
+        this.lastCentroid = this.getCentroid();
+        
+        if (this.activePointers.size === 2) {
+            const points = Array.from(this.activePointers.values());
+            this.pinchStartDist = Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y);
+            this.pinchStartZoom = this.camera.currentZoom; 
+        }
+    }
+
+    handlePointerMove() {
+        if (this.activePointers.size === 0) return;
+        const currentCentroid = this.getCentroid();
+
+        if (this.activePointers.size >= 2) {
+            const points = Array.from(this.activePointers.values());
+            const dist = Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y);
+            
+            if (this.pinchStartDist > 0) {
+                const scale = dist / this.pinchStartDist;
+                const newZoom = Math.max(0.1, Math.min(5, this.pinchStartZoom * scale));
+                
+                const t = this.camera.getWorldTransform();
+                const worldX = (currentCentroid.x - t.x) / t.scale;
+                const worldY = (currentCentroid.y - t.y) / t.scale;
+                
+                this.camera.setZoom(newZoom, currentCentroid.x, currentCentroid.y);
+                // Force immediate update for smooth pinch
+                this.camera.currentZoom = newZoom;
+                this.camera.worldContainer.scale.set(newZoom);
+                this.camera.worldContainer.x = currentCentroid.x - worldX * newZoom;
+                this.camera.worldContainer.y = currentCentroid.y - worldY * newZoom;
+            }
+        } else {
+            const dx = currentCentroid.x - this.lastCentroid.x;
+            const dy = currentCentroid.y - this.lastCentroid.y;
+            this.camera.worldContainer.x += dx;
+            this.camera.worldContainer.y += dy;
+        }
+        this.lastCentroid = currentCentroid;
+    }
+
+    handlePointerUp() {
+        if (this.activePointers.size === 0) {
+            this.isDragging = false;
+            this.app.canvas.style.cursor = 'grab';
+        } else {
+            this.lastCentroid = this.getCentroid();
+        }
+    }
+
+    handleTap(x: number, y: number) {
+        const now = Date.now();
+        if (now - this.lastTapTime > 400 || Math.hypot(x - this.lastTapPos.x, y - this.lastTapPos.y) > 40) {
+            this.tapCount = 0;
+        }
+        
+        this.tapCount++;
+        this.lastTapTime = now;
+        this.lastTapPos = { x, y };
+        
+        if (this.tapTimer) {
+            clearTimeout(this.tapTimer);
+            this.tapTimer = null;
+        }
+        
+        if (this.tapCount === 3) {
+            this.zoomStep(x, y, -1);
+            this.tapCount = 0;
+        } else {
+            this.tapTimer = setTimeout(() => {
+                if (this.tapCount === 1) this.handleSingleTap(x, y);
+                else if (this.tapCount === 2) this.handleDoubleTap(x, y);
+                this.tapCount = 0;
+                this.tapTimer = null;
+            }, 300);
+        }
+    }
+
+    handleSingleTap(x: number, y: number) {
+        const foundNodeId = this.hitTestNode(x, y);
+        const currentSelected = useGraphStore.getState().selectedNodeId;
+
+        if (foundNodeId !== null) {
+            if (currentSelected !== foundNodeId) {
+                useGraphStore.getState().setSelectedNode(foundNodeId);
+            } else {
+                useGraphStore.getState().setSelectedNode(null);
+            }
+        } else if (currentSelected !== null) {
+            useGraphStore.getState().setSelectedNode(null);
+        }
+    }
+
+    handleDoubleTap(x: number, y: number) {
+        const foundNodeId = this.hitTestNode(x, y);
+        if (foundNodeId !== null) {
+            // We need actual node position, which we can get if we assume GraphEngine provides it
+            // For now, let's just zoom in at pointer
+            this.zoomStep(x, y, 1);
+            useGraphStore.getState().setSelectedNode(foundNodeId);
+            return;
+        }
+        this.zoomStep(x, y, 1);
+    }
+
+    zoomStep(x: number, y: number, dir: 1 | -1) {
+        const levels = Object.values(ZOOM_LEVELS).sort((a, b) => a.min - b.min);
+        const currentDef = this.camera.getCurrentZoomLevelDef();
+        const idx = levels.findIndex(l => l.name === currentDef.name);
+        
+        let targetZoom = this.camera.currentZoom;
+        
+        if (dir === 1) {
+            if (idx < levels.length - 1) {
+                const next = levels[idx + 1];
+                targetZoom = (next.min + next.max) / 2;
+            } else {
+                targetZoom = this.camera.currentZoom * 1.5;
+            }
+        } else {
+            if (idx > 0) {
+                const prev = levels[idx - 1];
+                targetZoom = (prev.min + prev.max) / 2;
+            } else {
+                targetZoom = this.camera.currentZoom * 0.7;
+            }
+        }
+        this.camera.setZoom(targetZoom, x, y);
+    }
+
+    getCentroid() {
+        let x = 0, y = 0;
+        this.activePointers.forEach(p => { x += p.x; y += p.y; });
+        const size = this.activePointers.size || 1;
+        return { x: x / size, y: y / size };
+    }
+}

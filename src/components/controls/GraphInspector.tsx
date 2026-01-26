@@ -1,0 +1,129 @@
+import React from 'react';
+import { Sliders, X, RotateCcw, ChevronRight } from 'lucide-react';
+import { PhysicsConfig, GroupingField } from '../../types';
+import { PhysicsSlider } from './PhysicsSlider';
+
+interface GraphInspectorProps {
+    isOpen: boolean;
+    onClose: () => void;
+    isGroupingEnabled: boolean;
+    toggleGrouping: () => void;
+    groupingField: GroupingField;
+    setGroupingField: (field: GroupingField) => void;
+    physics: PhysicsConfig;
+    handlePhysicsChange: (key: keyof PhysicsConfig, value: number) => void;
+    resetPhysics: () => void;
+}
+
+export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
+    return (
+        <div
+            className={`fixed top-0 left-0 h-full w-[320px] bg-[#0f1217]/95 backdrop-blur-xl border-r border-white/10 z-40 transition-transform duration-300 ease-out flex flex-col ${
+                props.isOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
+            }`}
+        >
+            <div className="p-4 border-b border-white/10 flex justify-between items-center bg-black/20">
+                <h2 className="text-white font-bold text-sm tracking-wider uppercase flex items-center gap-2">
+                    <Sliders size={14} className="text-graph-teal" />
+                    Graph Inspector
+                </h2>
+                <button onClick={props.onClose} className="text-white/30 hover:text-white transition-colors">
+                    <X size={16} />
+                </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar">
+                {/* Grouping Section */}
+                <div className="space-y-3">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Grouping</label>
+                        <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isGroupingEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`} onClick={props.toggleGrouping}>
+                            <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isGroupingEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                        </div>
+                    </div>
+
+                    {props.isGroupingEnabled && (
+                        <div className="grid grid-cols-2 gap-2">
+                            {(['groupId', 'type', 'status', 'priority'] as GroupingField[]).map(field => (
+                                <button
+                                    key={field}
+                                    onClick={() => props.setGroupingField(field)}
+                                    className={`px-3 py-2 rounded border text-[11px] font-mono transition-all text-left flex items-center justify-between ${
+                                        props.groupingField === field
+                                            ? 'bg-graph-teal/20 border-graph-teal text-graph-teal'
+                                            : 'bg-white/5 border-white/5 text-gray-400 hover:border-white/20'
+                                    }`}
+                                >
+                                    <span className="capitalize">{field === 'groupId' ? 'Default' : field}</span>
+                                    {props.groupingField === field && <ChevronRight size={12} />}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </div>
+
+                <div className="h-px bg-white/10" />
+
+                {/* Physics Section */}
+                <div className="space-y-5">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-graph-amber tracking-widest">Physics Engine</label>
+                        <button
+                            onClick={props.resetPhysics}
+                            className="text-[9px] text-white/30 hover:text-white flex items-center gap-1 uppercase tracking-wider"
+                        >
+                            <RotateCcw size={10} /> Reset
+                        </button>
+                    </div>
+
+                    <PhysicsSlider
+                        label="Gravity"
+                        value={props.physics.gravity}
+                        min={0} max={2} step={0.1}
+                        onChange={(v) => props.handlePhysicsChange('gravity', v)}
+                    />
+                    <PhysicsSlider
+                        label="Repulsion"
+                        value={props.physics.repulsion}
+                        min={0} max={2} step={0.1}
+                        onChange={(v) => props.handlePhysicsChange('repulsion', v)}
+                    />
+                    <PhysicsSlider
+                        label="Collision Radius"
+                        value={props.physics.collisionRadius}
+                        min={20} max={250} step={5}
+                        onChange={(v) => props.handlePhysicsChange('collisionRadius', v)}
+                    />
+                    <PhysicsSlider
+                        label="Friction (Decay)"
+                        value={props.physics.friction}
+                        min={0.5} max={0.99} step={0.01}
+                        onChange={(v) => props.handlePhysicsChange('friction', v)}
+                    />
+                    <PhysicsSlider
+                        label="Group Force"
+                        value={props.physics.groupingForce}
+                        min={0} max={1} step={0.05}
+                        onChange={(v) => props.handlePhysicsChange('groupingForce', v)}
+                    />
+                    <PhysicsSlider
+                        label="Group Distance"
+                        value={props.physics.groupDistance}
+                        min={50} max={1000} step={50}
+                        onChange={(v) => props.handlePhysicsChange('groupDistance', v)}
+                    />
+                    <PhysicsSlider
+                        label="Orbit Speed"
+                        value={props.physics.orbitSpeed ?? 1.0}
+                        min={0} max={5} step={0.1}
+                        onChange={(v) => props.handlePhysicsChange('orbitSpeed', v)}
+                    />
+                </div>
+            </div>
+
+            <div className="p-3 border-t border-white/10 bg-black/20 text-[10px] text-gray-500 font-mono text-center">
+                Workforce Graph v2.0 • WebGL + PixiJS
+            </div>
+        </div>
+    );
+};

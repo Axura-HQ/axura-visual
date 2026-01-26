@@ -1,0 +1,327 @@
+import * as PIXI from 'pixi.js';
+import { GraphData, NodeData } from '../../types';
+import { COLORS } from '../../utils/constants';
+import { lerpColor, getTypeIcon } from '../../utils/helpers';
+import { GroupSystem } from './GroupSystem';
+import { CameraSystem } from './CameraSystem';
+
+export class RenderSystem {
+    // Containers & Graphics
+    worldContainer: PIXI.Container;
+    groupsContainer: PIXI.Container;
+    nodesContainer: PIXI.Container;
+    edgesContainer: PIXI.Container;
+    edgesGraphics: PIXI.Graphics;
+    groupsGraphics: PIXI.Graphics;
+    groupLabels: PIXI.Container;
+
+    // Visual State
+    nodeSprites: PIXI.Container[] = [];
+    groupTextMap: Map<string, PIXI.Text> = new Map();
+    
+    // Selection State (Synced from Engine/Store)
+    private selectedNodeSprite: PIXI.Container | null = null;
+    private hoveredNodeSprite: PIXI.Container | null = null;
+    private connectedNodes: Set<number> = new Set();
+
+    constructor(worldContainer: PIXI.Container) {
+        this.worldContainer = worldContainer;
+        
+        this.groupsContainer = new PIXI.Container();
+        this.edgesContainer = new PIXI.Container();
+        this.nodesContainer = new PIXI.Container();
+        this.groupLabels = new PIXI.Container();
+        
+        this.edgesGraphics = new PIXI.Graphics();
+        this.groupsGraphics = new PIXI.Graphics();
+        
+        this.worldContainer.addChild(this.groupsContainer);
+        this.worldContainer.addChild(this.edgesContainer);
+        this.worldContainer.addChild(this.nodesContainer);
+        this.worldContainer.addChild(this.groupLabels);
+        
+        this.groupsContainer.addChild(this.groupsGraphics);
+        this.edgesContainer.addChild(this.edgesGraphics);
+    }
+
+    setData(data: GraphData, onHover: (id: string | number | null) => void) {
+        this.nodesContainer.removeChildren();
+        this.groupLabels.removeChildren();
+        this.nodeSprites = [];
+        this.groupTextMap.clear();
+        this.selectedNodeSprite = null;
+        this.hoveredNodeSprite = null;
+
+        data.nodes.forEach((node, index) => {
+            const sprite = this.createNodeSprite(node, index, onHover);
+            this.nodeSprites.push(sprite);
+            this.nodesContainer.addChild(sprite);
+        });
+    }
+
+    createNodeSprite(node: NodeData, index: number, onHover: (id: string | number | null) => void) {
+        const container = new PIXI.Container();
+        container.x = node.x;
+        container.y = node.y;
+        container.eventMode = 'static';
+        container.cursor = 'pointer';
+        
+        (container as any).nodeData = node;
+        (container as any).nodeIndex = index;
+        
+        // Level 1: Heat dot
+        const heatDot = new PIXI.Graphics();
+        const heatColor = lerpColor(COLORS.heatLow, COLORS.heatHigh, node.heat);
+        heatDot.circle(0, 0, 8); 
+        heatDot.fill({ color: heatColor, alpha: 0.8 }); 
+        heatDot.label = 'heatDot'; 
+        container.addChild(heatDot);
+        
+        // Level 2: Glow dot
+        const glowDot = new PIXI.Graphics();
+        glowDot.circle(0, 0, 16);
+        glowDot.fill({ color: (COLORS as any)[node.type], alpha: 0.6 });
+        glowDot.circle(0, 0, 12);
+        glowDot.fill({ color: (COLORS as any)[node.type], alpha: 0.9 });
+        glowDot.label = 'glowDot';
+        glowDot.visible = false;
+        container.addChild(glowDot);
+        
+        // Level 3: Badge
+        const badge = new PIXI.Container();
+        const badgeBg = new PIXI.Graphics();
+        badgeBg.roundRect(-20, -20, 40, 40, 8);
+        badgeBg.fill({ color: COLORS.bgLight });
+        badgeBg.stroke({ color: (COLORS as any)[node.type], width: 2 });
+        badge.addChild(badgeBg);
+        
+        const badgeIcon = new PIXI.Text({
+            text: getTypeIcon(node.type),
+            style: {
+                fontFamily: 'Inter, system-ui, sans-serif',
+                fontSize: 20,
+                fill: (COLORS as any)[node.type],
+            },
+            resolution: window.devicePixelRatio * 2
+        });
+        badgeIcon.anchor.set(0.5);
+        badge.addChild(badgeIcon);
+        badge.label = 'badge';
+        badge.visible = false;
+        container.addChild(badge);
+        
+        // Selection ring
+        const selectionRing = new PIXI.Graphics();
+        selectionRing.label = 'selectionRing';
+        selectionRing.visible = false;
+        container.addChild(selectionRing);
+
+        container.on('pointerover', () => onHover(node.id));
+        container.on('pointerout', () => onHover(null));
+        
+        return container;
+    }
+
+    syncSprites(nodes: NodeData[]) {
+        nodes.forEach((node, i) => {
+            if (this.nodeSprites[i]) {
+                this.nodeSprites[i].x = node.x;
+                this.nodeSprites[i].y = node.y;
+            }
+        });
+    }
+
+    updateSelectionState(selectedId: string | number | null, hoveredId: string | number | null, nodes: NodeData[], edges: any[]) {
+        this.connectedNodes.clear();
+        this.selectedNodeSprite = null;
+        this.hoveredNodeSprite = null;
+
+        if (selectedId !== null) {
+            const index = nodes.findIndex(n => n.id === selectedId);
+            if (index !== -1) {
+                this.selectedNodeSprite = this.nodeSprites[index];
+                this.connectedNodes.add(index);
+                edges.forEach(edge => {
+                    if (edge.source === index) this.connectedNodes.add(edge.target);
+                    else if (edge.target === index) this.connectedNodes.add(edge.source);
+                });
+            }
+        }
+
+        if (hoveredId !== null) {
+            const index = nodes.findIndex(n => n.id === hoveredId);
+            if (index !== -1) {
+                this.hoveredNodeSprite = this.nodeSprites[index];
+            }
+        }
+    }
+
+    render(data: GraphData, groupSystem: GroupSystem, cameraSystem: CameraSystem, isGroupingEnabled: boolean) {
+        this.drawGroups(groupSystem, cameraSystem, isGroupingEnabled);
+        this.drawEdges(data, cameraSystem);
+        this.updateDetailLevel(cameraSystem);
+    }
+
+    private drawGroups(groupSystem: GroupSystem, cameraSystem: CameraSystem, isGroupingEnabled: boolean) {
+        if (!isGroupingEnabled) {
+            this.groupsGraphics.clear();
+            this.groupLabels.visible = false;
+            return;
+        }
+        this.groupLabels.visible = true;
+        this.groupsGraphics.clear();
+        const zoomLevel = cameraSystem.getCurrentZoomLevelDef();
+
+        groupSystem.computedGroups.forEach(group => {
+            if (group.nodes.length === 0) return;
+
+            let visual = groupSystem.visualGroupBounds.get(group.id);
+            if (!visual) {
+                visual = { x: group.x, y: group.y, radius: group.radius };
+                groupSystem.visualGroupBounds.set(group.id, visual);
+            } else {
+                const t = 0.1;
+                visual.x += (group.x - visual.x) * t;
+                visual.y += (group.y - visual.y) * t;
+                visual.radius += (group.radius - visual.radius) * t;
+            }
+
+            const alpha = zoomLevel.detail >= 4 ? 0.03 : 0.08;
+            const borderAlpha = zoomLevel.detail >= 4 ? 0.08 : 0.2;
+
+            this.groupsGraphics.beginPath();
+            this.groupsGraphics.circle(visual.x, visual.y, visual.radius);
+            this.groupsGraphics.fill({ color: group.color, alpha: alpha });
+            this.groupsGraphics.stroke({ color: group.color, width: 2, alpha: borderAlpha });
+            this.groupsGraphics.stroke({ color: group.color, width: visual.radius * 0.1, alpha: 0.03 });
+            this.groupsGraphics.closePath();
+
+            let label = this.groupTextMap.get(group.id);
+            if (!label) {
+                label = new PIXI.Text({
+                    text: '',
+                    style: {
+                        fontFamily: 'SF Mono, monospace',
+                        fontSize: 14,
+                        fill: group.color,
+                        fontWeight: 'bold',
+                        letterSpacing: 1,
+                        align: 'center'
+                    },
+                    resolution: window.devicePixelRatio * 2
+                });
+                label.anchor.set(0.5);
+                this.groupLabels.addChild(label);
+                this.groupTextMap.set(group.id, label);
+            }
+
+            label.x = visual.x;
+            label.y = visual.y - visual.radius - 20;
+            label.text = `${group.label.toUpperCase()}\n${group.nodes.length}`;
+            label.alpha = zoomLevel.detail === 5 ? 0.15 : 0.9;
+        });
+    }
+
+    private drawEdges(data: GraphData, cameraSystem: CameraSystem) {
+        this.edgesGraphics.clear();
+        const level = cameraSystem.getCurrentZoomLevelDef();
+        
+        data.edges.forEach(edge => {
+            const source = data.nodes[edge.source];
+            const target = data.nodes[edge.target];
+            
+            const isHighlighted = 
+                (this.selectedNodeSprite && ((this.selectedNodeSprite as any).nodeIndex === edge.source || (this.selectedNodeSprite as any).nodeIndex === edge.target)) ||
+                (this.hoveredNodeSprite && ((this.hoveredNodeSprite as any).nodeIndex === edge.source || (this.hoveredNodeSprite as any).nodeIndex === edge.target));
+            
+            const alpha = isHighlighted ? 0.8 : (level.detail <= 2 ? 0.15 : 0.3);
+            const color = isHighlighted ? COLORS.edgeActive : COLORS.edge;
+            const width = isHighlighted ? 2 : 1;
+            
+            this.edgesGraphics.moveTo(source.x, source.y);
+            this.edgesGraphics.lineTo(target.x, target.y);
+            this.edgesGraphics.stroke({ color, width, alpha });
+        });
+    }
+
+    private updateDetailLevel(cameraSystem: CameraSystem) {
+        const level = cameraSystem.getCurrentZoomLevelDef();
+        const detail = level.detail;
+        const lerpSpeed = 0.12;
+        const currentZoom = cameraSystem.currentZoom;
+        
+        let currentHitArea: PIXI.Circle | PIXI.Rectangle;
+        if (detail <= 3) {
+            const radius = detail === 1 ? 15 : (detail === 2 ? 25 : 40);
+            currentHitArea = new PIXI.Circle(0, 0, radius);
+        } else if (detail === 4) {
+            currentHitArea = new PIXI.Rectangle(-70, -24, 140, 48);
+        } else {
+            currentHitArea = new PIXI.Rectangle(-100, -50, 200, 120);
+        }
+        
+        this.nodeSprites.forEach((sprite, index) => {
+            sprite.hitArea = currentHitArea;
+            
+            const heatDot = sprite.getChildByLabel('heatDot')!;
+            const glowDot = sprite.getChildByLabel('glowDot')!;
+            const badge = sprite.getChildByLabel('badge')!;
+            const selectionRing = sprite.getChildByLabel('selectionRing') as PIXI.Graphics;
+            
+            const isFocused = this.isNodeFocused(index);
+            const focusAlpha = isFocused ? 1.0 : 0.15;
+            
+            const targetHeat = detail === 1 ? focusAlpha : 0;
+            const targetGlow = detail === 2 ? focusAlpha : 0;
+            const targetBadge = detail === 3 ? focusAlpha : 0;
+            
+            const updateChild = (child: PIXI.Container, target: number) => {
+                child.visible = true;
+                child.alpha = child.alpha + (target - child.alpha) * lerpSpeed;
+                if (child.alpha < 0.01) child.visible = false;
+            };
+
+            updateChild(heatDot, targetHeat);
+            updateChild(glowDot, targetGlow);
+            updateChild(badge, targetBadge);
+            
+            if (sprite === this.selectedNodeSprite || sprite === this.hoveredNodeSprite) {
+                selectionRing.visible = true;
+                const ringSize = this.getInterpolatedRingSize(currentZoom);
+                selectionRing.clear();
+                selectionRing.circle(0, 0, ringSize);
+                selectionRing.stroke({ 
+                    color: sprite === this.selectedNodeSprite ? COLORS.project : COLORS.textMuted, 
+                    width: 2, 
+                    alpha: 0.6 
+                });
+            } else {
+                selectionRing.visible = false;
+            }
+        });
+    }
+
+    private isNodeFocused(nodeIndex: number): boolean {
+        if (!this.selectedNodeSprite) return true;
+        return this.connectedNodes.has(nodeIndex);
+    }
+
+    private getInterpolatedRingSize(zoom: number): number {
+        const zoomPoints = [
+            { zoom: 0.1, size: 15 },
+            { zoom: 0.25, size: 25 },
+            { zoom: 0.5, size: 35 },
+            { zoom: 1.0, size: 60 },
+            { zoom: 2.0, size: 90 },
+            { zoom: 5.0, size: 120 },
+        ];
+        
+        for (let i = 0; i < zoomPoints.length - 1; i++) {
+            if (zoom >= zoomPoints[i].zoom && zoom < zoomPoints[i + 1].zoom) {
+                const t = (zoom - zoomPoints[i].zoom) / (zoomPoints[i + 1].zoom - zoomPoints[i].zoom);
+                return zoomPoints[i].size + (zoomPoints[i + 1].size - zoomPoints[i].size) * t;
+            }
+        }
+        return zoom < zoomPoints[0].zoom ? zoomPoints[0].size : zoomPoints[zoomPoints.length - 1].size;
+    }
+}
