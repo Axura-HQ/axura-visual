@@ -1,0 +1,31 @@
+===
+
+why dont we globalize the state management especially for pixi and react components can communicate . also to make sure everything non redundant dry
+
+===
+
+1. de/focus should auto center the node, of all level of details
+2. node relationships always has label name right?
+
+=== DONE
+
+1. changing node focus to another item while in focused node sometimes not working well , especially on all LOD level details
+2. while using focus unfocused note, sometims zoom in out position innacurate
+3. change focus to another node in mini card and detail card not working.
+
+=== DONE
+
+make sure no UI UX degrading while;
+cards items is so ugly. should be real production ready quality. also text still blur
+
+
+1. Zooming should also work for touch pinch and should smooth like google Earth 
+2. Items on all levels should not overlapping, even should be no blurred pixi render on all levels, like card  
+3. Should be there minimap 
+4. Details reveal de reveal should has transition 
+5. On focused node web should darken the other unrelated
+6. cards items is so ugly. should be real production ready quality. also text still blur
+
+===
+
+make sure no UI UX degrading while;  1. setup the proper project structure 2. no cdn 3. use vite + swc + react + tailwind + zustand + pixi.js 4.  main project purpose is as highly customizable npm lib for another project

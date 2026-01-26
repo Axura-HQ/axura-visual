@@ -1,0 +1,508 @@
+uuid: e1a5b8c3-7d4f-4a9e-8b2c-3f4d5a6b7c8d
+projectId: quackgraph-visual
+createdAt: '2026-01-24T15:01:26.555Z'
+gitCommitMsg: >-
+  fix: resolve null ref error in Minimap
+
+  - Pass internal engineRef from WorkforceGraph to Minimap - Update Minimap
+  interface to accept direct GraphEngine ref - Simplify Minimap's engine access
+  patterns
+promptSummary: >-
+  Fix the null ref error in Minimap by passing the internal engineRef from
+  WorkforceGraph instead of the forwarded ref. Update Minimap interface and
+  usage to handle the direct GraphEngine reference.
+reasoning:
+  - >-
+    The error occurs because `engineRef` is `null` when the `Minimap` tries to
+    access it. This happens because `WorkforceGraph` receives a `ref` from its
+    parent (via `forwardRef`), but in `main.tsx`, no ref is passed to the
+    component, so it's `null`.
+  - >-
+    The fix is to update `WorkforceGraph.tsx` to pass its internal `engineRef`
+    (which actually holds the engine instance) to the `Minimap` instead of the
+    forwarded `ref`.
+  - '**Fix: Update WorkforceGraph to pass the correct engine ref to Minimap**'
+  - >-
+    I also need to update the `Minimap` component to handle the ref structure
+    properly since it will now receive a direct ref to `GraphEngine` instead of
+    a wrapped object.
+  - '**Update Minimap to handle the direct GraphEngine ref**'
+operations:
+  - type: write
+    path: src/components/WorkforceGraph.tsx
+    content: |
+      <<<<<<< SEARCH
+                  {showUI && <ZoomControls onZoomIn={handleZoomIn} onZoomOut={handleZoomOut} onFit={handleFit} />}
+                  <Minimap data={data} engineRef={ref} />
+              </div>
+      =======
+                  {showUI && <ZoomControls onZoomIn={handleZoomIn} onZoomOut={handleZoomOut} onFit={handleFit} />}
+                  <Minimap data={data} engineRef={engineRef as any} />
+              </div>
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/components/Minimap.tsx
+    content: |
+      <<<<<<< SEARCH
+      interface MinimapProps {
+          data: GraphData;
+          engineRef: React.RefObject<{ engine: GraphEngine | null } | null>;
+      }
+      =======
+      interface MinimapProps {
+          data: GraphData;
+          engineRef: React.RefObject<GraphEngine | null>;
+      }
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/components/Minimap.tsx
+    content: |
+      <<<<<<< SEARCH
+                  // Draw viewport rectangle
+                  const engineWrapper = engineRef.current;
+                  if (engineWrapper?.engine) {
+                      const engine = engineWrapper.engine;
+      =======
+                  // Draw viewport rectangle
+                  const engine = engineRef.current;
+                  if (engine) {
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/components/Minimap.tsx
+    content: |
+      <<<<<<< SEARCH
+          const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+              if (!engineRef.current?.engine) return;
+              
+              const rect = canvasRef.current!.getBoundingClientRect();
+              const canvasX = e.clientX - rect.left;
+              const canvasY = e.clientY - rect.top;
+              
+              const { scale, offsetX, offsetY } = transformRef.current;
+              
+              // Convert canvas coordinates to world coordinates
+              const worldX = (canvasX - offsetX) / scale;
+              const worldY = (canvasY - offsetY) / scale;
+              
+              // Pan the engine to the clicked location
+              engineRef.current.engine.panTo(worldX, worldY);
+          };
+      =======
+          const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+              if (!engineRef.current) return;
+              
+              const rect = canvasRef.current!.getBoundingClientRect();
+              const canvasX = e.clientX - rect.left;
+              const canvasY = e.clientY - rect.top;
+              
+              const { scale, offsetX, offsetY } = transformRef.current;
+              
+              // Convert canvas coordinates to world coordinates
+              const worldX = (canvasX - offsetX) / scale;
+              const worldY = (canvasY - offsetY) / scale;
+              
+              // Pan the engine to the clicked location
+              engineRef.current.panTo(worldX, worldY);
+          };
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+snapshot:
+  src/components/Minimap.tsx: |-
+    import React, { useRef, useEffect, useState } from 'react';
+    import { GraphData } from '../types';
+    import { COLORS } from '../utils/constants';
+    import { Map, ChevronsLeft, ChevronsRight } from 'lucide-react';
+    import { GraphEngine } from '../engine/GraphEngine';
+
+    interface MinimapProps {
+        data: GraphData;
+        engineRef: React.RefObject<{ engine: GraphEngine | null } | null>;
+    }
+
+    export const Minimap: React.FC<MinimapProps> = ({ data, engineRef }) => {
+        const canvasRef = useRef<HTMLCanvasElement>(null);
+        const [expanded, setExpanded] = useState(false);
+        const animationRef = useRef<number>();
+        
+        // Keep track of the transformation parameters for coordinate mapping
+        const transformRef = useRef<{
+            scale: number;
+            offsetX: number;
+            offsetY: number;
+            bounds: { minX: number; minY: number; maxX: number; maxY: number };
+        }>({ scale: 1, offsetX: 0, offsetY: 0, bounds: { minX: 0, minY: 0, maxX: 0, maxY: 0 } });
+        
+        useEffect(() => {
+            const canvas = canvasRef.current;
+            if (!canvas) return;
+            
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return;
+            
+            // Set canvas dimensions based on expanded state
+            const width = expanded ? 300 : 200;
+            const height = expanded ? 200 : 150;
+            
+            canvas.width = width * window.devicePixelRatio;
+            canvas.height = height * window.devicePixelRatio;
+            canvas.style.width = `${width}px`;
+            canvas.style.height = `${height}px`;
+            
+            ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+            
+            // Calculate bounding box of all nodes
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            
+            if (data.nodes.length > 0) {
+                data.nodes.forEach(node => {
+                    minX = Math.min(minX, node.x);
+                    minY = Math.min(minY, node.y);
+                    maxX = Math.max(maxX, node.x);
+                    maxY = Math.max(maxY, node.y);
+                });
+            } else {
+                minX = -100; minY = -100; maxX = 100; maxY = 100;
+            }
+            
+            // Add padding
+            const padding = 50;
+            const contentWidth = maxX - minX + padding * 2;
+            const contentHeight = maxY - minY + padding * 2;
+            
+            // Calculate scale to fit content in canvas with some margin
+            const margin = 20;
+            const scaleX = (width - margin * 2) / contentWidth;
+            const scaleY = (height - margin * 2) / contentHeight;
+            const scale = Math.min(scaleX, scaleY);
+            
+            // Calculate offset to center content
+            const offsetX = (width - contentWidth * scale) / 2 - minX * scale + padding * scale;
+            const offsetY = (height - contentHeight * scale) / 2 - minY * scale + padding * scale;
+            
+            // Store transform for click handler
+            transformRef.current = {
+                scale,
+                offsetX,
+                offsetY,
+                bounds: { minX, minY, maxX, maxY }
+            };
+            
+            // Coordinate conversion functions
+            const worldToCanvasX = (worldX: number) => worldX * scale + offsetX;
+            const worldToCanvasY = (worldY: number) => worldY * scale + offsetY;
+            
+            const render = () => {
+                ctx.clearRect(0, 0, width, height);
+                
+                // Draw background
+                ctx.fillStyle = 'rgba(10, 12, 15, 0.5)';
+                ctx.fillRect(0, 0, width, height);
+                
+                // Draw nodes as dots
+                data.nodes.forEach(node => {
+                    const colorHex = (COLORS as any)[node.type];
+                    const colorString = `#${colorHex.toString(16).padStart(6, '0')}`;
+                    
+                    const cx = worldToCanvasX(node.x);
+                    const cy = worldToCanvasY(node.y);
+                    
+                    // Skip if outside canvas bounds
+                    if (cx < -5 || cx > width + 5 || cy < -5 || cy > height + 5) return;
+                    
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, expanded ? 3 : 2, 0, Math.PI * 2);
+                    ctx.fillStyle = colorString;
+                    ctx.fill();
+                });
+                
+                // Draw viewport rectangle
+                const engineWrapper = engineRef.current;
+                if (engineWrapper?.engine) {
+                    const engine = engineWrapper.engine;
+                    const worldTransform = engine.getWorldTransform();
+                    const { x: worldX, y: worldY, scale: zoom } = worldTransform;
+                    
+                    // Calculate viewport in world coordinates
+                    const viewportWorldX = -worldX / zoom;
+                    const viewportWorldY = -worldY / zoom;
+                    
+                    // Get screen dimensions from PIXI app
+                    const screenW = engine.app.screen.width;
+                    const screenH = engine.app.screen.height;
+                    
+                    const viewportWorldWidth = screenW / zoom;
+                    const viewportWorldHeight = screenH / zoom;
+                    
+                    // Convert to canvas coordinates
+                    const vpX = worldToCanvasX(viewportWorldX);
+                    const vpY = worldToCanvasY(viewportWorldY);
+                    const vpWidth = viewportWorldWidth * scale;
+                    const vpHeight = viewportWorldHeight * scale;
+                    
+                    // Draw viewport rectangle
+                    ctx.strokeStyle = '#38bdba';
+                    ctx.lineWidth = 1.5;
+                    ctx.strokeRect(vpX, vpY, vpWidth, vpHeight);
+                    
+                    // Fill with semi-transparent overlay
+                    ctx.fillStyle = 'rgba(56, 189, 186, 0.1)';
+                    ctx.fillRect(vpX, vpY, vpWidth, vpHeight);
+                }
+                
+                animationRef.current = requestAnimationFrame(render);
+            };
+            
+            render();
+            
+            return () => {
+                if (animationRef.current) {
+                    cancelAnimationFrame(animationRef.current);
+                }
+            };
+        }, [data, engineRef, expanded]);
+        
+        const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+            if (!engineRef.current?.engine) return;
+            
+            const rect = canvasRef.current!.getBoundingClientRect();
+            const canvasX = e.clientX - rect.left;
+            const canvasY = e.clientY - rect.top;
+            
+            const { scale, offsetX, offsetY } = transformRef.current;
+            
+            // Convert canvas coordinates to world coordinates
+            const worldX = (canvasX - offsetX) / scale;
+            const worldY = (canvasY - offsetY) / scale;
+            
+            // Pan the engine to the clicked location
+            engineRef.current.engine.panTo(worldX, worldY);
+        };
+        
+        return (
+            <div className="absolute top-20 right-6 z-40 flex flex-col items-end">
+                <div 
+                    className={`bg-[#0f1217]/95 backdrop-blur-md border border-white/10 rounded-lg shadow-xl overflow-hidden transition-all duration-300 ${
+                        expanded ? 'w-[300px] h-[200px]' : 'w-[200px] h-[150px]'
+                    }`}
+                >
+                    <canvas
+                        ref={canvasRef}
+                        className="w-full h-full cursor-pointer"
+                        onClick={handleCanvasClick}
+                    />
+                </div>
+                
+                <button
+                    onClick={() => setExpanded(!expanded)}
+                    className="mt-2 flex items-center gap-2 bg-[#0f1217]/95 backdrop-blur-md border border-[#38bdba]/30 rounded-md px-3 py-2 text-[#38bdba] hover:bg-[#38bdba]/10 hover:border-[#38bdba]/50 transition-all active:scale-95 shadow-lg"
+                    aria-label={expanded ? 'Collapse minimap' : 'Expand minimap'}
+                >
+                    <Map size={14} />
+                    <span className="text-[10px] uppercase tracking-wider font-semibold">
+                        {expanded ? 'Collapse' : 'Expand'}
+                    </span>
+                    {expanded ? <ChevronsLeft size={14} /> : <ChevronsRight size={14} />}
+                </button>
+            </div>
+        );
+    };
+  src/components/WorkforceGraph.tsx: >-
+    import { useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
+
+    import { GraphEngine } from '../engine/GraphEngine';
+
+    import { ZoomControls } from './ZoomControls';
+
+    import { GraphData } from '../types';
+
+    import { GraphCard } from './GraphCard';
+
+    import { MiniCard } from './MiniCard';
+
+    import { Minimap } from './Minimap';
+
+
+    export interface WorkforceGraphProps {
+        data: GraphData;
+        className?: string;
+        showUI?: boolean;
+    }
+
+
+    export interface WorkforceGraphRef {
+        engine: GraphEngine | null;
+    }
+
+
+    export const WorkforceGraph = forwardRef<WorkforceGraphRef,
+    WorkforceGraphProps>(({ data, className, showUI = true }, ref) => {
+        const containerRef = useRef<HTMLDivElement>(null);
+        const engineRef = useRef<GraphEngine | null>(null);
+
+        const overlayRef = useRef<HTMLDivElement>(null);
+        const miniOverlayRef = useRef<HTMLDivElement>(null);
+        const fullOverlayRef = useRef<HTMLDivElement>(null);
+        const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
+        
+        // Track state with refs to avoid re-renders
+        const lastDetailLevelRef = useRef(2);
+        const lastSelectedNodeRef = useRef<string | number | null>(null);
+
+        useImperativeHandle(ref, () => ({
+            get engine() {
+                return engineRef.current;
+            }
+        }));
+
+        useEffect(() => {
+            if (!containerRef.current) return;
+            
+            const engine = new GraphEngine(containerRef.current);
+            engine.init(data);
+            engineRef.current = engine;
+
+            engine.onTick = () => {
+                if (!overlayRef.current) return;
+
+                const level = engine.getCurrentZoomLevelDef();
+                const detail = level.detail;
+                
+                // Track detail level changes (no React state needed)
+                lastDetailLevelRef.current = detail;
+                
+                // Show/hide overlay layers based on detail level
+                const showMini = detail === 4;
+                const showFull = detail === 5;
+                const showOverlay = showMini || showFull;
+                
+                overlayRef.current.style.opacity = showOverlay ? '1' : '0';
+                overlayRef.current.style.pointerEvents = 'none';
+                
+                if (miniOverlayRef.current) {
+                    miniOverlayRef.current.style.display = showMini ? 'block' : 'none';
+                }
+                if (fullOverlayRef.current) {
+                    fullOverlayRef.current.style.display = showFull ? 'block' : 'none';
+                }
+
+                // Sync camera transform
+                const t = engine.getWorldTransform();
+                overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
+
+                // Get current selection state
+                const selectedNodeData = engine.selectedNode ? (engine.selectedNode as any).nodeData : null;
+                const currentSelectedId = selectedNodeData?.id ?? null;
+                const hasSelection = currentSelectedId !== null;
+                
+                // Check if selection changed
+                const selectionChanged = currentSelectedId !== lastSelectedNodeRef.current;
+                if (selectionChanged) {
+                    lastSelectedNodeRef.current = currentSelectedId;
+                }
+                
+                // Sync node positions AND focus state via direct DOM manipulation
+                data.nodes.forEach(node => {
+                    const refs = nodeRefsMap.current.get(node.id);
+                    if (refs) {
+                        const transform = `translate(${node.x}px, ${node.y}px)`;
+                        
+                        // Update focus opacity only when selection changes (not every frame)
+                        if (selectionChanged) {
+                            const isFocused = !hasSelection || engine.isNodeFocusedById(node.id);
+                            const opacity = isFocused ? '1' : '0.15';
+                            if (refs.mini) refs.mini.style.opacity = opacity;
+                            if (refs.full) refs.full.style.opacity = opacity;
+                        }
+                        
+                        if (refs.mini) refs.mini.style.transform = transform;
+                        if (refs.full) refs.full.style.transform = transform;
+                    }
+                });
+            };
+            
+            // Show initial hint
+            const hint = document.getElementById('focus-hint');
+            if (hint) {
+                hint.style.opacity = '1';
+                setTimeout(() => { if(hint) hint.style.opacity = '0'; }, 3000);
+            }
+
+            return () => {
+                engine.onTick = null;
+                engine.destroy();
+                engineRef.current = null;
+            };
+        }, []);
+
+        // Update data when it changes
+        useEffect(() => {
+            if (engineRef.current) {
+                engineRef.current.setData(data);
+            }
+        }, [data]);
+
+        const handleZoomIn = () => engineRef.current?.setZoom(engineRef.current.currentZoom * 1.5);
+        const handleZoomOut = () => engineRef.current?.setZoom(engineRef.current.currentZoom * 0.7);
+        const handleFit = () => engineRef.current?.setZoom(0.5);
+
+        return (
+            <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono">
+                <div ref={containerRef} className={`w-full h-full absolute inset-0 ${className || ''}`} />
+
+                {/* HTML Overlay Layer - syncs with PIXI camera */}
+                <div
+                    ref={overlayRef}
+                    className="absolute top-0 left-0 w-full h-full pointer-events-none origin-top-left will-change-transform opacity-0 transition-opacity duration-200"
+                >
+                    {/* Mini Cards Layer (detail level 4) */}
+                    <div ref={miniOverlayRef} style={{ display: 'none' }}>
+                        {data.nodes.map(node => (
+                            <MiniCard
+                                key={`mini-${node.id}`}
+                                node={node}
+                                ref={(el) => {
+                                    const existing = nodeRefsMap.current.get(node.id) || { mini: null, full: null };
+                                    existing.mini = el;
+                                    nodeRefsMap.current.set(node.id, existing);
+                                }}
+                                style={{
+                                    transform: `translate(${node.x}px, ${node.y}px)`
+                                }}
+                            />
+                        ))}
+                    </div>
+                    
+                    {/* Full Cards Layer (detail level 5) */}
+                    <div ref={fullOverlayRef} style={{ display: 'none' }}>
+                        {data.nodes.map(node => (
+                            <GraphCard
+                                key={`full-${node.id}`}
+                                node={node}
+                                ref={(el) => {
+                                    const existing = nodeRefsMap.current.get(node.id) || { mini: null, full: null };
+                                    existing.full = el;
+                                    nodeRefsMap.current.set(node.id, existing);
+                                }}
+                                style={{
+                                    transform: `translate(${node.x}px, ${node.y}px)`
+                                }}
+                            />
+                        ))}
+                    </div>
+                </div>
+
+                {showUI && <ZoomControls onZoomIn={handleZoomIn} onZoomOut={handleZoomOut} onFit={handleFit} />}
+                <Minimap data={data} engineRef={ref} />
+            </div>
+        );
+    });
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: '2026-01-24T15:06:59.191Z'
+status: committed
+id: 27

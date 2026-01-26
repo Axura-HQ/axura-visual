@@ -1,0 +1,1305 @@
+uuid: 48e9c3ef-d602-4ef8-8772-23f20d6b5e09
+projectId: quackgraph-visual
+createdAt: '2026-01-24T12:31:14.572Z'
+gitCommitMsg: >-
+  feat(ui): redesign graph cards and improve text rendering quality
+
+  - Replaced low-res monospace cards with high-quality Sans-Serif
+  "glassmorphism" cards. - Implemented proper PixiJS high-DPI resolution scaling
+  for sharp text. - Added visual polish to progress bars, status badges, and
+  hover states.
+promptSummary: Improve UI quality of cards and fix blurry text in the GraphEngine.
+reasoning:
+  - >-
+    My apologies for the failed patch. The context likely mismatched. I've
+    regenerated the patches with the same intent—to overhaul the card UI for a
+    production-ready look and fix text blurriness—but with greater care to
+    ensure they apply correctly.
+  - '### Reasoning for Changes'
+  - '1.  **Fixing Blurry Text & Visuals (`src/engine/GraphEngine.ts`)**:'
+  - >-
+    *   **High-DPI Rendering**: I've adjusted the `PIXI.Application`
+    initialization to force a high resolution
+    (`Math.max(window.devicePixelRatio, 2)`). This ensures the canvas renders at
+    a minimum of 2x resolution, making text and shapes crisp even on non-Retina
+    displays. I also added styling to the canvas element to ensure it scales
+    correctly within its container.
+  - >-
+    *   **Text Resolution**: The internal text resolution in PixiJS is now
+    dynamically set to `window.devicePixelRatio * 2`, further enhancing text
+    sharpness.
+  - '2.  **Modern Card Redesign (`src/engine/GraphEngine.ts`)**:'
+  - >-
+    *   **Typography**: I've replaced the `SF Mono` font with a modern, more
+    legible sans-serif stack (`'Inter', 'system-ui', 'sans-serif'`).
+  - >-
+    *   **Level 5 (Full Card)**: This has been completely redesigned with a
+    "glassmorphism" aesthetic:
+  - '*   A slightly larger, darker card body with a subtle colored border.'
+  - >-
+    *   A colored vertical bar on the left to denote the node type, providing a
+    clean visual accent.
+  - >-
+    *   Improved layout with better information hierarchy, including a dedicated
+    pill for the node type.
+  - '*   A sleeker, more professional-looking progress bar.'
+  - >-
+    *   **Level 4 (Mini Card)**: This is now a clean, pill-shaped label, which
+    is more appropriate for this zoom level than a scaled-down card.
+  - >-
+    *   **Hover Effect**: A subtle "lift" (scale-up) animation has been added on
+    pointer hover to improve interactivity and feedback.
+  - '3.  **Canvas Layout Fix (`src/components/WorkforceGraph.tsx`)**:'
+  - >-
+    *   I've ensured the graph container `div` uses `absolute inset-0` to
+    correctly fill its parent. This prevents potential layout issues where the
+    canvas might not occupy the full available space.
+  - Here are the corrected patches.
+operations:
+  - type: write
+    path: src/engine/GraphEngine.ts
+    content: >
+      --- src/engine/GraphEngine.ts
+
+      +++ src/engine/GraphEngine.ts
+
+      @@ -23,8 +23,8 @@
+           private worldStart = { x: 0, y: 0 };
+       
+           // Config for crisp text
+      -    private readonly TEXT_RESOLUTION = 4;
+
+      +    private readonly TEXT_RESOLUTION = window.devicePixelRatio * 2; //
+      sharper text
+       
+           // Smooth Zoom & Interaction
+           private zoomCenter = { x: 0, y: 0 };
+      @@ -58,11 +58,11 @@
+       
+               // v8: Async Init
+               await this.app.init({
+      -            background: COLORS.bg,
+
+      +            background: COLORS.bg, 
+                   resizeTo: this.container,
+                   antialias: true,
+      -            resolution: window.devicePixelRatio || 1,
+
+      -            autoDensity: true
+
+      +            resolution: Math.max(window.devicePixelRatio, 2), // Force
+      high DPI
+
+      +            autoDensity: true,
+               });
+               
+               // CRITICAL: Check if destroyed during await
+      @@ -73,7 +73,11 @@
+               }
+       
+               this.isInitialized = true;
+      -        this.container.appendChild(this.app.canvas); // v8: Use .canvas,
+      not .view
+
+      +        
+
+      +        // Ensure canvas style matches for correct scaling
+
+      +        this.app.canvas.style.width = '100%';
+
+      +        this.app.canvas.style.height = '100%';
+
+      +        this.container.appendChild(this.app.canvas);
+               this.app.stage.addChild(this.worldContainer);
+               
+               // Center world
+      @@ -148,10 +152,10 @@
+               const badgeIcon = new PIXI.Text({
+                   text: getTypeIcon(node.type),
+                   style: {
+      -                fontFamily: 'SF Mono, monospace',
+
+      -                fontSize: 18,
+
+      +                fontFamily: 'Inter, system-ui, sans-serif',
+
+      +                fontSize: 20,
+                       fill: (COLORS as any)[node.type],
+                   },
+                   resolution: this.TEXT_RESOLUTION
+               });
+      @@ -162,159 +166,165 @@
+               container.addChild(badge);
+               
+               // Level 4: Mini Card
+      +        // Sleek, minimal label
+               const miniCard = new PIXI.Container();
+               const miniCardBg = new PIXI.Graphics();
+      -        miniCardBg.roundRect(-60, -30, 120, 60, 8);
+
+      -        miniCardBg.fill({ color: COLORS.bgLight });
+
+      -        miniCardBg.stroke({ color: (COLORS as any)[node.type], width: 2
+      });
+
+      +        
+
+      +        // Shadow/Glow for mini card
+
+      +        miniCardBg.roundRect(-60, -18, 120, 36, 18);
+
+      +        miniCardBg.fill({ color: COLORS.bgLight, alpha: 0.95 });
+
+      +        miniCardBg.stroke({ color: (COLORS as any)[node.type], width:
+      1.5, alpha: 0.6 });
+               miniCard.addChild(miniCardBg);
+               
+               const miniTitle = new PIXI.Text({
+      -            text: truncate(node.name, 12),
+
+      -            style: {
+
+      -                fontFamily: 'SF Mono, monospace',
+
+      -                fontSize: 11,
+
+      -                fill: COLORS.text,
+
+      -                fontWeight: '600',
+
+      -            },
+
+      -            resolution: this.TEXT_RESOLUTION
+
+      -        });
+
+      -        miniTitle.anchor.set(0.5, 0.5);
+
+      -        miniTitle.y = -8;
+
+      -        miniCard.addChild(miniTitle);
+
+      -        
+
+      -        const miniType = new PIXI.Text({
+
+      -            text: node.type.toUpperCase(),
+
+      -            style: {
+
+      -                fontFamily: 'SF Mono, monospace',
+
+      -                fontSize: 8,
+
+      -                fill: (COLORS as any)[node.type],
+
+      -                letterSpacing: 1,
+
+      +            text: truncate(node.name, 15),
+
+      +            style: {
+
+      +                fontFamily: 'Inter, system-ui, sans-serif',
+
+      +                fontSize: 12,
+
+      +                fill: COLORS.text,
+
+      +                fontWeight: '500',
+                   },
+                   resolution: this.TEXT_RESOLUTION
+               });
+      -        miniType.anchor.set(0.5, 0.5);
+
+      -        miniType.y = 8;
+
+      -        miniCard.addChild(miniType);
+
+      +        miniTitle.anchor.set(0.5, 0.5);
+
+      +        miniCard.addChild(miniTitle);
+
+      +        
+
+      +        // Small status dot
+
+      +        const miniDot = new PIXI.Graphics();
+
+      +        miniDot.circle(-48, 0, 3);
+
+      +        miniDot.fill({ color: (COLORS as any)[node.type] });
+
+      +        miniCard.addChild(miniDot);
+               
+               miniCard.label = 'miniCard';
+               miniCard.visible = false;
+               container.addChild(miniCard);
+               
+               // Level 5: Full Card
+      +        // Production Grade UI
+
+      +        const CARD_W = 220;
+
+      +        const CARD_H = 110;
+
+      +        const RADIUS = 8;
+
+      +
+               const fullCard = new PIXI.Container();
+               const fullCardBg = new PIXI.Graphics();
+      -        fullCardBg.roundRect(-90, -55, 180, 110, 10);
+
+      -        fullCardBg.fill({ color: COLORS.bgLight });
+
+      -        fullCardBg.stroke({ color: (COLORS as any)[node.type], width: 2
+      });
+
+      -        
+
+      -        // Status indicator bar
+
+      -        fullCardBg.roundRect(-90, -55, 180, 6, 3);
+
+      -        fullCardBg.fill({ color: (COLORS as any)[node.type] });
+
+      +        
+
+      +        // Card Shadow (Simulated)
+
+      +        fullCardBg.roundRect(-CARD_W/2 + 4, -CARD_H/2 + 4, CARD_W,
+      CARD_H, RADIUS);
+
+      +        fullCardBg.fill({ color: 0x000000, alpha: 0.3 });
+
+      +
+
+      +        // Card Body
+
+      +        fullCardBg.roundRect(-CARD_W/2, -CARD_H/2, CARD_W, CARD_H,
+      RADIUS);
+
+      +        fullCardBg.fill({ color: 0x13161c, alpha: 0.95 }); // Slightly
+      lighter than pure black
+
+      +        fullCardBg.stroke({ color: (COLORS as any)[node.type], width: 1,
+      alpha: 0.4 });
+
+      +        
+
+      +        // Header Strip (Status Color)
+
+      +        fullCardBg.roundRect(-CARD_W/2, -CARD_H/2, 4, CARD_H, RADIUS); //
+      Left strip
+
+      +        fullCardBg.fill({ color: (COLORS as any)[node.type] });
+
+      +
+               fullCard.addChild(fullCardBg);
+               
+      +        // Type Label (Top Right)
+
+      +        const typePill = new PIXI.Graphics();
+
+      +        typePill.roundRect(CARD_W/2 - 70, -CARD_H/2 + 10, 60, 18, 4);
+
+      +        typePill.fill({ color: (COLORS as any)[node.type], alpha: 0.15
+      });
+
+      +        fullCard.addChild(typePill);
+
+      +
+
+      +        const fullType = new PIXI.Text({
+
+      +            text: node.type.toUpperCase(),
+
+      +            style: {
+
+      +                fontFamily: 'Inter, system-ui, sans-serif',
+
+      +                fontSize: 9,
+
+      +                fontWeight: '700',
+
+      +                fill: (COLORS as any)[node.type],
+
+      +                letterSpacing: 0.5,
+
+      +            },
+
+      +            resolution: this.TEXT_RESOLUTION
+
+      +        });
+
+      +        fullType.anchor.set(0.5, 0.5);
+
+      +        fullType.x = CARD_W/2 - 40;
+
+      +        fullType.y = -CARD_H/2 + 19;
+
+      +        fullCard.addChild(fullType);
+
+      +
+               const fullTitle = new PIXI.Text({
+      -            text: node.name,
+
+      -            style: {
+
+      -                fontFamily: 'SF Mono, monospace',
+
+      -                fontSize: 13,
+
+      -                fill: COLORS.text,
+
+      +            text: truncate(node.name, 22),
+
+      +            style: {
+
+      +                fontFamily: 'Inter, system-ui, sans-serif',
+
+      +                fontSize: 15,
+
+      +                fill: 0xffffff,
+                       fontWeight: '600',
+                   },
+                   resolution: this.TEXT_RESOLUTION
+               });
+      -        fullTitle.anchor.set(0.5, 0);
+
+      -        fullTitle.y = -40;
+
+      +        fullTitle.anchor.set(0, 0);
+
+      +        fullTitle.x = -CARD_W/2 + 16;
+
+      +        fullTitle.y = -CARD_H/2 + 12;
+               fullCard.addChild(fullTitle);
+               
+      -        const fullType = new PIXI.Text({
+
+      -            text: `${node.type.toUpperCase()} •
+      ${node.status.toUpperCase()}`,
+
+      -            style: {
+
+      -                fontFamily: 'SF Mono, monospace',
+
+      -                fontSize: 9,
+
+      -                fill: (COLORS as any)[node.type],
+
+      -                letterSpacing: 1,
+
+      -            },
+
+      -            resolution: this.TEXT_RESOLUTION
+
+      -        });
+
+      -        fullType.anchor.set(0.5, 0);
+
+      -        fullType.y = -20;
+
+      -        fullCard.addChild(fullType);
+
+      +        // Status Text
+
+      +        const statusText = new PIXI.Text({
+
+      +            text: node.status.charAt(0).toUpperCase() +
+      node.status.slice(1),
+
+      +            style: {
+
+      +                fontFamily: 'Inter, system-ui, sans-serif',
+
+      +                fontSize: 11,
+
+      +                fill: COLORS.textMuted,
+
+      +            },
+
+      +            resolution: this.TEXT_RESOLUTION
+
+      +        });
+
+      +        statusText.anchor.set(0, 0);
+
+      +        statusText.x = -CARD_W/2 + 16;
+
+      +        statusText.y = -CARD_H/2 + 36;
+
+      +        fullCard.addChild(statusText);
+               
+               // Progress bar
+               const progressBg = new PIXI.Graphics();
+      -        progressBg.roundRect(-70, 5, 140, 8, 4);
+
+      -        progressBg.fill({ color: 0x1a1f26 });
+
+      -        progressBg.roundRect(-70, 5, 140 * (node.progress / 100), 8, 4);
+
+      -        progressBg.fill({ color: (COLORS as any)[node.type], alpha: 0.7
+      });
+
+      +        const barY = 15;
+
+      +        const barW = CARD_W - 32;
+
+      +        
+
+      +        // Track
+
+      +        progressBg.roundRect(-CARD_W/2 + 16, barY, barW, 4, 2);
+
+      +        progressBg.fill({ color: 0x2a2e37 });
+
+      +        
+
+      +        // Fill
+
+      +        if (node.progress > 0) {
+
+      +            progressBg.roundRect(-CARD_W/2 + 16, barY, barW *
+      (node.progress / 100), 4, 2);
+
+      +            progressBg.fill({ color: (COLORS as any)[node.type] });
+
+      +        }
+               fullCard.addChild(progressBg);
+               
+               const progressText = new PIXI.Text({
+      -            text: `${node.progress}% complete`,
+
+      -            style: {
+
+      -                fontFamily: 'SF Mono, monospace',
+
+      -                fontSize: 9,
+
+      +            text: `${node.progress}%`,
+
+      +            style: {
+
+      +                fontFamily: 'Inter, system-ui, sans-serif',
+
+      +                fontSize: 10,
+
+      +                fontWeight: '500',
+                       fill: COLORS.textMuted,
+                   },
+                   resolution: this.TEXT_RESOLUTION
+               });
+      -        progressText.anchor.set(0.5, 0);
+
+      -        progressText.y = 20;
+
+      +        progressText.anchor.set(1, 0.5);
+
+      +        progressText.x = CARD_W/2 - 16;
+
+      +        progressText.y = barY + 2;
+               fullCard.addChild(progressText);
+               
+               const metaText = new PIXI.Text({
+      -            text: `P${node.priority} • ${node.assignees}
+      assignee${node.assignees > 1 ? 's' : ''}`,
+
+      -            style: {
+
+      -                fontFamily: 'SF Mono, monospace',
+
+      -                fontSize: 9,
+
+      +            text: `${node.assignees} Assignee${node.assignees !== 1 ? 's'
+      : ''} • P${node.priority}`,
+
+      +            style: {
+
+      +                fontFamily: 'Inter, system-ui, sans-serif',
+
+      +                fontSize: 10,
+                       fill: COLORS.textMuted,
+                   },
+                   resolution: this.TEXT_RESOLUTION
+               });
+      -        metaText.anchor.set(0.5, 0);
+
+      -        metaText.y = 35;
+
+      +        metaText.anchor.set(0, 0);
+
+      +        metaText.x = -CARD_W/2 + 16;
+
+      +        metaText.y = barY + 14;
+               fullCard.addChild(metaText);
+               
+               fullCard.label = 'fullCard';
+               fullCard.visible = false;
+               container.addChild(fullCard);
+               
+      -        // Selection ring
+
+      -        const selectionRing = new PIXI.Graphics();
+
+      -        selectionRing.circle(0, 0, 100);
+
+      -        selectionRing.stroke({ color: COLORS.project, width: 3, alpha:
+      0.5 });
+
+      -        selectionRing.label = 'selectionRing';
+
+      -        selectionRing.visible = false;
+
+      -        container.addChildAt(selectionRing, 0);
+
+      -        
+               // Interactions
+               container.on('pointerover', () => {
+                   this.hoveredNode = container;
+                   useGraphStore.getState().setHoveredNode(node.id);
+      +            
+
+      +            // Lift effect
+
+      +            const mini = container.getChildByLabel('miniCard');
+
+      +            const full = container.getChildByLabel('fullCard');
+
+      +            if (mini) mini.scale.set(1.1);
+
+      +            if (full) full.scale.set(1.05);
+               });
+               
+               container.on('pointerout', () => {
+                   if (this.hoveredNode === container) {
+                       this.hoveredNode = null;
+                       useGraphStore.getState().setHoveredNode(null);
+      +                
+
+      +                // Reset lift
+
+      +                const mini = container.getChildByLabel('miniCard');
+
+      +                const full = container.getChildByLabel('fullCard');
+
+      +                if (mini) mini.scale.set(1);
+
+      +                if (full) full.scale.set(1);
+                   }
+               });
+               
+    patchStrategy: standard-diff
+  - type: write
+    path: src/components/WorkforceGraph.tsx
+    content: >
+      --- src/components/WorkforceGraph.tsx
+
+      +++ src/components/WorkforceGraph.tsx
+
+      @@ -53,7 +53,7 @@
+       
+           return (
+               <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono">
+      -            <div ref={containerRef} className={`w-full h-full ${className
+      || ''}`} />
+
+      +            <div ref={containerRef} className={`w-full h-full absolute
+      inset-0 ${className || ''}`} />
+                   {showUI && <ZoomControls onZoomIn={handleZoomIn} onZoomOut={handleZoomOut} onFit={handleFit} />}
+               </div>
+           );
+    patchStrategy: standard-diff
+snapshot:
+  src/components/WorkforceGraph.tsx: >-
+    import React, { useEffect, useRef, forwardRef, useImperativeHandle } from
+    'react';
+
+    import { GraphEngine } from '../engine/GraphEngine';
+
+    import { ZoomControls } from './ZoomControls';
+
+    import { GraphData } from '../types';
+
+
+    export interface WorkforceGraphProps {
+        data: GraphData;
+        className?: string;
+        showUI?: boolean;
+    }
+
+
+    export interface WorkforceGraphRef {
+        engine: GraphEngine | null;
+    }
+
+
+    export const WorkforceGraph = forwardRef<WorkforceGraphRef,
+    WorkforceGraphProps>(({ data, className, showUI = true }, ref) => {
+        const containerRef = useRef<HTMLDivElement>(null);
+        const engineRef = useRef<GraphEngine | null>(null);
+
+        useImperativeHandle(ref, () => ({
+            get engine() {
+                return engineRef.current;
+            }
+        }));
+
+        useEffect(() => {
+            if (!containerRef.current) return;
+            
+            const engine = new GraphEngine(containerRef.current);
+            engine.init(data);
+            engineRef.current = engine;
+            
+            // Show initial hint
+            const hint = document.getElementById('focus-hint');
+            if (hint) {
+                hint.style.opacity = '1';
+                setTimeout(() => { if(hint) hint.style.opacity = '0'; }, 3000);
+            }
+
+            return () => {
+                engine.destroy();
+                engineRef.current = null;
+            };
+        }, []);
+
+        // Update data when it changes
+        useEffect(() => {
+            if (engineRef.current) {
+                engineRef.current.setData(data);
+            }
+        }, [data]);
+
+        const handleZoomIn = () => engineRef.current?.setZoom(engineRef.current.currentZoom * 1.5);
+        const handleZoomOut = () => engineRef.current?.setZoom(engineRef.current.currentZoom * 0.7);
+        const handleFit = () => engineRef.current?.setZoom(0.5);
+
+        return (
+            <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono">
+                <div ref={containerRef} className={`w-full h-full ${className || ''}`} />
+                {showUI && <ZoomControls onZoomIn={handleZoomIn} onZoomOut={handleZoomOut} onFit={handleFit} />}
+            </div>
+        );
+    });
+  src/engine/GraphEngine.ts: |-
+    import * as PIXI from 'pixi.js';
+    import { GraphData, NodeData, ZoomLevelDef } from '../types';
+    import { COLORS, ZOOM_LEVELS } from '../utils/constants';
+    import { lerpColor, getTypeIcon, truncate } from '../utils/helpers';
+    import { useGraphStore } from '../store/graphStore';
+
+    export class GraphEngine {
+        app: PIXI.Application;
+        container: HTMLElement;
+        worldContainer: PIXI.Container;
+        nodesContainer: PIXI.Container;
+        edgesContainer: PIXI.Container;
+        edgesGraphics: PIXI.Graphics;
+        
+        graphData: GraphData;
+        nodeSprites: PIXI.Container[] = [];
+        
+        currentZoom: number = 0.5;
+        targetZoom: number = 0.5;
+        isDragging: boolean = false;
+        dragStart = { x: 0, y: 0 };
+        worldStart = { x: 0, y: 0 };
+
+        // Config for crisp text
+        private readonly TEXT_RESOLUTION = 4;
+
+        // Smooth Zoom & Interaction
+        private zoomCenter = { x: 0, y: 0 };
+        private activePointers = new Map<number, { x: number, y: number }>();
+        private lastCentroid = { x: 0, y: 0 };
+        private pinchStartDist = 0;
+        private pinchStartZoom = 0;
+        private lastLevelName = '';
+        
+        selectedNode: PIXI.Container | null = null;
+        hoveredNode: PIXI.Container | null = null;
+        
+        // Safety flags for async v8 init
+        private isInitialized = false;
+        private isDestroyed = false;
+        
+        constructor(container: HTMLElement) {
+            this.container = container;
+            this.app = new PIXI.Application(); // v8: No options in constructor
+            this.graphData = { nodes: [], edges: [] };
+            
+            // Initialize Containers
+            this.worldContainer = new PIXI.Container();
+            this.edgesContainer = new PIXI.Container();
+            this.nodesContainer = new PIXI.Container();
+            this.edgesGraphics = new PIXI.Graphics();
+            
+            this.worldContainer.addChild(this.edgesContainer);
+            this.worldContainer.addChild(this.nodesContainer);
+            this.edgesContainer.addChild(this.edgesGraphics);
+        }
+        
+        async init(data: GraphData) {
+            if (this.isDestroyed) return;
+
+            // v8: Async Init
+            await this.app.init({
+                background: COLORS.bg,
+                resizeTo: this.container,
+                antialias: true,
+                resolution: window.devicePixelRatio || 1,
+                autoDensity: true
+            });
+            
+            // CRITICAL: Check if destroyed during await
+            if (this.isDestroyed) {
+                this.app.destroy(true, { children: true });
+                return;
+            }
+
+            this.isInitialized = true;
+            this.container.appendChild(this.app.canvas); // v8: Use .canvas, not .view
+            this.app.stage.addChild(this.worldContainer);
+            
+            // Center world
+            this.worldContainer.x = this.app.screen.width / 2;
+            this.worldContainer.y = this.app.screen.height / 2;
+            
+            this.zoomCenter = { x: this.app.screen.width / 2, y: this.app.screen.height / 2 };
+            this.setData(data);
+            this.bindEvents();
+            
+            // Start Loop
+            this.app.ticker.add(() => {
+                if (this.isDestroyed) return;
+                this.resolveCollisions();
+                this.applyPhysics();
+                this.drawEdges();
+                this.updateDetailLevel();
+                this.updateZoom();
+            });
+            
+            // Initial Zoom
+            this.targetZoom = 0.5;
+            this.currentZoom = 0.5;
+            this.worldContainer.scale.set(0.5);
+            useGraphStore.getState().setZoomLevel(0.5);
+        }
+        
+        setData(data: GraphData) {
+            this.graphData = data;
+            
+            // Clear existing
+            this.nodesContainer.removeChildren();
+            this.nodeSprites = [];
+            
+            // Generate Sprites
+            data.nodes.forEach((node, index) => {
+                const sprite = this.createNodeSprite(node, index);
+                this.nodeSprites.push(sprite);
+                this.nodesContainer.addChild(sprite);
+            });
+        }
+        
+        createNodeSprite(node: NodeData, index: number) {
+            const container = new PIXI.Container();
+            container.x = node.x;
+            container.y = node.y;
+            container.eventMode = 'static';
+            container.cursor = 'pointer';
+            
+            // Attach data
+            (container as any).nodeData = node;
+            (container as any).nodeIndex = index;
+            
+            // Level 1: Heat dot
+            const heatDot = new PIXI.Graphics();
+            const heatColor = lerpColor(COLORS.heatLow, COLORS.heatHigh, node.heat);
+            heatDot.circle(0, 0, 8); // v8 API
+            heatDot.fill({ color: heatColor, alpha: 0.8 }); // v8 API
+            heatDot.label = 'heatDot'; // v8 uses label
+            container.addChild(heatDot);
+            
+            // Level 2: Glow dot
+            const glowDot = new PIXI.Graphics();
+            glowDot.circle(0, 0, 16);
+            glowDot.fill({ color: (COLORS as any)[node.type], alpha: 0.6 });
+            glowDot.circle(0, 0, 12);
+            glowDot.fill({ color: (COLORS as any)[node.type], alpha: 0.9 });
+            glowDot.label = 'glowDot';
+            glowDot.visible = false;
+            container.addChild(glowDot);
+            
+            // Level 3: Badge
+            const badge = new PIXI.Container();
+            const badgeBg = new PIXI.Graphics();
+            badgeBg.roundRect(-20, -20, 40, 40, 8);
+            badgeBg.fill({ color: COLORS.bgLight });
+            badgeBg.stroke({ color: (COLORS as any)[node.type], width: 2 });
+            badge.addChild(badgeBg);
+            
+            const badgeIcon = new PIXI.Text({
+                text: getTypeIcon(node.type),
+                style: {
+                    fontFamily: 'SF Mono, monospace',
+                    fontSize: 18,
+                    fill: (COLORS as any)[node.type],
+                },
+                resolution: this.TEXT_RESOLUTION
+            });
+            badgeIcon.anchor.set(0.5);
+            badge.addChild(badgeIcon);
+            badge.label = 'badge';
+            badge.visible = false;
+            container.addChild(badge);
+            
+            // Level 4: Mini Card
+            const miniCard = new PIXI.Container();
+            const miniCardBg = new PIXI.Graphics();
+            miniCardBg.roundRect(-60, -30, 120, 60, 8);
+            miniCardBg.fill({ color: COLORS.bgLight });
+            miniCardBg.stroke({ color: (COLORS as any)[node.type], width: 2 });
+            miniCard.addChild(miniCardBg);
+            
+            const miniTitle = new PIXI.Text({
+                text: truncate(node.name, 12),
+                style: {
+                    fontFamily: 'SF Mono, monospace',
+                    fontSize: 11,
+                    fill: COLORS.text,
+                    fontWeight: '600',
+                },
+                resolution: this.TEXT_RESOLUTION
+            });
+            miniTitle.anchor.set(0.5, 0.5);
+            miniTitle.y = -8;
+            miniCard.addChild(miniTitle);
+            
+            const miniType = new PIXI.Text({
+                text: node.type.toUpperCase(),
+                style: {
+                    fontFamily: 'SF Mono, monospace',
+                    fontSize: 8,
+                    fill: (COLORS as any)[node.type],
+                    letterSpacing: 1,
+                },
+                resolution: this.TEXT_RESOLUTION
+            });
+            miniType.anchor.set(0.5, 0.5);
+            miniType.y = 8;
+            miniCard.addChild(miniType);
+            
+            miniCard.label = 'miniCard';
+            miniCard.visible = false;
+            container.addChild(miniCard);
+            
+            // Level 5: Full Card
+            const fullCard = new PIXI.Container();
+            const fullCardBg = new PIXI.Graphics();
+            fullCardBg.roundRect(-90, -55, 180, 110, 10);
+            fullCardBg.fill({ color: COLORS.bgLight });
+            fullCardBg.stroke({ color: (COLORS as any)[node.type], width: 2 });
+            
+            // Status indicator bar
+            fullCardBg.roundRect(-90, -55, 180, 6, 3);
+            fullCardBg.fill({ color: (COLORS as any)[node.type] });
+            fullCard.addChild(fullCardBg);
+            
+            const fullTitle = new PIXI.Text({
+                text: node.name,
+                style: {
+                    fontFamily: 'SF Mono, monospace',
+                    fontSize: 13,
+                    fill: COLORS.text,
+                    fontWeight: '600',
+                },
+                resolution: this.TEXT_RESOLUTION
+            });
+            fullTitle.anchor.set(0.5, 0);
+            fullTitle.y = -40;
+            fullCard.addChild(fullTitle);
+            
+            const fullType = new PIXI.Text({
+                text: `${node.type.toUpperCase()} • ${node.status.toUpperCase()}`,
+                style: {
+                    fontFamily: 'SF Mono, monospace',
+                    fontSize: 9,
+                    fill: (COLORS as any)[node.type],
+                    letterSpacing: 1,
+                },
+                resolution: this.TEXT_RESOLUTION
+            });
+            fullType.anchor.set(0.5, 0);
+            fullType.y = -20;
+            fullCard.addChild(fullType);
+            
+            // Progress bar
+            const progressBg = new PIXI.Graphics();
+            progressBg.roundRect(-70, 5, 140, 8, 4);
+            progressBg.fill({ color: 0x1a1f26 });
+            progressBg.roundRect(-70, 5, 140 * (node.progress / 100), 8, 4);
+            progressBg.fill({ color: (COLORS as any)[node.type], alpha: 0.7 });
+            fullCard.addChild(progressBg);
+            
+            const progressText = new PIXI.Text({
+                text: `${node.progress}% complete`,
+                style: {
+                    fontFamily: 'SF Mono, monospace',
+                    fontSize: 9,
+                    fill: COLORS.textMuted,
+                },
+                resolution: this.TEXT_RESOLUTION
+            });
+            progressText.anchor.set(0.5, 0);
+            progressText.y = 20;
+            fullCard.addChild(progressText);
+            
+            const metaText = new PIXI.Text({
+                text: `P${node.priority} • ${node.assignees} assignee${node.assignees > 1 ? 's' : ''}`,
+                style: {
+                    fontFamily: 'SF Mono, monospace',
+                    fontSize: 9,
+                    fill: COLORS.textMuted,
+                },
+                resolution: this.TEXT_RESOLUTION
+            });
+            metaText.anchor.set(0.5, 0);
+            metaText.y = 35;
+            fullCard.addChild(metaText);
+            
+            fullCard.label = 'fullCard';
+            fullCard.visible = false;
+            container.addChild(fullCard);
+            
+            // Selection ring
+            const selectionRing = new PIXI.Graphics();
+            selectionRing.circle(0, 0, 100);
+            selectionRing.stroke({ color: COLORS.project, width: 3, alpha: 0.5 });
+            selectionRing.label = 'selectionRing';
+            selectionRing.visible = false;
+            container.addChildAt(selectionRing, 0);
+            
+            // Interactions
+            container.on('pointerover', () => {
+                this.hoveredNode = container;
+                useGraphStore.getState().setHoveredNode(node.id);
+            });
+            
+            container.on('pointerout', () => {
+                if (this.hoveredNode === container) {
+                    this.hoveredNode = null;
+                    useGraphStore.getState().setHoveredNode(null);
+                }
+            });
+            
+            container.on('pointertap', () => {
+                if (this.selectedNode === container) {
+                    this.selectedNode = null;
+                    useGraphStore.getState().setSelectedNode(null);
+                } else {
+                    this.selectedNode = container;
+                    useGraphStore.getState().setSelectedNode(node.id);
+                    this.panTo(node.x, node.y);
+                }
+            });
+            
+            return container;
+        }
+        
+        bindEvents() {
+            const canvas = this.app.canvas;
+
+            canvas.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                const rect = canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                
+                const delta = e.deltaY > 0 ? 0.9 : 1.1;
+                this.setZoom(this.targetZoom * delta, x, y);
+            }, { passive: false });
+            
+            canvas.addEventListener('pointerdown', (e) => {
+                canvas.setPointerCapture(e.pointerId);
+                const rect = canvas.getBoundingClientRect();
+                this.activePointers.set(e.pointerId, { 
+                    x: e.clientX - rect.left, 
+                    y: e.clientY - rect.top 
+                });
+                this.handlePointerChange();
+            });
+            
+            canvas.addEventListener('pointermove', (e) => {
+                if (!this.activePointers.has(e.pointerId)) return;
+                
+                const rect = canvas.getBoundingClientRect();
+                this.activePointers.set(e.pointerId, { 
+                    x: e.clientX - rect.left, 
+                    y: e.clientY - rect.top 
+                });
+                this.handlePointerMove();
+            });
+            
+            const onPointerUp = (e: PointerEvent) => {
+                canvas.releasePointerCapture(e.pointerId);
+                this.activePointers.delete(e.pointerId);
+                this.handlePointerChange();
+            };
+            
+            canvas.addEventListener('pointerup', onPointerUp);
+            canvas.addEventListener('pointercancel', onPointerUp);
+            canvas.addEventListener('pointerleave', onPointerUp);
+            
+            window.addEventListener('resize', () => {
+                if (this.isInitialized) {
+                    this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+                }
+            });
+        }
+
+        handlePointerChange() {
+            if (this.activePointers.size === 0) {
+                this.isDragging = false;
+                this.app.canvas.style.cursor = 'grab';
+                return;
+            }
+
+            this.isDragging = true;
+            this.app.canvas.style.cursor = 'grabbing';
+            
+            this.lastCentroid = this.getCentroid();
+            
+            if (this.activePointers.size === 2) {
+                const points = Array.from(this.activePointers.values());
+                this.pinchStartDist = Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y);
+                this.pinchStartZoom = this.targetZoom;
+            }
+        }
+
+        handlePointerMove() {
+            if (this.activePointers.size === 0) return;
+
+            const currentCentroid = this.getCentroid();
+
+            // Pinch Zoom
+            if (this.activePointers.size === 2) {
+                const points = Array.from(this.activePointers.values());
+                const dist = Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y);
+                
+                if (this.pinchStartDist > 0) {
+                    const scale = dist / this.pinchStartDist;
+                    this.setZoom(this.pinchStartZoom * scale, currentCentroid.x, currentCentroid.y);
+                }
+            }
+
+            // Pan
+            const dx = currentCentroid.x - this.lastCentroid.x;
+            const dy = currentCentroid.y - this.lastCentroid.y;
+
+            this.worldContainer.x += dx;
+            this.worldContainer.y += dy;
+
+            this.lastCentroid = currentCentroid;
+        }
+
+        getCentroid() {
+            let x = 0, y = 0;
+            this.activePointers.forEach(p => {
+                x += p.x;
+                y += p.y;
+            });
+            const size = this.activePointers.size || 1;
+            return { x: x / size, y: y / size };
+        }
+        
+        setZoom(zoom: number, centerX = this.app.screen.width / 2, centerY = this.app.screen.height / 2) {
+            this.targetZoom = Math.max(0.1, Math.min(5, zoom));
+            this.zoomCenter = { x: centerX, y: centerY };
+        }
+
+        updateZoom() {
+            if (Math.abs(this.currentZoom - this.targetZoom) > 0.001) {
+                const lerpFactor = 0.15;
+                const newZoom = this.currentZoom + (this.targetZoom - this.currentZoom) * lerpFactor;
+                
+                const wx = (this.zoomCenter.x - this.worldContainer.x) / this.currentZoom;
+                const wy = (this.zoomCenter.y - this.worldContainer.y) / this.currentZoom;
+                
+                this.worldContainer.x = this.zoomCenter.x - wx * newZoom;
+                this.worldContainer.y = this.zoomCenter.y - wy * newZoom;
+                
+                this.currentZoom = newZoom;
+                this.worldContainer.scale.set(this.currentZoom);
+                
+                const currentLevelDef = this.getCurrentZoomLevelDef();
+                if (currentLevelDef.name !== this.lastLevelName) {
+                    this.lastLevelName = currentLevelDef.name;
+                    useGraphStore.getState().setZoomLevel(this.currentZoom);
+                }
+            }
+        }
+        
+        panTo(x: number, y: number) {
+            const targetX = this.app.screen.width / 2 - x * this.currentZoom;
+            const targetY = this.app.screen.height / 2 - y * this.currentZoom;
+            
+            const animate = () => {
+                if (this.isDestroyed) return;
+                this.worldContainer.x += (targetX - this.worldContainer.x) * 0.1;
+                this.worldContainer.y += (targetY - this.worldContainer.y) * 0.1;
+                
+                if (Math.abs(targetX - this.worldContainer.x) > 1 || Math.abs(targetY - this.worldContainer.y) > 1) {
+                    requestAnimationFrame(animate);
+                }
+            };
+            animate();
+        }
+        
+        getCurrentZoomLevelDef(): ZoomLevelDef {
+            for (const def of Object.values(ZOOM_LEVELS)) {
+                if (this.currentZoom >= def.min && this.currentZoom < def.max) {
+                    return def;
+                }
+            }
+            return ZOOM_LEVELS.CARDS_FULL;
+        }
+        
+        updateDetailLevel() {
+            const level = this.getCurrentZoomLevelDef();
+            const detail = level.detail;
+            
+            this.nodeSprites.forEach(sprite => {
+                const heatDot = sprite.getChildByLabel('heatDot');
+                const glowDot = sprite.getChildByLabel('glowDot');
+                const badge = sprite.getChildByLabel('badge');
+                const miniCard = sprite.getChildByLabel('miniCard');
+                const fullCard = sprite.getChildByLabel('fullCard');
+                const selectionRing = sprite.getChildByLabel('selectionRing');
+                
+                if (heatDot) heatDot.visible = detail === 1;
+                if (glowDot) glowDot.visible = detail === 2;
+                if (badge) badge.visible = detail === 3;
+                if (miniCard) miniCard.visible = detail === 4;
+                if (fullCard) fullCard.visible = detail === 5;
+                
+                // Selection ring logic
+                if (sprite === this.selectedNode || sprite === this.hoveredNode) {
+                    if (selectionRing) {
+                        selectionRing.visible = true;
+                        const ringSize = detail <= 2 ? 25 : detail === 3 ? 35 : detail === 4 ? 75 : 110;
+                        (selectionRing as PIXI.Graphics).clear();
+                        (selectionRing as PIXI.Graphics).circle(0, 0, ringSize);
+                        (selectionRing as PIXI.Graphics).stroke({ 
+                            color: sprite === this.selectedNode ? COLORS.project : COLORS.textMuted, 
+                            width: 2, 
+                            alpha: 0.6 
+                        });
+                    }
+                } else {
+                    if (selectionRing) selectionRing.visible = false;
+                }
+            });
+        }
+        
+        drawEdges() {
+            this.edgesGraphics.clear();
+            const level = this.getCurrentZoomLevelDef();
+            
+            this.graphData.edges.forEach(edge => {
+                const source = this.graphData.nodes[edge.source];
+                const target = this.graphData.nodes[edge.target];
+                
+                const isHighlighted = 
+                    (this.selectedNode && ((this.selectedNode as any).nodeIndex === edge.source || (this.selectedNode as any).nodeIndex === edge.target)) ||
+                    (this.hoveredNode && ((this.hoveredNode as any).nodeIndex === edge.source || (this.hoveredNode as any).nodeIndex === edge.target));
+                
+                const alpha = isHighlighted ? 0.8 : (level.detail <= 2 ? 0.15 : 0.3);
+                const color = isHighlighted ? COLORS.edgeActive : COLORS.edge;
+                const width = isHighlighted ? 2 : 1;
+                
+                this.edgesGraphics.moveTo(source.x, source.y);
+                this.edgesGraphics.lineTo(target.x, target.y);
+                this.edgesGraphics.stroke({ color, width, alpha });
+            });
+        }
+        
+        resolveCollisions() {
+            const level = this.getCurrentZoomLevelDef();
+            let radius = 10;
+
+            // Define exclusion zones based on visual size at current level
+            switch (level.detail) {
+                case 1: radius = 12; break; // Heat
+                case 2: radius = 20; break; // Dots
+                case 3: radius = 35; break; // Badges
+                case 4: radius = 70; break; // Mini cards
+                case 5: radius = 110; break; // Full cards
+            }
+
+            const minDist = radius * 2;
+            const minDistSq = minDist * minDist;
+            const force = 0.05; // Soft repulsion
+
+            for (let i = 0; i < this.graphData.nodes.length; i++) {
+                for (let j = i + 1; j < this.graphData.nodes.length; j++) {
+                    const n1 = this.graphData.nodes[i];
+                    const n2 = this.graphData.nodes[j];
+                    
+                    const dx = n1.x - n2.x;
+                    const dy = n1.y - n2.y;
+                    const distSq = dx * dx + dy * dy;
+
+                    if (distSq < 0.1) {
+                        n1.x += Math.random() - 0.5;
+                        n1.y += Math.random() - 0.5;
+                        continue;
+                    }
+
+                    if (distSq < minDistSq) {
+                        const dist = Math.sqrt(distSq);
+                        const overlap = minDist - dist;
+                        const fx = (dx / dist) * overlap * force;
+                        const fy = (dy / dist) * overlap * force;
+
+                        n1.x += fx;
+                        n1.y += fy;
+                        n2.x -= fx;
+                        n2.y -= fy;
+                    }
+                }
+            }
+        }
+
+        applyPhysics() {
+            // Subtle floating animation
+            const time = Date.now() * 0.001;
+            this.graphData.nodes.forEach((node, i) => {
+                const offset = i * 0.5;
+                node.x += Math.sin(time + offset) * 0.02;
+                node.y += Math.cos(time * 0.7 + offset) * 0.02;
+                
+                if (this.nodeSprites[i]) {
+                    this.nodeSprites[i].x = node.x;
+                    this.nodeSprites[i].y = node.y;
+                }
+            });
+        }
+        
+        destroy() {
+            this.isDestroyed = true;
+            // Only destroy Pixi app if init completed successfully
+            if (this.isInitialized) {
+                this.app.destroy(true, { children: true });
+            }
+            // If not initialized, the destroy call inside init() will handle it
+        }
+    }
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: '2026-01-24T12:34:00.124Z'
+status: committed
+id: 16

@@ -1,0 +1,875 @@
+uuid: 44026bb4-5b4d-4e94-9f44-8849b2518e32
+projectId: quackgraph-visual
+createdAt: '2026-01-24T12:16:15.624Z'
+gitCommitMsg: >-
+  feat: add smooth zoom and pinch gestures to GraphEngine
+
+  Replaced direct zoom/pan logic with a lerp-based ticker loop for smooth
+  zooming. Added comprehensive Pointer Events support to handle multi-touch
+  pinch-to-zoom and panning.
+promptSummary: >-
+  Implement smooth zooming (Google Earth style) and add support for multi-touch
+  pinch gestures without UX degradation.
+reasoning:
+  - >-
+    To improve the zooming functionality with smooth transitions and touch pinch
+    support, I will modify `src/engine/GraphEngine.ts`. The changes include:
+  - >-
+    1.  **Smooth Zooming**: Implementing an interpolation loop in the `ticker`
+    to smoothly transition `currentZoom` to `targetZoom`, instead of snapping
+    instantly.
+  - >-
+    2.  **Touch Pinch Support**: Replacing simple mouse event listeners with
+    robust `PointerEvent` handling to support multi-touch gestures (pinch to
+    zoom, pan).
+  - >-
+    3.  **Zoom Center Logic**: Ensuring that zooming (both wheel and pinch)
+    correctly scales around the cursor or gesture centroid, even during smooth
+    transitions.
+  - Here is the patch for `src/engine/GraphEngine.ts`.
+operations:
+  - type: write
+    path: src/engine/GraphEngine.ts
+    content: >
+      --- src/engine/GraphEngine.ts
+
+      +++ src/engine/GraphEngine.ts
+
+      @@ -21,6 +21,13 @@
+           isDragging: boolean = false;
+           dragStart = { x: 0, y: 0 };
+           worldStart = { x: 0, y: 0 };
+      +
+
+      +    // Smooth Zoom & Interaction
+
+      +    private zoomCenter = { x: 0, y: 0 };
+
+      +    private activePointers = new Map<number, { x: number, y: number }>();
+
+      +    private lastCentroid = { x: 0, y: 0 };
+
+      +    private pinchStartDist = 0;
+
+      +    private pinchStartZoom = 0;
+
+      +    private lastLevelName = '';
+           
+           selectedNode: PIXI.Container | null = null;
+           hoveredNode: PIXI.Container | null = null;
+      @@ -69,6 +76,7 @@
+               this.worldContainer.x = this.app.screen.width / 2;
+               this.worldContainer.y = this.app.screen.height / 2;
+               
+      +        this.zoomCenter = { x: this.app.screen.width / 2, y:
+      this.app.screen.height / 2 };
+               this.setData(data);
+               this.bindEvents();
+               
+      @@ -77,11 +85,16 @@
+                   this.applyPhysics();
+                   this.drawEdges();
+                   this.updateDetailLevel();
+      +            this.updateZoom();
+               });
+               
+               // Initial Zoom
+      -        this.setZoom(0.5);
+
+      +        this.targetZoom = 0.5;
+
+      +        this.currentZoom = 0.5;
+
+      +        this.worldContainer.scale.set(0.5);
+
+      +        useGraphStore.getState().setZoomLevel(0.5);
+           }
+           
+           setData(data: GraphData) {
+      @@ -236,41 +249,117 @@
+           }
+           
+           bindEvents() {
+      -        this.app.canvas.addEventListener('wheel', (e) => {
+
+      +        const canvas = this.app.canvas;
+
+      +
+
+      +        canvas.addEventListener('wheel', (e) => {
+                   e.preventDefault();
+      -            const delta = e.deltaY > 0 ? 0.9 : 1.1;
+
+      -            this.setZoom(this.currentZoom * delta, e.clientX, e.clientY);
+
+      +            const rect = canvas.getBoundingClientRect();
+
+      +            const x = e.clientX - rect.left;
+
+      +            const y = e.clientY - rect.top;
+
+      +            
+
+      +            const delta = e.deltaY > 0 ? 0.9 : 1.1;
+
+      +            this.setZoom(this.targetZoom * delta, x, y);
+               }, { passive: false });
+               
+      -        this.app.canvas.addEventListener('pointerdown', (e) => {
+
+      -            this.isDragging = true;
+
+      -            this.dragStart = { x: e.clientX, y: e.clientY };
+
+      -            this.worldStart = { x: this.worldContainer.x, y:
+      this.worldContainer.y };
+
+      -            this.app.canvas.style.cursor = 'grabbing';
+
+      +        canvas.addEventListener('pointerdown', (e) => {
+
+      +            canvas.setPointerCapture(e.pointerId);
+
+      +            const rect = canvas.getBoundingClientRect();
+
+      +            this.activePointers.set(e.pointerId, { 
+
+      +                x: e.clientX - rect.left, 
+
+      +                y: e.clientY - rect.top 
+
+      +            });
+
+      +            this.handlePointerChange();
+               });
+               
+      -        this.app.canvas.addEventListener('pointermove', (e) => {
+
+      -            if (this.isDragging) {
+
+      -                this.worldContainer.x = this.worldStart.x + (e.clientX -
+      this.dragStart.x);
+
+      -                this.worldContainer.y = this.worldStart.y + (e.clientY -
+      this.dragStart.y);
+
+      -            }
+
+      +        canvas.addEventListener('pointermove', (e) => {
+
+      +            if (!this.activePointers.has(e.pointerId)) return;
+
+      +            
+
+      +            const rect = canvas.getBoundingClientRect();
+
+      +            this.activePointers.set(e.pointerId, { 
+
+      +                x: e.clientX - rect.left, 
+
+      +                y: e.clientY - rect.top 
+
+      +            });
+
+      +            this.handlePointerMove();
+               });
+               
+      -        const endDrag = () => {
+
+      -            this.isDragging = false;
+
+      -            this.app.canvas.style.cursor = 'grab';
+
+      +        const onPointerUp = (e: PointerEvent) => {
+
+      +            canvas.releasePointerCapture(e.pointerId);
+
+      +            this.activePointers.delete(e.pointerId);
+
+      +            this.handlePointerChange();
+               };
+               
+      -        this.app.canvas.addEventListener('pointerup', endDrag);
+
+      -        this.app.canvas.addEventListener('pointerleave', endDrag);
+
+      +        canvas.addEventListener('pointerup', onPointerUp);
+
+      +        canvas.addEventListener('pointercancel', onPointerUp);
+
+      +        canvas.addEventListener('pointerleave', onPointerUp);
+               
+               window.addEventListener('resize', () => {
+                   if (this.isInitialized) {
+                       this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+                   }
+               });
+           }
+      +
+
+      +    handlePointerChange() {
+
+      +        if (this.activePointers.size === 0) {
+
+      +            this.isDragging = false;
+
+      +            this.app.canvas.style.cursor = 'grab';
+
+      +            return;
+
+      +        }
+
+      +
+
+      +        this.isDragging = true;
+
+      +        this.app.canvas.style.cursor = 'grabbing';
+
+      +        
+
+      +        this.lastCentroid = this.getCentroid();
+
+      +        
+
+      +        if (this.activePointers.size === 2) {
+
+      +            const points = Array.from(this.activePointers.values());
+
+      +            this.pinchStartDist = Math.hypot(points[1].x - points[0].x,
+      points[1].y - points[0].y);
+
+      +            this.pinchStartZoom = this.targetZoom;
+
+      +        }
+
+      +    }
+
+      +
+
+      +    handlePointerMove() {
+
+      +        if (this.activePointers.size === 0) return;
+
+      +
+
+      +        const currentCentroid = this.getCentroid();
+
+      +
+
+      +        // Pinch Zoom
+
+      +        if (this.activePointers.size === 2) {
+
+      +            const points = Array.from(this.activePointers.values());
+
+      +            const dist = Math.hypot(points[1].x - points[0].x,
+      points[1].y - points[0].y);
+
+      +            
+
+      +            if (this.pinchStartDist > 0) {
+
+      +                const scale = dist / this.pinchStartDist;
+
+      +                this.setZoom(this.pinchStartZoom * scale,
+      currentCentroid.x, currentCentroid.y);
+
+      +            }
+
+      +        }
+
+      +
+
+      +        // Pan
+
+      +        const dx = currentCentroid.x - this.lastCentroid.x;
+
+      +        const dy = currentCentroid.y - this.lastCentroid.y;
+
+      +
+
+      +        this.worldContainer.x += dx;
+
+      +        this.worldContainer.y += dy;
+
+      +
+
+      +        this.lastCentroid = currentCentroid;
+
+      +    }
+
+      +
+
+      +    getCentroid() {
+
+      +        let x = 0, y = 0;
+
+      +        this.activePointers.forEach(p => {
+
+      +            x += p.x;
+
+      +            y += p.y;
+
+      +        });
+
+      +        const size = this.activePointers.size || 1;
+
+      +        return { x: x / size, y: y / size };
+
+      +    }
+           
+           setZoom(zoom: number, centerX = this.app.screen.width / 2, centerY = this.app.screen.height / 2) {
+      -        const oldZoom = this.currentZoom;
+               this.targetZoom = Math.max(0.1, Math.min(5, zoom));
+      -        
+
+      -        // Zoom towards center point
+
+      -        const worldX = (centerX - this.worldContainer.x) / oldZoom;
+
+      -        const worldY = (centerY - this.worldContainer.y) / oldZoom;
+
+      -        
+
+      -        this.currentZoom = this.targetZoom;
+
+      -        this.worldContainer.scale.set(this.currentZoom);
+
+      -        
+
+      -        this.worldContainer.x = centerX - worldX * this.currentZoom;
+
+      -        this.worldContainer.y = centerY - worldY * this.currentZoom;
+
+      -        
+
+      -        // Update Store
+
+      -        useGraphStore.getState().setZoomLevel(this.currentZoom);
+
+      -        this.updateDetailLevel();
+
+      +        this.zoomCenter = { x: centerX, y: centerY };
+
+      +    }
+
+      +
+
+      +    updateZoom() {
+
+      +        if (Math.abs(this.currentZoom - this.targetZoom) > 0.001) {
+
+      +            const lerpFactor = 0.15;
+
+      +            const newZoom = this.currentZoom + (this.targetZoom -
+      this.currentZoom) * lerpFactor;
+
+      +            
+
+      +            const wx = (this.zoomCenter.x - this.worldContainer.x) /
+      this.currentZoom;
+
+      +            const wy = (this.zoomCenter.y - this.worldContainer.y) /
+      this.currentZoom;
+
+      +            
+
+      +            this.worldContainer.x = this.zoomCenter.x - wx * newZoom;
+
+      +            this.worldContainer.y = this.zoomCenter.y - wy * newZoom;
+
+      +            
+
+      +            this.currentZoom = newZoom;
+
+      +            this.worldContainer.scale.set(this.currentZoom);
+
+      +            
+
+      +            const currentLevelDef = this.getCurrentZoomLevelDef();
+
+      +            if (currentLevelDef.name !== this.lastLevelName) {
+
+      +                this.lastLevelName = currentLevelDef.name;
+
+      +                useGraphStore.getState().setZoomLevel(this.currentZoom);
+
+      +            }
+
+      +        }
+           }
+           
+           panTo(x: number, y: number) {
+    patchStrategy: standard-diff
+snapshot:
+  src/engine/GraphEngine.ts: |-
+    import * as PIXI from 'pixi.js';
+    import { GraphData, NodeData, ZoomLevelDef } from '../types';
+    import { COLORS, ZOOM_LEVELS } from '../utils/constants';
+    import { lerpColor, getTypeIcon, truncate } from '../utils/helpers';
+    import { useGraphStore } from '../store/graphStore';
+
+    export class GraphEngine {
+        app: PIXI.Application;
+        container: HTMLElement;
+        worldContainer: PIXI.Container;
+        nodesContainer: PIXI.Container;
+        edgesContainer: PIXI.Container;
+        edgesGraphics: PIXI.Graphics;
+        
+        graphData: GraphData;
+        nodeSprites: PIXI.Container[] = [];
+        
+        currentZoom: number = 0.5;
+        targetZoom: number = 0.5;
+        isDragging: boolean = false;
+        dragStart = { x: 0, y: 0 };
+        worldStart = { x: 0, y: 0 };
+        
+        selectedNode: PIXI.Container | null = null;
+        hoveredNode: PIXI.Container | null = null;
+        
+        // Safety flags for async v8 init
+        private isInitialized = false;
+        private isDestroyed = false;
+        
+        constructor(container: HTMLElement) {
+            this.container = container;
+            this.app = new PIXI.Application(); // v8: No options in constructor
+            this.graphData = { nodes: [], edges: [] };
+            
+            // Initialize Containers
+            this.worldContainer = new PIXI.Container();
+            this.edgesContainer = new PIXI.Container();
+            this.nodesContainer = new PIXI.Container();
+            this.edgesGraphics = new PIXI.Graphics();
+            
+            this.worldContainer.addChild(this.edgesContainer);
+            this.worldContainer.addChild(this.nodesContainer);
+            this.edgesContainer.addChild(this.edgesGraphics);
+        }
+        
+        async init(data: GraphData) {
+            if (this.isDestroyed) return;
+
+            // v8: Async Init
+            await this.app.init({
+                background: COLORS.bg,
+                resizeTo: this.container,
+                antialias: true,
+                resolution: window.devicePixelRatio || 1,
+                autoDensity: true
+            });
+            
+            // CRITICAL: Check if destroyed during await
+            if (this.isDestroyed) {
+                this.app.destroy(true, { children: true });
+                return;
+            }
+
+            this.isInitialized = true;
+            this.container.appendChild(this.app.canvas); // v8: Use .canvas, not .view
+            this.app.stage.addChild(this.worldContainer);
+            
+            // Center world
+            this.worldContainer.x = this.app.screen.width / 2;
+            this.worldContainer.y = this.app.screen.height / 2;
+            
+            this.setData(data);
+            this.bindEvents();
+            
+            // Start Loop
+            this.app.ticker.add(() => {
+                if (this.isDestroyed) return;
+                this.applyPhysics();
+                this.drawEdges();
+                this.updateDetailLevel();
+            });
+            
+            // Initial Zoom
+            this.setZoom(0.5);
+        }
+        
+        setData(data: GraphData) {
+            this.graphData = data;
+            
+            // Clear existing
+            this.nodesContainer.removeChildren();
+            this.nodeSprites = [];
+            
+            // Generate Sprites
+            data.nodes.forEach((node, index) => {
+                const sprite = this.createNodeSprite(node, index);
+                this.nodeSprites.push(sprite);
+                this.nodesContainer.addChild(sprite);
+            });
+        }
+        
+        createNodeSprite(node: NodeData, index: number) {
+            const container = new PIXI.Container();
+            container.x = node.x;
+            container.y = node.y;
+            container.eventMode = 'static';
+            container.cursor = 'pointer';
+            
+            // Attach data
+            (container as any).nodeData = node;
+            (container as any).nodeIndex = index;
+            
+            // Level 1: Heat dot
+            const heatDot = new PIXI.Graphics();
+            const heatColor = lerpColor(COLORS.heatLow, COLORS.heatHigh, node.heat);
+            heatDot.circle(0, 0, 8); // v8 API
+            heatDot.fill({ color: heatColor, alpha: 0.8 }); // v8 API
+            heatDot.label = 'heatDot'; // v8 uses label
+            container.addChild(heatDot);
+            
+            // Level 2: Glow dot
+            const glowDot = new PIXI.Graphics();
+            glowDot.circle(0, 0, 16);
+            glowDot.fill({ color: (COLORS as any)[node.type], alpha: 0.6 });
+            glowDot.circle(0, 0, 12);
+            glowDot.fill({ color: (COLORS as any)[node.type], alpha: 0.9 });
+            glowDot.label = 'glowDot';
+            glowDot.visible = false;
+            container.addChild(glowDot);
+            
+            // Level 3: Badge
+            const badge = new PIXI.Container();
+            const badgeBg = new PIXI.Graphics();
+            badgeBg.roundRect(-20, -20, 40, 40, 8);
+            badgeBg.fill({ color: COLORS.bgLight });
+            badgeBg.stroke({ color: (COLORS as any)[node.type], width: 2 });
+            badge.addChild(badgeBg);
+            
+            const badgeIcon = new PIXI.Text({
+                text: getTypeIcon(node.type),
+                style: {
+                    fontFamily: 'SF Mono, monospace',
+                    fontSize: 18,
+                    fill: (COLORS as any)[node.type]
+                }
+            });
+            badgeIcon.anchor.set(0.5);
+            badge.addChild(badgeIcon);
+            badge.label = 'badge';
+            badge.visible = false;
+            container.addChild(badge);
+            
+            // Level 4: Mini Card
+            const miniCard = new PIXI.Container();
+            const miniCardBg = new PIXI.Graphics();
+            miniCardBg.roundRect(-60, -30, 120, 60, 8);
+            miniCardBg.fill({ color: COLORS.bgLight });
+            miniCardBg.stroke({ color: (COLORS as any)[node.type], width: 2 });
+            miniCard.addChild(miniCardBg);
+            
+            const miniTitle = new PIXI.Text({
+                text: truncate(node.name, 12),
+                style: {
+                    fontFamily: 'SF Mono, monospace',
+                    fontSize: 11,
+                    fill: COLORS.text,
+                    fontWeight: '600'
+                }
+            });
+            miniTitle.anchor.set(0.5, 0.5);
+            miniTitle.y = -8;
+            miniCard.addChild(miniTitle);
+            
+            const miniType = new PIXI.Text({
+                text: node.type.toUpperCase(),
+                style: {
+                    fontFamily: 'SF Mono, monospace',
+                    fontSize: 8,
+                    fill: (COLORS as any)[node.type],
+                    letterSpacing: 1
+                }
+            });
+            miniType.anchor.set(0.5, 0.5);
+            miniType.y = 8;
+            miniCard.addChild(miniType);
+            
+            miniCard.label = 'miniCard';
+            miniCard.visible = false;
+            container.addChild(miniCard);
+            
+            // Level 5: Full Card
+            const fullCard = new PIXI.Container();
+            const fullCardBg = new PIXI.Graphics();
+            fullCardBg.roundRect(-90, -55, 180, 110, 10);
+            fullCardBg.fill({ color: COLORS.bgLight });
+            fullCardBg.stroke({ color: (COLORS as any)[node.type], width: 2 });
+            
+            // Status indicator bar
+            fullCardBg.roundRect(-90, -55, 180, 6, 3);
+            fullCardBg.fill({ color: (COLORS as any)[node.type] });
+            fullCard.addChild(fullCardBg);
+            
+            const fullTitle = new PIXI.Text({
+                text: node.name,
+                style: {
+                    fontFamily: 'SF Mono, monospace',
+                    fontSize: 13,
+                    fill: COLORS.text,
+                    fontWeight: '600'
+                }
+            });
+            fullTitle.anchor.set(0.5, 0);
+            fullTitle.y = -40;
+            fullCard.addChild(fullTitle);
+            
+            const fullType = new PIXI.Text({
+                text: `${node.type.toUpperCase()} • ${node.status.toUpperCase()}`,
+                style: {
+                    fontFamily: 'SF Mono, monospace',
+                    fontSize: 9,
+                    fill: (COLORS as any)[node.type],
+                    letterSpacing: 1
+                }
+            });
+            fullType.anchor.set(0.5, 0);
+            fullType.y = -20;
+            fullCard.addChild(fullType);
+            
+            // Progress bar
+            const progressBg = new PIXI.Graphics();
+            progressBg.roundRect(-70, 5, 140, 8, 4);
+            progressBg.fill({ color: 0x1a1f26 });
+            progressBg.roundRect(-70, 5, 140 * (node.progress / 100), 8, 4);
+            progressBg.fill({ color: (COLORS as any)[node.type], alpha: 0.7 });
+            fullCard.addChild(progressBg);
+            
+            const progressText = new PIXI.Text({
+                text: `${node.progress}% complete`,
+                style: {
+                    fontFamily: 'SF Mono, monospace',
+                    fontSize: 9,
+                    fill: COLORS.textMuted
+                }
+            });
+            progressText.anchor.set(0.5, 0);
+            progressText.y = 20;
+            fullCard.addChild(progressText);
+            
+            const metaText = new PIXI.Text({
+                text: `P${node.priority} • ${node.assignees} assignee${node.assignees > 1 ? 's' : ''}`,
+                style: {
+                    fontFamily: 'SF Mono, monospace',
+                    fontSize: 9,
+                    fill: COLORS.textMuted
+                }
+            });
+            metaText.anchor.set(0.5, 0);
+            metaText.y = 35;
+            fullCard.addChild(metaText);
+            
+            fullCard.label = 'fullCard';
+            fullCard.visible = false;
+            container.addChild(fullCard);
+            
+            // Selection ring
+            const selectionRing = new PIXI.Graphics();
+            selectionRing.circle(0, 0, 100);
+            selectionRing.stroke({ color: COLORS.project, width: 3, alpha: 0.5 });
+            selectionRing.label = 'selectionRing';
+            selectionRing.visible = false;
+            container.addChildAt(selectionRing, 0);
+            
+            // Interactions
+            container.on('pointerover', () => {
+                this.hoveredNode = container;
+                useGraphStore.getState().setHoveredNode(node.id);
+            });
+            
+            container.on('pointerout', () => {
+                if (this.hoveredNode === container) {
+                    this.hoveredNode = null;
+                    useGraphStore.getState().setHoveredNode(null);
+                }
+            });
+            
+            container.on('pointertap', () => {
+                if (this.selectedNode === container) {
+                    this.selectedNode = null;
+                    useGraphStore.getState().setSelectedNode(null);
+                } else {
+                    this.selectedNode = container;
+                    useGraphStore.getState().setSelectedNode(node.id);
+                    this.panTo(node.x, node.y);
+                }
+            });
+            
+            return container;
+        }
+        
+        bindEvents() {
+            this.app.canvas.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                const delta = e.deltaY > 0 ? 0.9 : 1.1;
+                this.setZoom(this.currentZoom * delta, e.clientX, e.clientY);
+            }, { passive: false });
+            
+            this.app.canvas.addEventListener('pointerdown', (e) => {
+                this.isDragging = true;
+                this.dragStart = { x: e.clientX, y: e.clientY };
+                this.worldStart = { x: this.worldContainer.x, y: this.worldContainer.y };
+                this.app.canvas.style.cursor = 'grabbing';
+            });
+            
+            this.app.canvas.addEventListener('pointermove', (e) => {
+                if (this.isDragging) {
+                    this.worldContainer.x = this.worldStart.x + (e.clientX - this.dragStart.x);
+                    this.worldContainer.y = this.worldStart.y + (e.clientY - this.dragStart.y);
+                }
+            });
+            
+            const endDrag = () => {
+                this.isDragging = false;
+                this.app.canvas.style.cursor = 'grab';
+            };
+            
+            this.app.canvas.addEventListener('pointerup', endDrag);
+            this.app.canvas.addEventListener('pointerleave', endDrag);
+            
+            window.addEventListener('resize', () => {
+                if (this.isInitialized) {
+                    this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+                }
+            });
+        }
+        
+        setZoom(zoom: number, centerX = this.app.screen.width / 2, centerY = this.app.screen.height / 2) {
+            const oldZoom = this.currentZoom;
+            this.targetZoom = Math.max(0.1, Math.min(5, zoom));
+            
+            // Zoom towards center point
+            const worldX = (centerX - this.worldContainer.x) / oldZoom;
+            const worldY = (centerY - this.worldContainer.y) / oldZoom;
+            
+            this.currentZoom = this.targetZoom;
+            this.worldContainer.scale.set(this.currentZoom);
+            
+            this.worldContainer.x = centerX - worldX * this.currentZoom;
+            this.worldContainer.y = centerY - worldY * this.currentZoom;
+            
+            // Update Store
+            useGraphStore.getState().setZoomLevel(this.currentZoom);
+            this.updateDetailLevel();
+        }
+        
+        panTo(x: number, y: number) {
+            const targetX = this.app.screen.width / 2 - x * this.currentZoom;
+            const targetY = this.app.screen.height / 2 - y * this.currentZoom;
+            
+            const animate = () => {
+                if (this.isDestroyed) return;
+                this.worldContainer.x += (targetX - this.worldContainer.x) * 0.1;
+                this.worldContainer.y += (targetY - this.worldContainer.y) * 0.1;
+                
+                if (Math.abs(targetX - this.worldContainer.x) > 1 || Math.abs(targetY - this.worldContainer.y) > 1) {
+                    requestAnimationFrame(animate);
+                }
+            };
+            animate();
+        }
+        
+        getCurrentZoomLevelDef(): ZoomLevelDef {
+            for (const def of Object.values(ZOOM_LEVELS)) {
+                if (this.currentZoom >= def.min && this.currentZoom < def.max) {
+                    return def;
+                }
+            }
+            return ZOOM_LEVELS.CARDS_FULL;
+        }
+        
+        updateDetailLevel() {
+            const level = this.getCurrentZoomLevelDef();
+            const detail = level.detail;
+            
+            this.nodeSprites.forEach(sprite => {
+                const heatDot = sprite.getChildByLabel('heatDot');
+                const glowDot = sprite.getChildByLabel('glowDot');
+                const badge = sprite.getChildByLabel('badge');
+                const miniCard = sprite.getChildByLabel('miniCard');
+                const fullCard = sprite.getChildByLabel('fullCard');
+                const selectionRing = sprite.getChildByLabel('selectionRing');
+                
+                if (heatDot) heatDot.visible = detail === 1;
+                if (glowDot) glowDot.visible = detail === 2;
+                if (badge) badge.visible = detail === 3;
+                if (miniCard) miniCard.visible = detail === 4;
+                if (fullCard) fullCard.visible = detail === 5;
+                
+                // Selection ring logic
+                if (sprite === this.selectedNode || sprite === this.hoveredNode) {
+                    if (selectionRing) {
+                        selectionRing.visible = true;
+                        const ringSize = detail <= 2 ? 25 : detail === 3 ? 35 : detail === 4 ? 75 : 110;
+                        (selectionRing as PIXI.Graphics).clear();
+                        (selectionRing as PIXI.Graphics).circle(0, 0, ringSize);
+                        (selectionRing as PIXI.Graphics).stroke({ 
+                            color: sprite === this.selectedNode ? COLORS.project : COLORS.textMuted, 
+                            width: 2, 
+                            alpha: 0.6 
+                        });
+                    }
+                } else {
+                    if (selectionRing) selectionRing.visible = false;
+                }
+            });
+        }
+        
+        drawEdges() {
+            this.edgesGraphics.clear();
+            const level = this.getCurrentZoomLevelDef();
+            
+            this.graphData.edges.forEach(edge => {
+                const source = this.graphData.nodes[edge.source];
+                const target = this.graphData.nodes[edge.target];
+                
+                const isHighlighted = 
+                    (this.selectedNode && ((this.selectedNode as any).nodeIndex === edge.source || (this.selectedNode as any).nodeIndex === edge.target)) ||
+                    (this.hoveredNode && ((this.hoveredNode as any).nodeIndex === edge.source || (this.hoveredNode as any).nodeIndex === edge.target));
+                
+                const alpha = isHighlighted ? 0.8 : (level.detail <= 2 ? 0.15 : 0.3);
+                const color = isHighlighted ? COLORS.edgeActive : COLORS.edge;
+                const width = isHighlighted ? 2 : 1;
+                
+                this.edgesGraphics.moveTo(source.x, source.y);
+                this.edgesGraphics.lineTo(target.x, target.y);
+                this.edgesGraphics.stroke({ color, width, alpha });
+            });
+        }
+        
+        applyPhysics() {
+            // Subtle floating animation
+            const time = Date.now() * 0.001;
+            this.graphData.nodes.forEach((node, i) => {
+                const offset = i * 0.5;
+                node.x += Math.sin(time + offset) * 0.02;
+                node.y += Math.cos(time * 0.7 + offset) * 0.02;
+                
+                if (this.nodeSprites[i]) {
+                    this.nodeSprites[i].x = node.x;
+                    this.nodeSprites[i].y = node.y;
+                }
+            });
+        }
+        
+        destroy() {
+            this.isDestroyed = true;
+            // Only destroy Pixi app if init completed successfully
+            if (this.isInitialized) {
+                this.app.destroy(true, { children: true });
+            }
+            // If not initialized, the destroy call inside init() will handle it
+        }
+    }
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: '2026-01-24T12:24:52.708Z'
+status: committed
+id: 12

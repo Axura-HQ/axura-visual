@@ -1,0 +1,122 @@
+uuid: a9d8c2e1-4f53-4c92-b43d-0d6118b76c52
+projectId: quackgraph-visual
+createdAt: '2026-01-24T11:40:02.172Z'
+gitCommitMsg: >-
+  chore: update dependencies to specific requested versions
+
+  Updated package.json to use: - react@18.3.1 - pixi.js@8.15.0 - vite@5.4.21 -
+  tailwindcss@3.4.19 - typescript@5.9.3 - and associated types/plugins as
+  specified.
+promptSummary: >-
+  Update all dependencies to the specific versions requested (Vite 5.4, React
+  18.3, Pixi 8.15, Tailwind 3.4, etc).
+reasoning:
+  - >-
+    I will update the `package.json` to the specific versions you requested
+    while maintaining the library's architectural integrity.
+operations:
+  - type: write
+    path: package.json
+    content: |
+      <<<<<<< SEARCH
+        "peerDependencies": {
+          "react": "^18.0.0",
+          "react-dom": "^18.0.0"
+        },
+        "dependencies": {
+          "pixi.js": "^8.0.0",
+          "zustand": "^4.5.0",
+          "clsx": "^2.1.0",
+          "tailwind-merge": "^2.2.0"
+        },
+        "devDependencies": {
+          "@types/react": "^18.2.0",
+          "@types/react-dom": "^18.2.0",
+          "@types/node": "^20.0.0",
+          "@vitejs/plugin-react-swc": "^3.5.0",
+          "autoprefixer": "^10.4.17",
+          "postcss": "^8.4.35",
+          "tailwindcss": "^3.4.1",
+          "typescript": "^5.3.0",
+          "vite": "^5.1.0",
+          "react": "^18.2.0",
+          "react-dom": "^18.2.0"
+        }
+      =======
+        "peerDependencies": {
+          "react": "18.3.1",
+          "react-dom": "18.3.1"
+        },
+        "dependencies": {
+          "pixi.js": "8.15.0",
+          "zustand": "4.5.7",
+          "clsx": "2.1.1",
+          "tailwind-merge": "2.6.0"
+        },
+        "devDependencies": {
+          "@types/react": "18.3.27",
+          "@types/react-dom": "18.3.7",
+          "@types/node": "20.19.30",
+          "@vitejs/plugin-react-swc": "3.11.0",
+          "autoprefixer": "10.4.23",
+          "postcss": "8.5.6",
+          "tailwindcss": "3.4.19",
+          "typescript": "5.9.3",
+          "vite": "5.4.21",
+          "react": "18.3.1",
+          "react-dom": "18.3.1"
+        }
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+snapshot:
+  package.json: |-
+    {
+      "name": "workforce-graph-visual",
+      "version": "1.0.0",
+      "type": "module",
+      "files": ["dist"],
+      "main": "./dist/workforce-graph.umd.js",
+      "module": "./dist/workforce-graph.es.js",
+      "types": "./dist/index.d.ts",
+      "exports": {
+        ".": {
+          "import": "./dist/workforce-graph.es.js",
+          "require": "./dist/workforce-graph.umd.js"
+        }
+      },
+      "scripts": {
+        "dev": "vite",
+        "build": "tsc && vite build",
+        "preview": "vite preview"
+      },
+      "peerDependencies": {
+        "react": "^18.0.0",
+        "react-dom": "^18.0.0"
+      },
+      "dependencies": {
+        "pixi.js": "^8.0.0",
+        "zustand": "^4.5.0",
+        "clsx": "^2.1.0",
+        "tailwind-merge": "^2.2.0"
+      },
+      "devDependencies": {
+        "@types/react": "^18.2.0",
+        "@types/react-dom": "^18.2.0",
+        "@types/node": "^20.0.0",
+        "@vitejs/plugin-react-swc": "^3.5.0",
+        "autoprefixer": "^10.4.17",
+        "postcss": "^8.4.35",
+        "tailwindcss": "^3.4.1",
+        "typescript": "^5.3.0",
+        "vite": "^5.1.0",
+        "react": "^18.2.0",
+        "react-dom": "^18.2.0"
+      }
+    }
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: '2026-01-24T11:47:28.467Z'
+status: committed
+id: 9

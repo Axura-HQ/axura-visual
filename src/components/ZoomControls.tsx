@@ -1,0 +1,46 @@
+import React from 'react';
+import { useGraphStore } from '../store/graphStore';
+
+interface ZoomControlsProps {
+    onZoomIn: () => void;
+    onZoomOut: () => void;
+    onFit: () => void;
+}
+
+export const ZoomControls: React.FC<ZoomControlsProps> = ({ onZoomIn, onZoomOut, onFit }) => {
+    const { currentLevelDef } = useGraphStore();
+
+    return (
+        <>
+            <div className="fixed bottom-6 left-6 bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg">
+                <div className="text-sm font-bold text-graph-text mb-1">{currentLevelDef.name}</div>
+                <div className="text-[10px] text-graph-muted">Detail Level</div>
+            </div>
+
+            <div className="fixed right-6 top-1/2 -translate-y-1/2 bg-graph-panel border border-graph-teal/20 rounded-lg p-2 z-50 backdrop-blur-sm flex flex-col gap-1 shadow-lg">
+                <button 
+                    onClick={onZoomIn}
+                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                >
+                    +
+                </button>
+                <button 
+                    onClick={onZoomOut}
+                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                >
+                    −
+                </button>
+                <button 
+                    onClick={onFit}
+                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                >
+                    ◎
+                </button>
+            </div>
+            
+            <div id="focus-hint" className="fixed top-6 left-1/2 -translate-x-1/2 bg-graph-panel border border-graph-amber/30 rounded-lg px-5 py-2.5 text-graph-amber text-[11px] tracking-wider backdrop-blur-sm z-50 opacity-0 transition-opacity duration-300 pointer-events-none">
+                Scroll to zoom • Drag to pan • Click node to focus
+            </div>
+        </>
+    );
+};

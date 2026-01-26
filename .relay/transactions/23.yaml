@@ -1,0 +1,450 @@
+uuid: c8f2e7b1-5678-4a9d-b012-3456789abcde
+projectId: quackgraph-visual
+createdAt: '2026-01-24T14:51:32.237Z'
+gitCommitMsg: >-
+  feat: add interactive expandable minimap
+
+  - Created Minimap component with canvas rendering. - Added viewport
+  synchronization between Minimap and GraphEngine. - Implemented click-to-pan
+  functionality on the minimap. - Added expand/collapse UI for the minimap.
+promptSummary: Add an interactive and expandable minimap feature to the graph visualization.
+reasoning:
+  - >-
+    I will implement the Minimap feature by creating a new `Minimap` component
+    that renders a simplified version of the graph on a small canvas. This
+    component will be interactive, allowing users to navigate by
+    clicking/dragging, and it will include a toggle to expand or collapse it.
+  - '### Step 1: Create the Minimap Component'
+  - >-
+    I'll create `src/components/Minimap.tsx`. This component uses a 2D canvas
+    for performance and syncs with the `GraphEngine` to show the viewport and
+    allow navigation.
+  - '### Step 2: Integrate Minimap into WorkforceGraph'
+  - >-
+    Now, I'll update `src/components/WorkforceGraph.tsx` to include the
+    `Minimap` component.
+  - '### Step 3: Export Minimap'
+  - Finally, update `src/index.ts` to export the new component.
+operations:
+  - type: write
+    path: src/components/Minimap.tsx
+    content: |-
+      import React, { useEffect, useRef, useState } from 'react';
+      import { GraphData } from '../types';
+      import { GraphEngine } from '../engine/GraphEngine';
+      import { COLORS } from '../utils/constants';
+      import { Map, ChevronRight, ChevronLeft } from 'lucide-react';
+
+      interface MinimapProps {
+          data: GraphData;
+          engineRef: React.RefObject<GraphEngine | null>;
+      }
+
+      export const Minimap: React.FC<MinimapProps> = ({ data, engineRef }) => {
+          const canvasRef = useRef<HTMLCanvasElement>(null);
+          const containerRef = useRef<HTMLDivElement>(null);
+          const [isExpanded, setIsExpanded] = useState(true);
+          
+          // Internal state for mapping world <-> minimap
+          const mapBounds = useRef({ minX: -1000, minY: -1000, maxX: 1000, maxY: 1000, width: 2000, height: 2000 });
+          const padding = 100;
+
+          useEffect(() => {
+              if (!canvasRef.current) return;
+              const canvas = canvasRef.current;
+              const ctx = canvas.getContext('2d');
+              if (!ctx) return;
+
+              let animationFrameId: number;
+
+              const render = () => {
+                  const engine = engineRef.current;
+                  if (!engine || !isExpanded) {
+                      animationFrameId = requestAnimationFrame(render);
+                      return;
+                  }
+
+                  // 1. Calculate Graph Bounds (with some padding)
+                  if (data.nodes.length > 0) {
+                      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+                      data.nodes.forEach(n => {
+                          minX = Math.min(minX, n.x);
+                          minY = Math.min(minY, n.y);
+                          maxX = Math.max(maxX, n.x);
+                          maxY = Math.max(maxY, n.y);
+                      });
+                      
+                      mapBounds.current = {
+                          minX: minX - padding,
+                          minY: minY - padding,
+                          maxX: maxX + padding,
+                          maxY: maxY + padding,
+                          width: (maxX - minX) + padding * 2,
+                          height: (maxY - minY) + padding * 2
+                      };
+                  }
+
+                  const { minX, minY, width, height } = mapBounds.current;
+                  const canvasW = canvas.width;
+                  const canvasH = canvas.height;
+                  const scale = Math.min(canvasW / width, canvasH / height);
+                  
+                  // Offsets to center the graph in minimap
+                  const offsetX = (canvasW - width * scale) / 2;
+                  const offsetY = (canvasH - height * scale) / 2;
+
+                  const toMapX = (worldX: number) => (worldX - minX) * scale + offsetX;
+                  const toMapY = (worldY: number) => (worldY - minY) * scale + offsetY;
+
+                  // 2. Draw
+                  ctx.clearRect(0, 0, canvasW, canvasH);
+
+                  // Draw Nodes
+                  data.nodes.forEach(node => {
+                      const colorHex = (COLORS as any)[node.type] || COLORS.project;
+                      const colorString = `#${colorHex.toString(16).padStart(6, '0')}`;
+                      
+                      ctx.fillStyle = colorString;
+                      ctx.globalAlpha = 0.6;
+                      ctx.beginPath();
+                      ctx.arc(toMapX(node.x), toMapY(node.y), 1.5, 0, Math.PI * 2);
+                      ctx.fill();
+                  });
+
+                  // Draw Viewport
+                  const t = engine.getWorldTransform();
+                  // Invert the world transform to get viewport corners in world space
+                  // Screen (0,0) -> World
+                  const viewX1 = (0 - t.x) / t.scale;
+                  const viewY1 = (0 - t.y) / t.scale;
+                  // Screen (w,h) -> World
+                  const viewX2 = (engine.app.screen.width - t.x) / t.scale;
+                  const viewY2 = (engine.app.screen.height - t.y) / t.scale;
+
+                  ctx.strokeStyle = '#38bdba';
+                  ctx.lineWidth = 1;
+                  ctx.globalAlpha = 0.8;
+                  ctx.strokeRect(
+                      toMapX(viewX1),
+                      toMapY(viewY1),
+                      (viewX2 - viewX1) * scale,
+                      (viewY2 - viewY1) * scale
+                  );
+                  
+                  ctx.fillStyle = '#38bdba';
+                  ctx.globalAlpha = 0.1;
+                  ctx.fillRect(
+                      toMapX(viewX1),
+                      toMapY(viewY1),
+                      (viewX2 - viewX1) * scale,
+                      (viewY2 - viewY1) * scale
+                  );
+
+                  animationFrameId = requestAnimationFrame(render);
+              };
+
+              render();
+              return () => cancelAnimationFrame(animationFrameId);
+          }, [data, engineRef, isExpanded]);
+
+          const handlePointerAction = (e: React.PointerEvent) => {
+              if (!canvasRef.current || !engineRef.current) return;
+              const rect = canvasRef.current.getBoundingClientRect();
+              const x = e.clientX - rect.left;
+              const y = e.clientY - rect.top;
+
+              const { minX, minY, width, height } = mapBounds.current;
+              const canvasW = canvasRef.current.width;
+              const canvasH = canvasRef.current.height;
+              const scale = Math.min(canvasW / width, canvasH / height);
+              const offsetX = (canvasW - width * scale) / 2;
+              const offsetY = (canvasH - height * scale) / 2;
+
+              const worldX = (x - offsetX) / scale + minX;
+              const worldY = (y - offsetY) / scale + minY;
+
+              engineRef.current.panTo(worldX, worldY);
+          };
+
+          return (
+              <div 
+                  ref={containerRef}
+                  className={`fixed top-6 right-6 z-50 transition-all duration-300 ease-in-out ${
+                      isExpanded ? 'w-48 h-48' : 'w-10 h-10'
+                  }`}
+              >
+                  <div className="relative w-full h-full bg-graph-panel border border-graph-teal/20 rounded-lg overflow-hidden backdrop-blur-md shadow-2xl flex items-center justify-center">
+                      {isExpanded ? (
+                          <>
+                              <canvas
+                                  ref={canvasRef}
+                                  width={192}
+                                  height={192}
+                                  className="w-full h-full cursor-crosshair touch-none"
+                                  onPointerDown={handlePointerAction}
+                                  onPointerMove={(e) => e.buttons === 1 && handlePointerAction(e)}
+                              />
+                              <button 
+                                  onClick={() => setIsExpanded(false)}
+                                  className="absolute top-1 right-1 p-1 text-graph-teal/60 hover:text-graph-teal transition-colors"
+                              >
+                                  <ChevronRight size={14} />
+                              </button>
+                              <div className="absolute bottom-1 left-2 pointer-events-none">
+                                  <span className="text-[8px] text-graph-muted uppercase tracking-tighter">Minimap</span>
+                              </div>
+                          </>
+                      ) : (
+                          <button 
+                              onClick={() => setIsExpanded(true)}
+                              className="w-full h-full flex items-center justify-center text-graph-teal hover:bg-graph-teal/10 transition-colors"
+                          >
+                              <Map size={18} />
+                          </button>
+                      )}
+                  </div>
+              </div>
+          );
+      };
+    patchStrategy: replace
+  - type: write
+    path: src/components/WorkforceGraph.tsx
+    content: |
+      --- src/components/WorkforceGraph.tsx
+      +++ src/components/WorkforceGraph.tsx
+      @@ ... @@
+       import { GraphData } from '../types';
+       import { GraphCard } from './GraphCard';
+       import { MiniCard } from './MiniCard';
+      +import { Minimap } from './Minimap';
+       
+       export interface WorkforceGraphProps {
+      @@ ... @@
+                   {/* HTML Overlay Layer - syncs with PIXI camera */}
+                   <div
+                       ref={overlayRef}
+      @@ ... @@
+                       </div>
+                   </div>
+       
+      +            {showUI && <Minimap data={data} engineRef={engineRef} />}
+                   {showUI && <ZoomControls onZoomIn={handleZoomIn} onZoomOut={handleZoomOut} onFit={handleFit} />}
+               </div>
+           );
+    patchStrategy: standard-diff
+  - type: write
+    path: src/index.ts
+    content: |
+      --- src/index.ts
+      +++ src/index.ts
+      @@ ... @@
+       export { ZoomControls } from './components/ZoomControls';
+       export { GraphCard } from './components/GraphCard';
+       export { MiniCard } from './components/MiniCard';
+      +export { Minimap } from './components/Minimap';
+       export { useGraphStore } from './store/graphStore';
+       export * from './types';
+    patchStrategy: standard-diff
+snapshot:
+  src/components/Minimap.tsx: null
+  src/components/WorkforceGraph.tsx: >-
+    import { useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
+
+    import { GraphEngine } from '../engine/GraphEngine';
+
+    import { ZoomControls } from './ZoomControls';
+
+    import { GraphData } from '../types';
+
+    import { GraphCard } from './GraphCard';
+
+    import { MiniCard } from './MiniCard';
+
+
+    export interface WorkforceGraphProps {
+        data: GraphData;
+        className?: string;
+        showUI?: boolean;
+    }
+
+
+    export interface WorkforceGraphRef {
+        engine: GraphEngine | null;
+    }
+
+
+    export const WorkforceGraph = forwardRef<WorkforceGraphRef,
+    WorkforceGraphProps>(({ data, className, showUI = true }, ref) => {
+        const containerRef = useRef<HTMLDivElement>(null);
+        const engineRef = useRef<GraphEngine | null>(null);
+
+        const overlayRef = useRef<HTMLDivElement>(null);
+        const miniOverlayRef = useRef<HTMLDivElement>(null);
+        const fullOverlayRef = useRef<HTMLDivElement>(null);
+        const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
+        
+        // Track state with refs to avoid re-renders
+        const lastDetailLevelRef = useRef(2);
+        const lastSelectedNodeRef = useRef<string | number | null>(null);
+
+        useImperativeHandle(ref, () => ({
+            get engine() {
+                return engineRef.current;
+            }
+        }));
+
+        useEffect(() => {
+            if (!containerRef.current) return;
+            
+            const engine = new GraphEngine(containerRef.current);
+            engine.init(data);
+            engineRef.current = engine;
+
+            engine.onTick = () => {
+                if (!overlayRef.current) return;
+
+                const level = engine.getCurrentZoomLevelDef();
+                const detail = level.detail;
+                
+                // Track detail level changes (no React state needed)
+                lastDetailLevelRef.current = detail;
+                
+                // Show/hide overlay layers based on detail level
+                const showMini = detail === 4;
+                const showFull = detail === 5;
+                const showOverlay = showMini || showFull;
+                
+                overlayRef.current.style.opacity = showOverlay ? '1' : '0';
+                overlayRef.current.style.pointerEvents = 'none';
+                
+                if (miniOverlayRef.current) {
+                    miniOverlayRef.current.style.display = showMini ? 'block' : 'none';
+                }
+                if (fullOverlayRef.current) {
+                    fullOverlayRef.current.style.display = showFull ? 'block' : 'none';
+                }
+
+                // Sync camera transform
+                const t = engine.getWorldTransform();
+                overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
+
+                // Get current selection state
+                const selectedNodeData = engine.selectedNode ? (engine.selectedNode as any).nodeData : null;
+                const currentSelectedId = selectedNodeData?.id ?? null;
+                const hasSelection = currentSelectedId !== null;
+                
+                // Check if selection changed
+                const selectionChanged = currentSelectedId !== lastSelectedNodeRef.current;
+                if (selectionChanged) {
+                    lastSelectedNodeRef.current = currentSelectedId;
+                }
+                
+                // Sync node positions AND focus state via direct DOM manipulation
+                data.nodes.forEach(node => {
+                    const refs = nodeRefsMap.current.get(node.id);
+                    if (refs) {
+                        const transform = `translate(${node.x}px, ${node.y}px)`;
+                        
+                        // Update focus opacity only when selection changes (not every frame)
+                        if (selectionChanged) {
+                            const isFocused = !hasSelection || engine.isNodeFocusedById(node.id);
+                            const opacity = isFocused ? '1' : '0.15';
+                            if (refs.mini) refs.mini.style.opacity = opacity;
+                            if (refs.full) refs.full.style.opacity = opacity;
+                        }
+                        
+                        if (refs.mini) refs.mini.style.transform = transform;
+                        if (refs.full) refs.full.style.transform = transform;
+                    }
+                });
+            };
+            
+            // Show initial hint
+            const hint = document.getElementById('focus-hint');
+            if (hint) {
+                hint.style.opacity = '1';
+                setTimeout(() => { if(hint) hint.style.opacity = '0'; }, 3000);
+            }
+
+            return () => {
+                engine.onTick = null;
+                engine.destroy();
+                engineRef.current = null;
+            };
+        }, []);
+
+        // Update data when it changes
+        useEffect(() => {
+            if (engineRef.current) {
+                engineRef.current.setData(data);
+            }
+        }, [data]);
+
+        const handleZoomIn = () => engineRef.current?.setZoom(engineRef.current.currentZoom * 1.5);
+        const handleZoomOut = () => engineRef.current?.setZoom(engineRef.current.currentZoom * 0.7);
+        const handleFit = () => engineRef.current?.setZoom(0.5);
+
+        return (
+            <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono">
+                <div ref={containerRef} className={`w-full h-full absolute inset-0 ${className || ''}`} />
+
+                {/* HTML Overlay Layer - syncs with PIXI camera */}
+                <div
+                    ref={overlayRef}
+                    className="absolute top-0 left-0 w-full h-full pointer-events-none origin-top-left will-change-transform opacity-0 transition-opacity duration-200"
+                >
+                    {/* Mini Cards Layer (detail level 4) */}
+                    <div ref={miniOverlayRef} style={{ display: 'none' }}>
+                        {data.nodes.map(node => (
+                            <MiniCard
+                                key={`mini-${node.id}`}
+                                node={node}
+                                ref={(el) => {
+                                    const existing = nodeRefsMap.current.get(node.id) || { mini: null, full: null };
+                                    existing.mini = el;
+                                    nodeRefsMap.current.set(node.id, existing);
+                                }}
+                                style={{
+                                    transform: `translate(${node.x}px, ${node.y}px)`
+                                }}
+                            />
+                        ))}
+                    </div>
+                    
+                    {/* Full Cards Layer (detail level 5) */}
+                    <div ref={fullOverlayRef} style={{ display: 'none' }}>
+                        {data.nodes.map(node => (
+                            <GraphCard
+                                key={`full-${node.id}`}
+                                node={node}
+                                ref={(el) => {
+                                    const existing = nodeRefsMap.current.get(node.id) || { mini: null, full: null };
+                                    existing.full = el;
+                                    nodeRefsMap.current.set(node.id, existing);
+                                }}
+                                style={{
+                                    transform: `translate(${node.x}px, ${node.y}px)`
+                                }}
+                            />
+                        ))}
+                    </div>
+                </div>
+
+                {showUI && <ZoomControls onZoomIn={handleZoomIn} onZoomOut={handleZoomOut} onFit={handleFit} />}
+            </div>
+        );
+    });
+  src/index.ts: |-
+    export { WorkforceGraph } from './components/WorkforceGraph';
+    export { ZoomControls } from './components/ZoomControls';
+    export { GraphCard } from './components/GraphCard';
+    export { MiniCard } from './components/MiniCard';
+    export { useGraphStore } from './store/graphStore';
+    export * from './types';
+approved: false
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: undone
+id: 23
