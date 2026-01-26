@@ -1,14 +1,11 @@
 import React from 'react';
 import { useGraphStore } from '../store/graphStore';
 
-interface ZoomControlsProps {
-    onZoomIn: () => void;
-    onZoomOut: () => void;
-    onFit: () => void;
-}
-
-export const ZoomControls: React.FC<ZoomControlsProps> = ({ onZoomIn, onZoomOut, onFit }) => {
-    const { currentLevelDef } = useGraphStore();
+export const ZoomControls: React.FC = () => {
+    const currentLevelDef = useGraphStore(state => state.currentLevelDef);
+    const zoomIn = useGraphStore(state => state.zoomIn);
+    const zoomOut = useGraphStore(state => state.zoomOut);
+    const fitView = useGraphStore(state => state.fitView);
 
     return (
         <>
@@ -19,20 +16,23 @@ export const ZoomControls: React.FC<ZoomControlsProps> = ({ onZoomIn, onZoomOut,
 
             <div className="fixed right-6 top-1/2 -translate-y-1/2 bg-graph-panel border border-graph-teal/20 rounded-lg p-2 z-50 backdrop-blur-sm flex flex-col gap-1 shadow-lg">
                 <button 
-                    onClick={onZoomIn}
+                    onClick={zoomIn}
                     className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    aria-label="Zoom In"
                 >
                     +
                 </button>
                 <button 
-                    onClick={onZoomOut}
+                    onClick={zoomOut}
                     className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    aria-label="Zoom Out"
                 >
                     −
                 </button>
                 <button 
-                    onClick={onFit}
+                    onClick={fitView}
                     className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    aria-label="Fit View"
                 >
                     ◎
                 </button>

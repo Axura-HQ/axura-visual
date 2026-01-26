@@ -1,8 +1,14 @@
-===
+can you improve the performance because when load the react, the pixi feel lag.
+
+=== DONE
 
 why dont we globalize the state management especially for pixi and react components can communicate . also to make sure everything non redundant dry
 
-===
+=== DONE
+
+improve the layout for mobile first architecture
+
+=== 
 
 1. de/focus should auto center the node, of all level of details
 2. node relationships always has label name right?

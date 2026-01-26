@@ -1,10 +1,11 @@
-import { useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { GraphEngine } from '../engine/GraphEngine';
 import { ZoomControls } from './ZoomControls';
 import { GraphData } from '../types';
 import { GraphCard } from './GraphCard';
 import { MiniCard } from './MiniCard';
 import { Minimap } from './Minimap';
+import { useGraphStore } from '../store/graphStore';
 
 export interface WorkforceGraphProps {
     data: GraphData;
@@ -12,28 +13,21 @@ export interface WorkforceGraphProps {
     showUI?: boolean;
 }
 
-export interface WorkforceGraphRef {
-    engine: GraphEngine | null;
-}
-
-export const WorkforceGraph = forwardRef<WorkforceGraphRef, WorkforceGraphProps>(({ data, className, showUI = true }, ref) => {
+export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className, showUI = true }) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const engineRef = useRef<GraphEngine | null>(null);
-
+    const setEngine = useGraphStore(state => state.setEngine);
+    const setData = useGraphStore(state => state.setData);
+    
     const overlayRef = useRef<HTMLDivElement>(null);
     const miniOverlayRef = useRef<HTMLDivElement>(null);
     const fullOverlayRef = useRef<HTMLDivElement>(null);
     const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
     
-    // Track state with refs to avoid re-renders
-    const lastDetailLevelRef = useRef(2);
-    const lastSelectedNodeRef = useRef<string | number | null>(null);
-
-    useImperativeHandle(ref, () => ({
-        get engine() {
-            return engineRef.current;
-        }
-    }));
+    // Sync data to store
+    useEffect(() => {
+        setData(data);
+    }, [data, setData]);
 
     useEffect(() => {
         if (!containerRef.current) return;
@@ -41,17 +35,15 @@ export const WorkforceGraph = forwardRef<WorkforceGraphRef, WorkforceGraphProps>
         const engine = new GraphEngine(containerRef.current);
         engine.init(data);
         engineRef.current = engine;
+        setEngine(engine);
 
+        // Frame Loop for DOM Overlay Sync
         engine.onTick = () => {
             if (!overlayRef.current) return;
 
             const level = engine.getCurrentZoomLevelDef();
             const detail = level.detail;
             
-            // Track detail level changes (no React state needed)
-            lastDetailLevelRef.current = detail;
-            
-            // Show/hide overlay layers based on detail level
             const showMini = detail === 4;
             const showFull = detail === 5;
             const showOverlay = showMini || showFull;
@@ -59,44 +51,29 @@ export const WorkforceGraph = forwardRef<WorkforceGraphRef, WorkforceGraphProps>
             overlayRef.current.style.opacity = showOverlay ? '1' : '0';
             overlayRef.current.style.pointerEvents = 'none';
             
-            if (miniOverlayRef.current) {
-                miniOverlayRef.current.style.display = showMini ? 'block' : 'none';
-            }
-            if (fullOverlayRef.current) {
-                fullOverlayRef.current.style.display = showFull ? 'block' : 'none';
-            }
+            if (miniOverlayRef.current) miniOverlayRef.current.style.display = showMini ? 'block' : 'none';
+            if (fullOverlayRef.current) fullOverlayRef.current.style.display = showFull ? 'block' : 'none';
 
-            // Sync camera transform
             const t = engine.getWorldTransform();
             overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
 
-            // Get current selection state
-            const selectedNodeData = engine.selectedNode ? (engine.selectedNode as any).nodeData : null;
-            const currentSelectedId = selectedNodeData?.id ?? null;
-            const hasSelection = currentSelectedId !== null;
-            
-            // Check if selection changed
-            const selectionChanged = currentSelectedId !== lastSelectedNodeRef.current;
-            if (selectionChanged) {
-                lastSelectedNodeRef.current = currentSelectedId;
-            }
-            
-            // Sync node positions AND focus state via direct DOM manipulation
+            // Efficiently update DOM node positions
             data.nodes.forEach(node => {
                 const refs = nodeRefsMap.current.get(node.id);
                 if (refs) {
                     const transform = `translate(${node.x}px, ${node.y}px)`;
-                    
-                    // Update focus opacity only when selection changes (not every frame)
-                    if (selectionChanged) {
-                        const isFocused = !hasSelection || engine.isNodeFocusedById(node.id);
-                        const opacity = isFocused ? '1' : '0.15';
-                        if (refs.mini) refs.mini.style.opacity = opacity;
-                        if (refs.full) refs.full.style.opacity = opacity;
+                    // Check focus state from engine for visual opacity
+                    const isFocused = engine.isNodeFocusedById(node.id);
+                    const opacity = isFocused ? '1' : '0.15';
+
+                    if (refs.mini) {
+                        refs.mini.style.transform = transform;
+                        refs.mini.style.opacity = opacity;
                     }
-                    
-                    if (refs.mini) refs.mini.style.transform = transform;
-                    if (refs.full) refs.full.style.transform = transform;
+                    if (refs.full) {
+                        refs.full.style.transform = transform;
+                        refs.full.style.opacity = opacity;
+                    }
                 }
             });
         };
@@ -110,32 +87,21 @@ export const WorkforceGraph = forwardRef<WorkforceGraphRef, WorkforceGraphProps>
 
         return () => {
             engine.onTick = null;
+            setEngine(null);
             engine.destroy();
             engineRef.current = null;
         };
     }, []);
 
-    // Update data when it changes
-    useEffect(() => {
-        if (engineRef.current) {
-            engineRef.current.setData(data);
-        }
-    }, [data]);
-
-    const handleZoomIn = () => engineRef.current?.setZoom(engineRef.current.currentZoom * 1.5);
-    const handleZoomOut = () => engineRef.current?.setZoom(engineRef.current.currentZoom * 0.7);
-    const handleFit = () => engineRef.current?.setZoom(0.5);
-
     return (
         <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono">
             <div ref={containerRef} className={`w-full h-full absolute inset-0 ${className || ''}`} />
 
-            {/* HTML Overlay Layer - syncs with PIXI camera */}
+            {/* DOM Overlay for Cards */}
             <div
                 ref={overlayRef}
                 className="absolute top-0 left-0 w-full h-full pointer-events-none origin-top-left will-change-transform opacity-0 transition-opacity duration-200"
             >
-                {/* Mini Cards Layer (detail level 4) */}
                 <div ref={miniOverlayRef} style={{ display: 'none' }}>
                     {data.nodes.map(node => (
                         <MiniCard
@@ -146,14 +112,11 @@ export const WorkforceGraph = forwardRef<WorkforceGraphRef, WorkforceGraphProps>
                                 existing.mini = el;
                                 nodeRefsMap.current.set(node.id, existing);
                             }}
-                            style={{
-                                transform: `translate(${node.x}px, ${node.y}px)`
-                            }}
+                            style={{ transform: `translate(${node.x}px, ${node.y}px)` }}
                         />
                     ))}
                 </div>
                 
-                {/* Full Cards Layer (detail level 5) */}
                 <div ref={fullOverlayRef} style={{ display: 'none' }}>
                     {data.nodes.map(node => (
                         <GraphCard
@@ -164,16 +127,14 @@ export const WorkforceGraph = forwardRef<WorkforceGraphRef, WorkforceGraphProps>
                                 existing.full = el;
                                 nodeRefsMap.current.set(node.id, existing);
                             }}
-                            style={{
-                                transform: `translate(${node.x}px, ${node.y}px)`
-                            }}
+                            style={{ transform: `translate(${node.x}px, ${node.y}px)` }}
                         />
                     ))}
                 </div>
             </div>
 
-            {showUI && <ZoomControls onZoomIn={handleZoomIn} onZoomOut={handleZoomOut} onFit={handleFit} />}
-            <Minimap data={data} engineRef={engineRef as any} />
+            {showUI && <ZoomControls />}
+            <Minimap />
         </div>
     );
-});
+};
