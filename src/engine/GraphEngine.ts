@@ -221,6 +221,10 @@ export class GraphEngine {
 
     updatePhysicsConfig(config: PhysicsConfig) {
         this.physicsConfig = config;
+        // Recompute groups in case collision radius (group size) changed
+        if (this.isGroupingEnabled) {
+            this.recomputeGroups();
+        }
         // Wake up nodes when physics change
         this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
     }
@@ -273,8 +277,9 @@ export class GraphEngine {
             const cy = groupCount === 1 ? 0 : Math.sin(angle) * layoutRadius;
 
             // Radius is less important for physics now, but kept for initialization
-            const nodeRadius = 80; // Tighter packing assumption
-            const requiredRadius = Math.max(200, Math.sqrt(nodes.length) * nodeRadius);
+            // Use current collision radius to determine group size
+            const nodeRadius = this.physicsConfig.collisionRadius || 80; 
+            const requiredRadius = Math.max(250, Math.sqrt(nodes.length) * nodeRadius * 1.1);
 
             this.computedGroups.set(key, {
                 id: key,
@@ -1301,6 +1306,35 @@ export class GraphEngine {
 
             node.x += node.vx;
             node.y += node.vy;
+
+            // HARD CONSTRAINT: Keep nodes inside group radius
+            if (this.isGroupingEnabled) {
+                const groupKey = String(node[this.groupingField] || 'Unassigned');
+                const group = this.computedGroups.get(groupKey);
+                if (group) {
+                    const dx = node.x - group.x;
+                    const dy = node.y - group.y;
+                    const distSq = dx * dx + dy * dy;
+                    // Use calculated radius as hard limit
+                    const limitRadius = group.radius; 
+
+                    if (distSq > limitRadius * limitRadius) {
+                        const angle = Math.atan2(dy, dx);
+                        node.x = group.x + Math.cos(angle) * limitRadius;
+                        node.y = group.y + Math.sin(angle) * limitRadius;
+
+                        // Kill outward radial velocity component
+                        const nx = Math.cos(angle);
+                        const ny = Math.sin(angle);
+                        const vRadial = node.vx * nx + node.vy * ny;
+                        
+                        if (vRadial > 0) {
+                            node.vx -= vRadial * nx;
+                            node.vy -= vRadial * ny;
+                        }
+                    }
+                }
+            }
 
             totalKineticEnergy += node.vx * node.vx + node.vy * node.vy;
         });
