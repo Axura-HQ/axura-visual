@@ -114,7 +114,11 @@ export class GraphEngine {
             );
             this.physicsSystem.resolveCollisions(this.graphData, this.physicsConfig);
             this.groupSystem.applyGroupForces(this.physicsConfig);
-            
+
+            // 1.5 Edge Panning
+            const edgePan = this.inputSystem.getEdgePanVelocity(this.app.screen.width, this.app.screen.height);
+            this.cameraSystem.pan(edgePan.x, edgePan.y);
+
             // 2. Camera
             this.cameraSystem.update(1, (id) => {
                 const n = this.graphData.nodes.find(node => node.id === id);

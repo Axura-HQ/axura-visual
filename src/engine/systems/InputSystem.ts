@@ -16,7 +16,11 @@ export class InputSystem {
     isDragging: boolean = false;
     private hasMoved: boolean = false;
     private dragThreshold: number = 5;
-    
+
+    // Edge Panning
+    private lastMouseX: number | null = null;
+    private lastMouseY: number | null = null;
+
     // Pointer State
     private activePointers = new Map<number, { x: number, y: number }>();
     private startPointerPos = new Map<number, { x: number, y: number }>();
@@ -67,11 +71,17 @@ export class InputSystem {
         });
         
         canvas.addEventListener('pointermove', (e) => {
+            if (e.pointerType === 'mouse') {
+                const rect = canvas.getBoundingClientRect();
+                this.lastMouseX = e.clientX - rect.left;
+                this.lastMouseY = e.clientY - rect.top;
+            }
+
             if (!this.activePointers.has(e.pointerId)) return;
             const rect = canvas.getBoundingClientRect();
             const x = e.clientX - rect.left;
             const y = e.clientY - rect.top;
-            
+
             this.activePointers.set(e.pointerId, { x, y });
             
             const start = this.startPointerPos.get(e.pointerId);
@@ -91,10 +101,18 @@ export class InputSystem {
             this.startPointerPos.delete(e.pointerId);
             this.handlePointerUp();
         };
-        
+
+        const onPointerLeave = (e: PointerEvent) => {
+            if (e.pointerType === 'mouse') {
+                this.lastMouseX = null;
+                this.lastMouseY = null;
+            }
+            onPointerUp(e);
+        };
+
         canvas.addEventListener('pointerup', onPointerUp);
         canvas.addEventListener('pointercancel', onPointerUp);
-        canvas.addEventListener('pointerleave', onPointerUp);
+        canvas.addEventListener('pointerleave', onPointerLeave);
     }
 
     handlePointerDown() {
@@ -246,5 +264,33 @@ export class InputSystem {
         this.activePointers.forEach(p => { x += p.x; y += p.y; });
         const size = this.activePointers.size || 1;
         return { x: x / size, y: y / size };
+    }
+
+    getEdgePanVelocity(width: number, height: number): { x: number, y: number } {
+        // Disable if dragging camera or if mouse is not over canvas
+        if (this.isDragging || this.lastMouseX === null || this.lastMouseY === null) {
+            return { x: 0, y: 0 };
+        }
+
+        const margin = 50; // px distance from edge to start panning
+        const maxSpeed = 15; // px/frame max speed
+        let vx = 0;
+        let vy = 0;
+
+        // X axis
+        if (this.lastMouseX < margin) {
+            vx = maxSpeed * ((margin - this.lastMouseX) / margin);
+        } else if (this.lastMouseX > width - margin) {
+            vx = -maxSpeed * ((this.lastMouseX - (width - margin)) / margin);
+        }
+
+        // Y axis
+        if (this.lastMouseY < margin) {
+            vy = maxSpeed * ((margin - this.lastMouseY) / margin);
+        } else if (this.lastMouseY > height - margin) {
+            vy = -maxSpeed * ((this.lastMouseY - (height - margin)) / margin);
+        }
+
+        return { x: vx, y: vy };
     }
 }

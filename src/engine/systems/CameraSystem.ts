@@ -59,6 +59,15 @@ export class CameraSystem {
         }
     }
 
+    pan(dx: number, dy: number) {
+        if (dx === 0 && dy === 0) return;
+        this.trackingNodeId = null;
+        this.isPanningToTarget = false;
+        this.velocity = { x: 0, y: 0 };
+        this.worldContainer.x += dx;
+        this.worldContainer.y += dy;
+    }
+
     update(_dt: number = 1, getNodePosition?: (id: string | number) => {x: number, y: number} | undefined) {
         // 1. Update Zoom
         if (Math.abs(this.currentZoom - this.targetZoom) > 0.001) {
