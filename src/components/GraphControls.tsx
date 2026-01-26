@@ -27,7 +27,8 @@ export const GraphControls: React.FC = () => {
             stiffness: 0.05,
             collisionRadius: 80,
             groupingForce: 0.5,
-            groupDistance: 100
+            groupDistance: 100,
+            orbitSpeed: 1.0
         });
     };
 
@@ -143,6 +144,12 @@ export const GraphControls: React.FC = () => {
                             value={physics.groupDistance}
                             min={50} max={1000} step={50}
                             onChange={(v) => handlePhysicsChange('groupDistance', v)}
+                        />
+                        <PhysicsSlider
+                            label="Orbit Speed"
+                            value={physics.orbitSpeed ?? 1.0}
+                            min={0} max={5} step={0.1}
+                            onChange={(v) => handlePhysicsChange('orbitSpeed', v)}
                         />
                     </div>
                 </div>

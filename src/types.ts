@@ -52,6 +52,7 @@ export interface PhysicsConfig {
   collisionRadius: number;
   groupingForce: number;
   groupDistance: number;
+  orbitSpeed: number;
 }
 
 export type GroupingField = 'type' | 'status' | 'priority' | 'groupId';

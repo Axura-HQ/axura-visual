@@ -273,8 +273,8 @@ export class GraphEngine {
             const cy = groupCount === 1 ? 0 : Math.sin(angle) * layoutRadius;
 
             // Radius is less important for physics now, but kept for initialization
-            const nodeRadius = 100; // approx for cards
-            const requiredRadius = Math.max(300, Math.sqrt(nodes.length) * nodeRadius * 1.5);
+            const nodeRadius = 80; // Tighter packing assumption
+            const requiredRadius = Math.max(200, Math.sqrt(nodes.length) * nodeRadius);
 
             this.computedGroups.set(key, {
                 id: key,
@@ -288,6 +288,31 @@ export class GraphEngine {
                 nodes
             });
         });
+
+        // Warmup: Run physics multiple times to snap positions faster
+        this.warmup();
+    }
+    
+    warmup() {
+        // Run physics iterations synchronously to stabilize the graph
+        // Temporarily boost gravity to pull things together
+        const originalGravity = this.physicsConfig.gravity;
+        const originalFriction = this.physicsConfig.friction;
+        
+        // Boost gravity, reduce friction for fast convergence during warmup
+        this.physicsConfig.gravity = 1.0; 
+        this.physicsConfig.friction = 0.5;
+
+        // 120 iterations is usually enough to settle 80-100 nodes
+        for (let i = 0; i < 120; i++) {
+            this.applyGroupPhysics();
+            this.applyPhysics();
+            this.resolveCollisions();
+        }
+
+        // Restore original values
+        this.physicsConfig.gravity = originalGravity;
+        this.physicsConfig.friction = originalFriction;
     }
 
     createNodeSprite(node: NodeData, index: number) {
@@ -731,13 +756,16 @@ export class GraphEngine {
             const lerpFactor = 0.15;
             const newZoom = this.currentZoom + (this.targetZoom - this.currentZoom) * lerpFactor;
 
-            if (!this.trackingNodeId) {
-                const wx = (this.zoomCenter.x - this.worldContainer.x) / this.currentZoom;
-                const wy = (this.zoomCenter.y - this.worldContainer.y) / this.currentZoom;
+            // When tracking a node, the zoom pivot is the screen center, where the camera is moving the node.
+            // Otherwise, it's the mouse position from the wheel event (`zoomCenter`).
+            const pivotX = this.trackingNodeId ? this.app.screen.width / 2 : this.zoomCenter.x;
+            const pivotY = this.trackingNodeId ? this.app.screen.height / 2 : this.zoomCenter.y;
 
-                this.worldContainer.x = this.zoomCenter.x - wx * newZoom;
-                this.worldContainer.y = this.zoomCenter.y - wy * newZoom;
-            }
+            const wx = (pivotX - this.worldContainer.x) / this.currentZoom;
+            const wy = (pivotY - this.worldContainer.y) / this.currentZoom;
+
+            this.worldContainer.x = pivotX - wx * newZoom;
+            this.worldContainer.y = pivotY - wy * newZoom;
 
             this.currentZoom = newZoom;
             this.worldContainer.scale.set(this.currentZoom);
@@ -1086,52 +1114,120 @@ export class GraphEngine {
         if (!this.isGroupingEnabled) return;
 
         const groups = Array.from(this.computedGroups.values());
-        // Increased solar gravity to keep system tighter and more stable
-        const centerStrength = 0.0005;
-        const spacing = this.physicsConfig.groupDistance || 200;
+        const centerStrength = 0.0002; // Very weak pull to center to keep galaxy together
+        const spacingPadding = 100; // Extra padding between groups
 
+        // 1. Apply Forces
         groups.forEach(g1 => {
             let fx = 0;
             let fy = 0;
 
-            // 1. Solar Gravity (Attract to World Center 0,0)
+            // Solar Gravity (Attract to World Center 0,0)
             fx -= g1.x * centerStrength;
             fy -= g1.y * centerStrength;
 
-            // 2. Inter-Group Repulsion (Planetary Spacing)
-            groups.forEach(g2 => {
-                if (g1 === g2) return;
+            // Gentle Orbital Motion for Groups around World Center
+            const distFromCenter = Math.hypot(g1.x, g1.y);
+            if (distFromCenter > 50) {
+                // Scaled by user-controlled orbit speed
+                // Base speed is low for stability
+                const orbitSpeed = 0.0005 * (this.physicsConfig.gravity || 0.5) * (this.physicsConfig.orbitSpeed ?? 1);
+                fx += -g1.y * orbitSpeed;
+                fy += g1.x * orbitSpeed;
+            }
 
-                const dx = g1.x - g2.x;
-                const dy = g1.y - g2.y;
-                const distSq = dx*dx + dy*dy;
-
-                // Improved Spacing Logic:
-                // Calculate overlap based on radii. Spacing acts as a buffer.
-                // We allow them to be closer if spacing is low.
-                const combinedRadius = g1.radius + g2.radius;
-                // Map 0-1000 spacing to a softer curve
-                const targetDist = combinedRadius + (spacing * 1.5);
-
-                if (distSq < targetDist * targetDist && distSq > 0) {
-                    const dist = Math.sqrt(distSq);
-                    const force = (targetDist - dist) * 0.002; // Soft repulsion
-                    fx += (dx / dist) * force;
-                    fy += (dy / dist) * force;
-                }
-            });
-
-            // Heavier damping for groups (planets move slower than people)
-            g1.vx = (g1.vx * 0.85) + fx;
+            g1.vx = (g1.vx * 0.85) + fx; // High damping for stability
             g1.vy = (g1.vy * 0.85) + fy;
 
             g1.x += g1.vx;
             g1.y += g1.vy;
         });
+
+        // 2. Resolve Hard Collisions (Groups never overlap)
+        const iterations = 3;
+        for (let k = 0; k < iterations; k++) {
+            for (let i = 0; i < groups.length; i++) {
+                const g1 = groups[i];
+                for (let j = i + 1; j < groups.length; j++) {
+                    const g2 = groups[j];
+
+                    const dx = g1.x - g2.x;
+                    const dy = g1.y - g2.y;
+                    const distSq = dx * dx + dy * dy;
+                    const dist = Math.sqrt(distSq);
+
+                    // Determine strict radius based on visual bounds if available, else computed
+                    const r1 = this.visualGroupBounds.get(g1.id)?.radius || g1.radius;
+                    const r2 = this.visualGroupBounds.get(g2.id)?.radius || g2.radius;
+                    
+                    const minDist = r1 + r2 + spacingPadding;
+
+                    if (dist < minDist) {
+                        // Collision detected
+                        const penetration = minDist - dist;
+                        const nx = dist > 0 ? dx / dist : 1;
+                        const ny = dist > 0 ? dy / dist : 0;
+
+                        // Move apart immediately (Hard Constraint)
+                        const moveFactor = 0.5 * 0.8; // 0.8 for soft correction per step
+                        const tx = nx * penetration * moveFactor;
+                        const ty = ny * penetration * moveFactor;
+
+                        g1.x += tx;
+                        g1.y += ty;
+                        g2.x -= tx;
+                        g2.y -= ty;
+                        
+                        // Kill velocity towards each other to prevent "bouncing"
+                        g1.vx *= 0.9;
+                        g1.vy *= 0.9;
+                        g2.vx *= 0.9;
+                        g2.vy *= 0.9;
+                    }
+                }
+            }
+        }
     }
 
     applyPhysics() {
-        const { gravity, friction } = this.physicsConfig;
+        const { gravity, friction, stiffness } = this.physicsConfig;
+
+        // 1. Apply Edge Springs (Intra-group only) to stabilize solar systems
+        if (this.isGroupingEnabled) {
+            const springLength = 100;
+            const springStrength = 0.005 * (stiffness || 1);
+
+            // Iterate edges to apply spring forces only within groups
+            for (const edge of this.graphData.edges) {
+                const n1 = this.graphData.nodes[edge.source];
+                const n2 = this.graphData.nodes[edge.target];
+                if (!n1 || !n2) continue;
+
+                const g1 = String(n1[this.groupingField] || 'Unassigned');
+                const g2 = String(n2[this.groupingField] || 'Unassigned');
+
+                // STRICT: Only apply edge forces within the same group
+                // This effectively isolates the "solar systems"
+                if (g1 === g2) {
+                    const dx = n1.x - n2.x;
+                    const dy = n1.y - n2.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist === 0) continue;
+
+                    const displacement = dist - springLength;
+                    const force = displacement * springStrength;
+
+                    const fx = (dx / dist) * force;
+                    const fy = (dy / dist) * force;
+
+                    n1.vx = (n1.vx || 0) - fx;
+                    n1.vy = (n1.vy || 0) - fy;
+                    n2.vx = (n2.vx || 0) + fx;
+                    n2.vy = (n2.vy || 0) + fy;
+                }
+            }
+        }
 
         let totalKineticEnergy = 0;
 
@@ -1157,7 +1253,7 @@ export class GraphEngine {
             let fx = 0;
             let fy = 0;
 
-            // 1. Group Attraction (Centripetal)
+            // 2. Group Attraction & Orbit (Centripetal + Tangential)
             if (this.isGroupingEnabled) {
                 const groupKey = String(node[this.groupingField] || 'Unassigned');
                 const group = this.computedGroups.get(groupKey);
@@ -1165,12 +1261,22 @@ export class GraphEngine {
                 if (group) {
                     const dx = group.x - node.x;
                     const dy = group.y - node.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
 
-                    // Gentle Pull to group anchor point
-                    // Distance doesn't matter for force magnitude (constant pull) or linear
-                    // Using linear for rubber-band effect
-                    fx += dx * gravity * 0.05;
-                    fy += dy * gravity * 0.05;
+                    // Centripetal: Pull to group center (Gravity)
+                    // Stronger pull (0.2) to keep outliers in check -> smaller group circles
+                    const gForce = gravity * 0.2; 
+                    fx += dx * gForce;
+                    fy += dy * gForce;
+
+                    // Tangential: Orbital Rotation
+                    // Rotates nodes around the group center
+                    if (dist > 10) {
+                        // Base orbit speed scaled by user control
+                        const orbitSpeed = 0.003 * (this.physicsConfig.orbitSpeed ?? 1);
+                        fx += -dy * orbitSpeed;
+                        fy += dx * orbitSpeed;
+                    }
                 }
             } else {
                 // If grouping off, drift to center loosely
@@ -1179,8 +1285,19 @@ export class GraphEngine {
             }
 
             // Integration
-            node.vx = (node.vx || 0) * friction + fx;
-            node.vy = (node.vy || 0) * friction + fy;
+            // Apply higher drag when grouping is on to prevent "random quantum" movement
+            const appliedFriction = this.isGroupingEnabled ? friction * 0.9 : friction;
+            
+            node.vx = (node.vx || 0) * appliedFriction + fx;
+            node.vy = (node.vy || 0) * appliedFriction + fy;
+
+            // Speed Limit (prevents explosions)
+            const speed = Math.hypot(node.vx, node.vy);
+            const maxSpeed = 15;
+            if (speed > maxSpeed) {
+                node.vx = (node.vx / speed) * maxSpeed;
+                node.vy = (node.vy / speed) * maxSpeed;
+            }
 
             node.x += node.vx;
             node.y += node.vy;

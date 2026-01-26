@@ -107,7 +107,8 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     stiffness: 0.05,
     collisionRadius: 80, // Slightly smaller default to prevent huge spreads
     groupingForce: 0.3,
-    groupDistance: 100 // Tighter default group spacing
+    groupDistance: 100, // Tighter default group spacing
+    orbitSpeed: 1.0
   },
 
   groupingField: 'groupId',
