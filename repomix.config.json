@@ -27,7 +27,19 @@
       "includeLogsCount": 50
     }
   },
-  "include": [],
+  "include": 
+    
+[
+  "src/components/WorkforceGraph.tsx",
+  "src/store/graphStore.ts",
+  "src/engine/GraphEngine.ts",
+  "src/index.css",
+  "src/components/controls/GraphInspector.tsx",
+  "src/engine/systems/CameraSystem.ts",
+  "src/components/GraphControls.tsx",
+  "src/types.ts"
+]
+,
   "ignore": {
     "useGitignore": true,
     "useDotIgnore": true,

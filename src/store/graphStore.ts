@@ -106,7 +106,14 @@ export const useGraphStore = create<GraphState>((set, get) => ({
 
   isTunnelVisionEnabled: false,
   toggleTunnelVision: () => {
-      set(state => ({ isTunnelVisionEnabled: !state.isTunnelVisionEnabled }));
+      const nextState = !get().isTunnelVisionEnabled;
+      set({ isTunnelVisionEnabled: nextState });
+
+      // If turning ON and we have a selection, ensure camera tracks it
+      const { engine, selectedNodeId } = get();
+      if (nextState && selectedNodeId && engine) {
+          engine.cameraSystem.trackNode(selectedNodeId);
+      }
   },
 
   renderMode: 'react',

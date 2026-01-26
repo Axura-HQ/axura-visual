@@ -27,7 +27,12 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
 
     const setEngine = useGraphStore(state => state.setEngine);
     const setData = useGraphStore(state => state.setData);
-    
+
+    // Reactive State for Vignette Stability
+    // We subscribe here so the component reacts immediately to UI changes
+    const isTunnelVisionEnabled = useGraphStore(state => state.isTunnelVisionEnabled);
+    const selectedNodeId = useGraphStore(state => state.selectedNodeId);
+
     useEffect(() => {
         setData(data);
     }, [data, setData]);
@@ -111,13 +116,13 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
             overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
 
             // Access state directly for performance in tick loop
-            const state = useGraphStore.getState();
-            const isTunnel = state.isTunnelVisionEnabled;
-            const selectedId = state.selectedNodeId;
+            const tickState = useGraphStore.getState();
+            const isTunnel = tickState.isTunnelVisionEnabled;
+            const selectedId = tickState.selectedNodeId;
 
             if (vignetteRef.current) {
                 if (isTunnel && selectedId) {
-                    vignetteRef.current.classList.add('active');
+                    // The active class is now managed by useEffect, but we still update position here
                     const selectedNode = currentNodes.find(n => n.id === selectedId);
                     if (selectedNode) {
                         const screenX = selectedNode.x * t.scale + t.x;
@@ -125,8 +130,6 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
                         vignetteRef.current.style.setProperty('--focus-x', `${screenX}px`);
                         vignetteRef.current.style.setProperty('--focus-y', `${screenY}px`);
                     }
-                } else {
-                    vignetteRef.current.classList.remove('active');
                 }
             }
 
@@ -166,6 +169,18 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
             engineRef.current = null;
         };
     }, []);
+
+    // Dedicated Effect for Vignette State Stability
+    // This ensures that even if the engine tick is busy or delayed, the UI state is respected immediately.
+    useEffect(() => {
+        if (!vignetteRef.current) return;
+
+        if (isTunnelVisionEnabled && selectedNodeId) {
+            vignetteRef.current.classList.add('active');
+        } else {
+            vignetteRef.current.classList.remove('active');
+        }
+    }, [isTunnelVisionEnabled, selectedNodeId]);
 
     const setNodeRef = useCallback((id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => {
         const existing = nodeRefsMap.current.get(id) || { mini: null, full: null };

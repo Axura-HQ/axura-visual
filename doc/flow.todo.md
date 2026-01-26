@@ -1,4 +1,4 @@
-
+hide zoom control UI on mobile view:
 
 === DONE
 
@@ -39,7 +39,11 @@ the panning both on mobile and desktop: should aware of the user effort, so like
 
 ===
 
-comnine with gsap so can produce something amazing right?
+combine with gsap so can produce something amazing right?
+
+=== DONE
+
+stabilize the vignette tunnel vision feature, because sometimes its not working or maybe not aware of the state on every UI control change also on focus defocused node.
 
 ===
 

@@ -25,13 +25,13 @@ canvas {
   pointer-events: none;
   z-index: 30; /* Above canvas/overlay (0-10), below UI (40-50) */
   opacity: 0;
-  transition: opacity 0.3s ease-in-out;
+  transition: opacity 0.4s ease-out;
   /* Stronger black gradient for clear visibility */
   background: radial-gradient(
-      circle at var(--focus-x, 50%) var(--focus-y, 50%), 
-      transparent 150px, 
-      rgba(0, 0, 0, 0.6) 300px, 
-      rgba(0, 0, 0, 0.95) 100%
+      circle at var(--focus-x, 50%) var(--focus-y, 50%),
+      transparent 150px,
+      rgba(0, 0, 0, 0.6) 300px,
+      rgba(5, 5, 10, 0.98) 100%
   );
   will-change: background-position; /* Optimize repaint */
 }

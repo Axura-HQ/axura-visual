@@ -52,11 +52,11 @@ export class CameraSystem {
     }
 
     trackNode(nodeId: string | number | null) {
-        this.trackingNodeId = nodeId;
         if (nodeId !== null) {
             this.isPanningToTarget = false;
             this.velocity = { x: 0, y: 0 };
         }
+        this.trackingNodeId = nodeId;
     }
 
     pan(dx: number, dy: number) {
