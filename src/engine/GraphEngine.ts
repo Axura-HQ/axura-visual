@@ -117,7 +117,16 @@ export class GraphEngine {
 
             // 1.5 Edge Panning
             const edgePan = this.inputSystem.getEdgePanVelocity(this.app.screen.width, this.app.screen.height);
-            this.cameraSystem.pan(edgePan.x, edgePan.y);
+            
+            if (edgePan.x !== 0 || edgePan.y !== 0) {
+                // Apply momentum force (override velocity smoothly)
+                const blend = 0.2;
+                this.cameraSystem.velocity.x += (edgePan.x - this.cameraSystem.velocity.x) * blend;
+                this.cameraSystem.velocity.y += (edgePan.y - this.cameraSystem.velocity.y) * blend;
+                
+                this.cameraSystem.trackingNodeId = null;
+                this.cameraSystem.isPanningToTarget = false;
+            }
 
             // 2. Camera
             this.cameraSystem.update(1, (id) => {

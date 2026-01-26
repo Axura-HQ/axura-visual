@@ -272,23 +272,31 @@ export class InputSystem {
             return { x: 0, y: 0 };
         }
 
-        const margin = 50; // px distance from edge to start panning
-        const maxSpeed = 15; // px/frame max speed
+        const margin = 75; // Distance from edge to start panning
+        const maxSpeed = 25; // Max speed at the very edge
+        const power = 2; // Easing power (squared) for smoother gradient
+        
         let vx = 0;
         let vy = 0;
 
+        const ease = (t: number) => Math.pow(t, power);
+
         // X axis
         if (this.lastMouseX < margin) {
-            vx = maxSpeed * ((margin - this.lastMouseX) / margin);
+            const t = (margin - this.lastMouseX) / margin;
+            vx = maxSpeed * ease(t);
         } else if (this.lastMouseX > width - margin) {
-            vx = -maxSpeed * ((this.lastMouseX - (width - margin)) / margin);
+            const t = (this.lastMouseX - (width - margin)) / margin;
+            vx = -maxSpeed * ease(t);
         }
 
         // Y axis
         if (this.lastMouseY < margin) {
-            vy = maxSpeed * ((margin - this.lastMouseY) / margin);
+            const t = (margin - this.lastMouseY) / margin;
+            vy = maxSpeed * ease(t);
         } else if (this.lastMouseY > height - margin) {
-            vy = -maxSpeed * ((this.lastMouseY - (height - margin)) / margin);
+            const t = (this.lastMouseY - (height - margin)) / margin;
+            vy = -maxSpeed * ease(t);
         }
 
         return { x: vx, y: vy };

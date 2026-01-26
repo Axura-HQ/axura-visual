@@ -82,9 +82,13 @@ granural data control should also be about dynamic field/variable selections, bu
 
 
 
-===
+=== DONE
 
-cursor on edge should auto pan the camera
+cursor on viewport edge should auto pan the camera
+
+---
+
+the edge panning should be smooth and momentum force, should also work for corner panning where side up/down is moving parallel
 
 ===
 
