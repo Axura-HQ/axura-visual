@@ -758,8 +758,15 @@ export class GraphEngine {
                 const targetWCX = (screenW / 2) - node.x * this.currentZoom;
                 const targetWCY = (screenH / 2) - node.y * this.currentZoom;
 
-                this.worldContainer.x = targetWCX;
-                this.worldContainer.y = targetWCY;
+                // FIXED: Use Lerp (Linear Interpolation) for smooth camera tracking
+                // instead of snapping instantly.
+                const lerp = 0.1;
+                this.worldContainer.x += (targetWCX - this.worldContainer.x) * lerp;
+                this.worldContainer.y += (targetWCY - this.worldContainer.y) * lerp;
+
+                // Snap if very close to prevent micro-jitter
+                if (Math.abs(targetWCX - this.worldContainer.x) < 0.5) this.worldContainer.x = targetWCX;
+                if (Math.abs(targetWCY - this.worldContainer.y) < 0.5) this.worldContainer.y = targetWCY;
             }
         } else if (this.isPanningToTarget) {
             const targetX = this.app.screen.width / 2 - this.targetPosition.x * this.currentZoom;
@@ -1006,18 +1013,10 @@ export class GraphEngine {
     }
 
     resolveCollisions() {
-        const detail = this.getCurrentZoomLevelDef().detail;
-        const baseR = this.physicsConfig.collisionRadius;
-
-        // Dynamic radius multiplier based on LOD
-        // Detail 5 (Full Cards) uses 100% of config radius
-        // Detail 1 (Heat Map) uses 10%
-        const multipliers = [0, 0.1, 0.2, 0.35, 0.7, 1.0];
-        const r = baseR * (multipliers[detail] || 1.0);
-
+        // FIXED: Decoupled collision radius from LOD/Zoom to prevent instability.
+        // Nodes now maintain a constant physical presence regardless of view distance.
+        const r = this.physicsConfig.collisionRadius;
         const nodes = this.graphData.nodes;
-        // Optimization: Use a larger grid to catch more neighbors if moving fast,
-        // but r*2 is standard.
         const gridSize = r * 2;
         const iterations = 3; // Multi-pass for stability
 
@@ -1087,7 +1086,8 @@ export class GraphEngine {
         if (!this.isGroupingEnabled) return;
 
         const groups = Array.from(this.computedGroups.values());
-        const centerStrength = 0.0001; // Solar Gravity: Gentle pull to world center
+        // Increased solar gravity to keep system tighter and more stable
+        const centerStrength = 0.0005;
         const spacing = this.physicsConfig.groupDistance || 200;
 
         groups.forEach(g1 => {
@@ -1105,20 +1105,25 @@ export class GraphEngine {
                 const dx = g1.x - g2.x;
                 const dy = g1.y - g2.y;
                 const distSq = dx*dx + dy*dy;
-                // Distance includes the radius of both groups + configured spacing
-                const minDist = spacing + g1.radius + g2.radius;
 
-                if (distSq < minDist * minDist && distSq > 0) {
+                // Improved Spacing Logic:
+                // Calculate overlap based on radii. Spacing acts as a buffer.
+                // We allow them to be closer if spacing is low.
+                const combinedRadius = g1.radius + g2.radius;
+                // Map 0-1000 spacing to a softer curve
+                const targetDist = combinedRadius + (spacing * 1.5);
+
+                if (distSq < targetDist * targetDist && distSq > 0) {
                     const dist = Math.sqrt(distSq);
-                    const force = (minDist - dist) * 0.005; // Soft repulsion
+                    const force = (targetDist - dist) * 0.002; // Soft repulsion
                     fx += (dx / dist) * force;
                     fy += (dy / dist) * force;
                 }
             });
 
-            // Integration with damping
-            g1.vx = (g1.vx * 0.9) + fx;
-            g1.vy = (g1.vy * 0.9) + fy;
+            // Heavier damping for groups (planets move slower than people)
+            g1.vx = (g1.vx * 0.85) + fx;
+            g1.vy = (g1.vy * 0.85) + fy;
 
             g1.x += g1.vx;
             g1.y += g1.vy;
@@ -1141,7 +1146,8 @@ export class GraphEngine {
                 return;
             }
 
-            if (speedSq < 0.001 && speedSq > 0) {
+            // Aggressive sleep threshold to stop jitter
+            if (speedSq < 0.002 && speedSq > 0) {
                 (node as any).isSleeping = true;
                 node.vx = 0;
                 node.vy = 0;

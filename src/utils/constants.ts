@@ -22,9 +22,10 @@ export const COLORS = {
 };
 
 export const ZOOM_LEVELS: Record<string, import('../types').ZoomLevelDef> = {
-  HEAT: { min: 0.1, max: 0.25, name: 'HEAT MAP', detail: 1 },
-  DOTS: { min: 0.25, max: 0.5, name: 'CLUSTERS', detail: 2 },
-  BADGES: { min: 0.5, max: 1.0, name: 'BADGES', detail: 3 },
-  CARDS_MINI: { min: 1.0, max: 2.0, name: 'MINI CARDS', detail: 4 },
-  CARDS_FULL: { min: 2.0, max: 5.0, name: 'FULL DETAILS', detail: 5 }
+  // Adjusted zoom thresholds to allow seeing stable clusters before details pop in
+  HEAT: { min: 0.05, max: 0.2, name: 'HEAT MAP', detail: 1 },
+  DOTS: { min: 0.2, max: 0.4, name: 'CLUSTERS', detail: 2 },
+  BADGES: { min: 0.4, max: 0.8, name: 'BADGES', detail: 3 },
+  CARDS_MINI: { min: 0.8, max: 1.5, name: 'MINI CARDS', detail: 4 },
+  CARDS_FULL: { min: 1.5, max: 5.0, name: 'FULL DETAILS', detail: 5 }
 };

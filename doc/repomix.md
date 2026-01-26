@@ -115,184 +115,6 @@ export const GraphCard = React.forwardRef<HTMLDivElement, GraphCardProps>(({ nod
 GraphCard.displayName = 'GraphCard';
 ```
 
-## File: src/components/GraphControls.tsx
-```typescript
-import React, { useState } from 'react';
-import { useGraphStore } from '../store/graphStore';
-import { Sliders, X, RotateCcw, ChevronRight, Settings } from 'lucide-react';
-import { PhysicsConfig, GroupingField } from '../types';
-
-export const GraphControls: React.FC = () => {
-    const [isOpen, setIsOpen] = useState(false);
-
-    const isGroupingEnabled = useGraphStore(state => state.isGroupingEnabled);
-    const toggleGrouping = useGraphStore(state => state.toggleGrouping);
-
-    const physics = useGraphStore(state => state.physicsConfig);
-    const setPhysics = useGraphStore(state => state.setPhysicsConfig);
-
-    const groupingField = useGraphStore(state => state.groupingField);
-    const setGroupingField = useGraphStore(state => state.setGroupingField);
-
-    const handlePhysicsChange = (key: keyof PhysicsConfig, value: number) => {
-        setPhysics({ [key]: value });
-    };
-
-    const resetPhysics = () => {
-        setPhysics({
-            gravity: 0.3,
-            friction: 0.85,
-            repulsion: 0.4,
-            stiffness: 0.05,
-            collisionRadius: 15,
-            groupingForce: 0.5
-        });
-    };
-
-    return (
-        <>
-            {/* Toggle Button */}
-            <div className="fixed top-4 left-4 z-50 flex gap-2">
-                <button
-                    onClick={() => setIsOpen(!isOpen)}
-                    className={`flex items-center gap-2 px-3 py-2 rounded-lg border backdrop-blur-md transition-all shadow-lg text-xs font-bold tracking-wider uppercase ${
-                        isOpen
-                        ? 'bg-graph-teal/10 border-graph-teal text-graph-teal shadow-[0_0_15px_rgba(56,189,186,0.2)]'
-                        : 'bg-graph-panel border-white/10 text-graph-muted hover:border-white/30'
-                    }`}
-                >
-                    <Settings size={14} />
-                    <span className="hidden md:inline">Controls</span>
-                </button>
-            </div>
-
-            {/* Panel */}
-            <div
-                className={`fixed top-0 left-0 h-full w-[320px] bg-[#0f1217]/95 backdrop-blur-xl border-r border-white/10 z-40 transition-transform duration-300 ease-out flex flex-col ${
-                    isOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
-                }`}
-            >
-                <div className="p-4 border-b border-white/10 flex justify-between items-center bg-black/20">
-                    <h2 className="text-white font-bold text-sm tracking-wider uppercase flex items-center gap-2">
-                        <Sliders size={14} className="text-graph-teal" />
-                        Graph Inspector
-                    </h2>
-                    <button onClick={() => setIsOpen(false)} className="text-white/30 hover:text-white transition-colors">
-                        <X size={16} />
-                    </button>
-                </div>
-
-                <div className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar">
-                    {/* Grouping Section */}
-                    <div className="space-y-3">
-                        <div className="flex justify-between items-center">
-                            <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Grouping</label>
-                            <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${isGroupingEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`} onClick={toggleGrouping}>
-                                <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${isGroupingEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
-                            </div>
-                        </div>
-
-                        {isGroupingEnabled && (
-                            <div className="grid grid-cols-2 gap-2">
-                                {(['groupId', 'type', 'status', 'priority'] as GroupingField[]).map(field => (
-                                    <button
-                                        key={field}
-                                        onClick={() => setGroupingField(field)}
-                                        className={`px-3 py-2 rounded border text-[11px] font-mono transition-all text-left flex items-center justify-between ${
-                                            groupingField === field
-                                                ? 'bg-graph-teal/20 border-graph-teal text-graph-teal'
-                                                : 'bg-white/5 border-white/5 text-gray-400 hover:border-white/20'
-                                        }`}
-                                    >
-                                        <span className="capitalize">{field === 'groupId' ? 'Default' : field}</span>
-                                        {groupingField === field && <ChevronRight size={12} />}
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="h-px bg-white/10" />
-
-                    {/* Physics Section */}
-                    <div className="space-y-5">
-                        <div className="flex justify-between items-center">
-                            <label className="text-[10px] uppercase font-bold text-graph-amber tracking-widest">Physics Engine</label>
-                            <button
-                                onClick={resetPhysics}
-                                className="text-[9px] text-white/30 hover:text-white flex items-center gap-1 uppercase tracking-wider"
-                            >
-                                <RotateCcw size={10} /> Reset
-                            </button>
-                        </div>
-
-                        <PhysicsSlider
-                            label="Gravity"
-                            value={physics.gravity}
-                            min={0} max={2} step={0.1}
-                            onChange={(v) => handlePhysicsChange('gravity', v)}
-                        />
-                        <PhysicsSlider
-                            label="Repulsion"
-                            value={physics.repulsion}
-                            min={0} max={2} step={0.1}
-                            onChange={(v) => handlePhysicsChange('repulsion', v)}
-                        />
-                        <PhysicsSlider
-                            label="Collision Radius"
-                            value={physics.collisionRadius}
-                            min={20} max={250} step={5}
-                            onChange={(v) => handlePhysicsChange('collisionRadius', v)}
-                        />
-                        <PhysicsSlider
-                            label="Friction (Decay)"
-                            value={physics.friction}
-                            min={0.5} max={0.99} step={0.01}
-                            onChange={(v) => handlePhysicsChange('friction', v)}
-                        />
-                        <PhysicsSlider
-                            label="Group Force"
-                            value={physics.groupingForce}
-                            min={0} max={1} step={0.05}
-                            onChange={(v) => handlePhysicsChange('groupingForce', v)}
-                        />
-                    </div>
-                </div>
-
-                <div className="p-3 border-t border-white/10 bg-black/20 text-[10px] text-gray-500 font-mono text-center">
-                    Workforce Graph v2.0 • WebGL + PixiJS
-                </div>
-            </div>
-        </>
-    );
-};
-
-const PhysicsSlider: React.FC<{
-    label: string;
-    value: number;
-    min: number;
-    max: number;
-    step: number;
-    onChange: (val: number) => void;
-}> = ({ label, value, min, max, step, onChange }) => (
-    <div className="space-y-1">
-        <div className="flex justify-between text-[10px] text-gray-400 font-medium">
-            <span>{label}</span>
-            <span className="font-mono text-white">{value.toFixed(2)}</span>
-        </div>
-        <input
-            type="range"
-            min={min}
-            max={max}
-            step={step}
-            value={value}
-            onChange={(e) => onChange(parseFloat(e.target.value))}
-            className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:bg-graph-teal [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:transition-transform [&::-webkit-slider-thumb]:hover:scale-125"
-        />
-    </div>
-);
-```
-
 ## File: src/components/MiniCard.tsx
 ```typescript
 import React from 'react';
@@ -612,6 +434,191 @@ export default defineConfig({
 });
 ```
 
+## File: src/components/GraphControls.tsx
+```typescript
+import React, { useState } from 'react';
+import { useGraphStore } from '../store/graphStore';
+import { Sliders, X, RotateCcw, ChevronRight, Settings } from 'lucide-react';
+import { PhysicsConfig, GroupingField } from '../types';
+
+export const GraphControls: React.FC = () => {
+    const [isOpen, setIsOpen] = useState(false);
+
+    const isGroupingEnabled = useGraphStore(state => state.isGroupingEnabled);
+    const toggleGrouping = useGraphStore(state => state.toggleGrouping);
+
+    const physics = useGraphStore(state => state.physicsConfig);
+    const setPhysics = useGraphStore(state => state.setPhysicsConfig);
+
+    const groupingField = useGraphStore(state => state.groupingField);
+    const setGroupingField = useGraphStore(state => state.setGroupingField);
+
+    const handlePhysicsChange = (key: keyof PhysicsConfig, value: number) => {
+        setPhysics({ [key]: value });
+    };
+
+    const resetPhysics = () => {
+        setPhysics({
+            gravity: 0.3,
+            friction: 0.85,
+            repulsion: 0.4,
+            stiffness: 0.05,
+            collisionRadius: 100,
+            groupingForce: 0.5,
+            groupDistance: 200
+        });
+    };
+
+    return (
+        <>
+            {/* Toggle Button */}
+            <div className="fixed top-4 left-4 z-50 flex gap-2">
+                <button
+                    onClick={() => setIsOpen(!isOpen)}
+                    className={`flex items-center gap-2 px-3 py-2 rounded-lg border backdrop-blur-md transition-all shadow-lg text-xs font-bold tracking-wider uppercase ${
+                        isOpen
+                        ? 'bg-graph-teal/10 border-graph-teal text-graph-teal shadow-[0_0_15px_rgba(56,189,186,0.2)]'
+                        : 'bg-graph-panel border-white/10 text-graph-muted hover:border-white/30'
+                    }`}
+                >
+                    <Settings size={14} />
+                    <span className="hidden md:inline">Controls</span>
+                </button>
+            </div>
+
+            {/* Panel */}
+            <div
+                className={`fixed top-0 left-0 h-full w-[320px] bg-[#0f1217]/95 backdrop-blur-xl border-r border-white/10 z-40 transition-transform duration-300 ease-out flex flex-col ${
+                    isOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
+                }`}
+            >
+                <div className="p-4 border-b border-white/10 flex justify-between items-center bg-black/20">
+                    <h2 className="text-white font-bold text-sm tracking-wider uppercase flex items-center gap-2">
+                        <Sliders size={14} className="text-graph-teal" />
+                        Graph Inspector
+                    </h2>
+                    <button onClick={() => setIsOpen(false)} className="text-white/30 hover:text-white transition-colors">
+                        <X size={16} />
+                    </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar">
+                    {/* Grouping Section */}
+                    <div className="space-y-3">
+                        <div className="flex justify-between items-center">
+                            <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Grouping</label>
+                            <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${isGroupingEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`} onClick={toggleGrouping}>
+                                <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${isGroupingEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                            </div>
+                        </div>
+
+                        {isGroupingEnabled && (
+                            <div className="grid grid-cols-2 gap-2">
+                                {(['groupId', 'type', 'status', 'priority'] as GroupingField[]).map(field => (
+                                    <button
+                                        key={field}
+                                        onClick={() => setGroupingField(field)}
+                                        className={`px-3 py-2 rounded border text-[11px] font-mono transition-all text-left flex items-center justify-between ${
+                                            groupingField === field
+                                                ? 'bg-graph-teal/20 border-graph-teal text-graph-teal'
+                                                : 'bg-white/5 border-white/5 text-gray-400 hover:border-white/20'
+                                        }`}
+                                    >
+                                        <span className="capitalize">{field === 'groupId' ? 'Default' : field}</span>
+                                        {groupingField === field && <ChevronRight size={12} />}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="h-px bg-white/10" />
+
+                    {/* Physics Section */}
+                    <div className="space-y-5">
+                        <div className="flex justify-between items-center">
+                            <label className="text-[10px] uppercase font-bold text-graph-amber tracking-widest">Physics Engine</label>
+                            <button
+                                onClick={resetPhysics}
+                                className="text-[9px] text-white/30 hover:text-white flex items-center gap-1 uppercase tracking-wider"
+                            >
+                                <RotateCcw size={10} /> Reset
+                            </button>
+                        </div>
+
+                        <PhysicsSlider
+                            label="Gravity"
+                            value={physics.gravity}
+                            min={0} max={2} step={0.1}
+                            onChange={(v) => handlePhysicsChange('gravity', v)}
+                        />
+                        <PhysicsSlider
+                            label="Repulsion"
+                            value={physics.repulsion}
+                            min={0} max={2} step={0.1}
+                            onChange={(v) => handlePhysicsChange('repulsion', v)}
+                        />
+                        <PhysicsSlider
+                            label="Collision Radius"
+                            value={physics.collisionRadius}
+                            min={20} max={250} step={5}
+                            onChange={(v) => handlePhysicsChange('collisionRadius', v)}
+                        />
+                        <PhysicsSlider
+                            label="Friction (Decay)"
+                            value={physics.friction}
+                            min={0.5} max={0.99} step={0.01}
+                            onChange={(v) => handlePhysicsChange('friction', v)}
+                        />
+                        <PhysicsSlider
+                            label="Group Force"
+                            value={physics.groupingForce}
+                            min={0} max={1} step={0.05}
+                            onChange={(v) => handlePhysicsChange('groupingForce', v)}
+                        />
+                        <PhysicsSlider
+                            label="Group Distance"
+                            value={physics.groupDistance}
+                            min={50} max={1000} step={50}
+                            onChange={(v) => handlePhysicsChange('groupDistance', v)}
+                        />
+                    </div>
+                </div>
+
+                <div className="p-3 border-t border-white/10 bg-black/20 text-[10px] text-gray-500 font-mono text-center">
+                    Workforce Graph v2.0 • WebGL + PixiJS
+                </div>
+            </div>
+        </>
+    );
+};
+
+const PhysicsSlider: React.FC<{
+    label: string;
+    value: number;
+    min: number;
+    max: number;
+    step: number;
+    onChange: (val: number) => void;
+}> = ({ label, value, min, max, step, onChange }) => (
+    <div className="space-y-1">
+        <div className="flex justify-between text-[10px] text-gray-400 font-medium">
+            <span>{label}</span>
+            <span className="font-mono text-white">{value.toFixed(2)}</span>
+        </div>
+        <input
+            type="range"
+            min={min}
+            max={max}
+            step={step}
+            value={value}
+            onChange={(e) => onChange(parseFloat(e.target.value))}
+            className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:bg-graph-teal [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:transition-transform [&::-webkit-slider-thumb]:hover:scale-125"
+        />
+    </div>
+);
+```
+
 ## File: src/utils/helpers.ts
 ```typescript
 export function getTypeIcon(type: string): string {
@@ -766,6 +773,56 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 );
 ```
 
+## File: src/components/ZoomControls.tsx
+```typescript
+import React from 'react';
+import { useGraphStore } from '../store/graphStore';
+
+export const ZoomControls: React.FC = () => {
+    const currentLevelDef = useGraphStore(state => state.currentLevelDef);
+    const zoomIn = useGraphStore(state => state.zoomIn);
+    const zoomOut = useGraphStore(state => state.zoomOut);
+    const fitView = useGraphStore(state => state.fitView);
+
+    return (
+        <>
+            <div className="fixed top-4 left-4 md:top-auto md:bottom-6 md:left-6 bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg transition-all">
+                <div className="text-sm font-bold text-graph-text mb-1">{currentLevelDef.name}</div>
+                <div className="text-[10px] text-graph-muted">Detail Level</div>
+            </div>
+
+            <div className="fixed bottom-12 right-4 md:bottom-auto md:top-1/2 md:right-6 md:-translate-y-1/2 bg-graph-panel border border-graph-teal/20 rounded-lg p-2 z-50 backdrop-blur-sm flex flex-col gap-1 shadow-lg transition-all">
+                <button 
+                    onClick={zoomIn}
+                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    aria-label="Zoom In"
+                >
+                    +
+                </button>
+                <button 
+                    onClick={zoomOut}
+                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    aria-label="Zoom Out"
+                >
+                    −
+                </button>
+                <button 
+                    onClick={fitView}
+                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    aria-label="Fit View"
+                >
+                    ◎
+                </button>
+            </div>
+            
+            <div id="focus-hint" className="fixed top-6 left-1/2 -translate-x-1/2 bg-graph-panel border border-graph-amber/30 rounded-lg px-5 py-2.5 text-graph-amber text-[11px] tracking-wider backdrop-blur-sm z-50 opacity-0 transition-opacity duration-300 pointer-events-none">
+                Scroll to zoom • Drag to pan • Click node to focus
+            </div>
+        </>
+    );
+};
+```
+
 ## File: src/types.ts
 ```typescript
 export type NodeType = 'project' | 'task' | 'person' | 'milestone' | 'blocker';
@@ -821,6 +878,7 @@ export interface PhysicsConfig {
   stiffness: number;
   collisionRadius: number;
   groupingForce: number;
+  groupDistance: number;
 }
 
 export type GroupingField = 'type' | 'status' | 'priority' | 'groupId';
@@ -831,56 +889,6 @@ export interface ZoomLevelDef {
   name: string;
   detail: number;
 }
-```
-
-## File: src/components/ZoomControls.tsx
-```typescript
-import React from 'react';
-import { useGraphStore } from '../store/graphStore';
-
-export const ZoomControls: React.FC = () => {
-    const currentLevelDef = useGraphStore(state => state.currentLevelDef);
-    const zoomIn = useGraphStore(state => state.zoomIn);
-    const zoomOut = useGraphStore(state => state.zoomOut);
-    const fitView = useGraphStore(state => state.fitView);
-
-    return (
-        <>
-            <div className="fixed top-4 left-4 md:top-auto md:bottom-6 md:left-6 bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg transition-all">
-                <div className="text-sm font-bold text-graph-text mb-1">{currentLevelDef.name}</div>
-                <div className="text-[10px] text-graph-muted">Detail Level</div>
-            </div>
-
-            <div className="fixed bottom-12 right-4 md:bottom-auto md:top-1/2 md:right-6 md:-translate-y-1/2 bg-graph-panel border border-graph-teal/20 rounded-lg p-2 z-50 backdrop-blur-sm flex flex-col gap-1 shadow-lg transition-all">
-                <button 
-                    onClick={zoomIn}
-                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
-                    aria-label="Zoom In"
-                >
-                    +
-                </button>
-                <button 
-                    onClick={zoomOut}
-                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
-                    aria-label="Zoom Out"
-                >
-                    −
-                </button>
-                <button 
-                    onClick={fitView}
-                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
-                    aria-label="Fit View"
-                >
-                    ◎
-                </button>
-            </div>
-            
-            <div id="focus-hint" className="fixed top-6 left-1/2 -translate-x-1/2 bg-graph-panel border border-graph-amber/30 rounded-lg px-5 py-2.5 text-graph-amber text-[11px] tracking-wider backdrop-blur-sm z-50 opacity-0 transition-opacity duration-300 pointer-events-none">
-                Scroll to zoom • Drag to pan • Click node to focus
-            </div>
-        </>
-    );
-};
 ```
 
 ## File: src/components/Minimap.tsx
@@ -1324,6 +1332,8 @@ interface ComputedGroup {
     color: number;
     x: number;
     y: number;
+    vx: number;
+    vy: number;
     radius: number;
     nodes: NodeData[];
 }
@@ -1464,6 +1474,7 @@ export class GraphEngine {
             this.applyPhysics(); // Apply forces
             this.resolveCollisions(); // Enforce hard constraints
             this.syncSprites();
+            this.applyGroupPhysics();
             this.updateZoom();
             this.updateCamera();
             this.drawGroups();
@@ -1593,6 +1604,8 @@ export class GraphEngine {
                 color,
                 x: cx,
                 y: cy,
+                vx: 0,
+                vy: 0,
                 radius: requiredRadius,
                 nodes
             });
@@ -2259,12 +2272,12 @@ export class GraphEngine {
             // Lerp visual bounds for smooth animation
             let visual = this.visualGroupBounds.get(group.id);
             if (!visual) {
-                visual = { x: centerX, y: centerY, radius: targetRadius };
+                visual = { x: group.x, y: group.y, radius: targetRadius };
                 this.visualGroupBounds.set(group.id, visual);
             } else {
                 const t = 0.1; // Damping factor
-                visual.x += (centerX - visual.x) * t;
-                visual.y += (centerY - visual.y) * t;
+                visual.x += (group.x - visual.x) * t;
+                visual.y += (group.y - visual.y) * t;
                 visual.radius += (targetRadius - visual.radius) * t;
             }
 
@@ -2315,7 +2328,15 @@ export class GraphEngine {
     }
 
     resolveCollisions() {
-        const r = this.physicsConfig.collisionRadius;
+        const detail = this.getCurrentZoomLevelDef().detail;
+        const baseR = this.physicsConfig.collisionRadius;
+
+        // Dynamic radius multiplier based on LOD
+        // Detail 5 (Full Cards) uses 100% of config radius
+        // Detail 1 (Heat Map) uses 10%
+        const multipliers = [0, 0.1, 0.2, 0.35, 0.7, 1.0];
+        const r = baseR * (multipliers[detail] || 1.0);
+
         const nodes = this.graphData.nodes;
         // Optimization: Use a larger grid to catch more neighbors if moving fast,
         // but r*2 is standard.
@@ -2384,20 +2405,54 @@ export class GraphEngine {
         }
     }
 
+    applyGroupPhysics() {
+        if (!this.isGroupingEnabled) return;
+
+        const groups = Array.from(this.computedGroups.values());
+        const centerStrength = 0.0001; // Solar Gravity: Gentle pull to world center
+        const spacing = this.physicsConfig.groupDistance || 200;
+
+        groups.forEach(g1 => {
+            let fx = 0;
+            let fy = 0;
+
+            // 1. Solar Gravity (Attract to World Center 0,0)
+            fx -= g1.x * centerStrength;
+            fy -= g1.y * centerStrength;
+
+            // 2. Inter-Group Repulsion (Planetary Spacing)
+            groups.forEach(g2 => {
+                if (g1 === g2) return;
+
+                const dx = g1.x - g2.x;
+                const dy = g1.y - g2.y;
+                const distSq = dx*dx + dy*dy;
+                // Distance includes the radius of both groups + configured spacing
+                const minDist = spacing + g1.radius + g2.radius;
+
+                if (distSq < minDist * minDist && distSq > 0) {
+                    const dist = Math.sqrt(distSq);
+                    const force = (minDist - dist) * 0.005; // Soft repulsion
+                    fx += (dx / dist) * force;
+                    fy += (dy / dist) * force;
+                }
+            });
+
+            // Integration with damping
+            g1.vx = (g1.vx * 0.9) + fx;
+            g1.vy = (g1.vy * 0.9) + fy;
+
+            g1.x += g1.vx;
+            g1.y += g1.vy;
+        });
+    }
+
     applyPhysics() {
         const { gravity, friction } = this.physicsConfig;
-        const selectedId = useGraphStore.getState().selectedNodeId;
 
         let totalKineticEnergy = 0;
 
         this.graphData.nodes.forEach((node, i) => {
-            // Selected node is static
-            if (node.id === selectedId) {
-                node.vx = 0;
-                node.vy = 0;
-                return;
-            }
-
             // Energy Threshold (Sleep)
             const speedSq = (node.vx || 0) ** 2 + (node.vy || 0) ** 2;
             if ((node as any).isSleeping) {
@@ -2578,7 +2633,8 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     repulsion: 0.8,
     stiffness: 0.05,
     collisionRadius: 100,
-    groupingForce: 0.3
+    groupingForce: 0.3,
+    groupDistance: 200
   },
 
   groupingField: 'groupId',

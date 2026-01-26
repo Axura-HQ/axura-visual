@@ -22,12 +22,12 @@ export const GraphControls: React.FC = () => {
     const resetPhysics = () => {
         setPhysics({
             gravity: 0.3,
-            friction: 0.85,
+            friction: 0.75,
             repulsion: 0.4,
             stiffness: 0.05,
-            collisionRadius: 100,
+            collisionRadius: 80,
             groupingForce: 0.5,
-            groupDistance: 200
+            groupDistance: 100
         });
     };
 
