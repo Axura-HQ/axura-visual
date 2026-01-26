@@ -7,10 +7,6 @@ export const Minimap: React.FC = () => {
     const [isVisible, setIsVisible] = useState(true);
     const { canvasRef, position, handleMinimapMouseDown, handleCanvasMouseDown } = useMinimap(expanded);
     
-    useEffect(() => {
-        if (window.innerWidth < 768) setIsVisible(false);
-    }, []);
-
     if (!isVisible) {
         return (
             <button

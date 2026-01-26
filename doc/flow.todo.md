@@ -10,6 +10,11 @@ modifying physic control should not redraw everything, especially orbit speed
 
 ===
 
+1. add pixi tunnel vision effect while focused node state, make sure card react components overlayed
+2. make the card both react and pixi, both full and mini: not transparent
+
+=== DONE
+
 current layout not so mobile friendly.. so make everything mobile first architecture, every feature should be available to mobile view...  
 
 ===

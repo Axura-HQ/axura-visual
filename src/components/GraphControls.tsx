@@ -41,7 +41,7 @@ export const GraphControls: React.FC = () => {
             <div className="fixed top-4 left-4 z-50 flex gap-2">
                 <button
                     onClick={() => setIsOpen(!isOpen)}
-                    className={`flex items-center gap-2 px-3 py-2 rounded-lg border backdrop-blur-md transition-all shadow-lg text-xs font-bold tracking-wider uppercase ${
+                    className={`flex items-center gap-2 px-3 py-3 md:py-2 rounded-lg border backdrop-blur-md transition-all shadow-lg text-xs font-bold tracking-wider uppercase ${
                         isOpen
                         ? 'bg-graph-teal/10 border-graph-teal text-graph-teal shadow-[0_0_15px_rgba(56,189,186,0.2)]'
                         : 'bg-graph-panel border-white/10 text-graph-muted hover:border-white/30'

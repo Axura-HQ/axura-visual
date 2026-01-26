@@ -42,8 +42,8 @@
             "tsconfig.node.tsbuildinfo",
             "tsconfig.tsbuildinfo",
             "src/components/DevTools.tsx",
-            "src/hooks/useMinimap.ts",
-            "src/components/Minimap.tsx"
+          //  "src/hooks/useMinimap.ts",
+          //  "src/components/Minimap.tsx"
             
     ]
   },

@@ -9,6 +9,7 @@ src/
     GraphControls.tsx
     GraphOverlay.tsx
     MiniCard.tsx
+    Minimap.tsx
     WorkforceGraph.tsx
     ZoomControls.tsx
   engine/
@@ -18,7 +19,12 @@ src/
       InputSystem.ts
       PhysicsSystem.ts
       RenderSystem.ts
+    visuals/
+      PixiFullCard.ts
+      PixiMiniCard.ts
     GraphEngine.ts
+  hooks/
+    useMinimap.ts
   store/
     graphStore.ts
   utils/
@@ -40,139 +46,6 @@ vite.config.ts
 ```
 
 # Files
-
-## File: src/components/controls/GraphInspector.tsx
-```typescript
-import React from 'react';
-import { Sliders, X, RotateCcw, ChevronRight } from 'lucide-react';
-import { PhysicsConfig, GroupingField } from '../../types';
-import { PhysicsSlider } from './PhysicsSlider';
-
-interface GraphInspectorProps {
-    isOpen: boolean;
-    onClose: () => void;
-    isGroupingEnabled: boolean;
-    toggleGrouping: () => void;
-    groupingField: GroupingField;
-    setGroupingField: (field: GroupingField) => void;
-    physics: PhysicsConfig;
-    handlePhysicsChange: (key: keyof PhysicsConfig, value: number) => void;
-    resetPhysics: () => void;
-}
-
-export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
-    return (
-        <div
-            className={`fixed top-0 left-0 h-full w-[320px] bg-[#0f1217]/95 backdrop-blur-xl border-r border-white/10 z-40 transition-transform duration-300 ease-out flex flex-col ${
-                props.isOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
-            }`}
-        >
-            <div className="p-4 border-b border-white/10 flex justify-between items-center bg-black/20">
-                <h2 className="text-white font-bold text-sm tracking-wider uppercase flex items-center gap-2">
-                    <Sliders size={14} className="text-graph-teal" />
-                    Graph Inspector
-                </h2>
-                <button onClick={props.onClose} className="text-white/30 hover:text-white transition-colors">
-                    <X size={16} />
-                </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar">
-                {/* Grouping Section */}
-                <div className="space-y-3">
-                    <div className="flex justify-between items-center">
-                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Grouping</label>
-                        <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isGroupingEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`} onClick={props.toggleGrouping}>
-                            <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isGroupingEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
-                        </div>
-                    </div>
-
-                    {props.isGroupingEnabled && (
-                        <div className="grid grid-cols-2 gap-2">
-                            {(['groupId', 'type', 'status', 'priority'] as GroupingField[]).map(field => (
-                                <button
-                                    key={field}
-                                    onClick={() => props.setGroupingField(field)}
-                                    className={`px-3 py-2 rounded border text-[11px] font-mono transition-all text-left flex items-center justify-between ${
-                                        props.groupingField === field
-                                            ? 'bg-graph-teal/20 border-graph-teal text-graph-teal'
-                                            : 'bg-white/5 border-white/5 text-gray-400 hover:border-white/20'
-                                    }`}
-                                >
-                                    <span className="capitalize">{field === 'groupId' ? 'Default' : field}</span>
-                                    {props.groupingField === field && <ChevronRight size={12} />}
-                                </button>
-                            ))}
-                        </div>
-                    )}
-                </div>
-
-                <div className="h-px bg-white/10" />
-
-                {/* Physics Section */}
-                <div className="space-y-5">
-                    <div className="flex justify-between items-center">
-                        <label className="text-[10px] uppercase font-bold text-graph-amber tracking-widest">Physics Engine</label>
-                        <button
-                            onClick={props.resetPhysics}
-                            className="text-[9px] text-white/30 hover:text-white flex items-center gap-1 uppercase tracking-wider"
-                        >
-                            <RotateCcw size={10} /> Reset
-                        </button>
-                    </div>
-
-                    <PhysicsSlider
-                        label="Gravity"
-                        value={props.physics.gravity}
-                        min={0} max={2} step={0.1}
-                        onChange={(v) => props.handlePhysicsChange('gravity', v)}
-                    />
-                    <PhysicsSlider
-                        label="Repulsion"
-                        value={props.physics.repulsion}
-                        min={0} max={2} step={0.1}
-                        onChange={(v) => props.handlePhysicsChange('repulsion', v)}
-                    />
-                    <PhysicsSlider
-                        label="Collision Radius"
-                        value={props.physics.collisionRadius}
-                        min={20} max={250} step={5}
-                        onChange={(v) => props.handlePhysicsChange('collisionRadius', v)}
-                    />
-                    <PhysicsSlider
-                        label="Friction (Decay)"
-                        value={props.physics.friction}
-                        min={0.5} max={0.99} step={0.01}
-                        onChange={(v) => props.handlePhysicsChange('friction', v)}
-                    />
-                    <PhysicsSlider
-                        label="Group Force"
-                        value={props.physics.groupingForce}
-                        min={0} max={1} step={0.05}
-                        onChange={(v) => props.handlePhysicsChange('groupingForce', v)}
-                    />
-                    <PhysicsSlider
-                        label="Group Distance"
-                        value={props.physics.groupDistance}
-                        min={50} max={1000} step={50}
-                        onChange={(v) => props.handlePhysicsChange('groupDistance', v)}
-                    />
-                    <PhysicsSlider
-                        label="Orbit Speed"
-                        value={props.physics.orbitSpeed ?? 1.0}
-                        min={0} max={5} step={0.1}
-                        onChange={(v) => props.handlePhysicsChange('orbitSpeed', v)}
-                    />
-                </div>
-            </div>
-
-            <div className="p-3 border-t border-white/10 bg-black/20 text-[10px] text-gray-500 font-mono text-center">
-                Workforce Graph v2.0 • WebGL + PixiJS
-            </div>
-        </div>
-    );
-};
-```
 
 ## File: src/components/controls/PhysicsSlider.tsx
 ```typescript
@@ -200,7 +73,7 @@ export const PhysicsSlider: React.FC<PhysicsSliderProps> = ({ label, value, min,
             step={step}
             value={value}
             onChange={(e) => onChange(parseFloat(e.target.value))}
-            className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:bg-graph-teal [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:transition-transform [&::-webkit-slider-thumb]:hover:scale-125"
+            className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:bg-graph-teal [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:transition-transform [&::-webkit-slider-thumb]:hover:scale-125 touch-action-none"
         />
     </div>
 );
@@ -1135,335 +1008,343 @@ export class PhysicsSystem {
 }
 ```
 
-## File: src/engine/systems/RenderSystem.ts
+## File: src/engine/visuals/PixiFullCard.ts
 ```typescript
 import * as PIXI from 'pixi.js';
-import { GraphData, NodeData } from '../../types';
+import { NodeData } from '../../types';
 import { COLORS } from '../../utils/constants';
-import { lerpColor, getTypeIcon } from '../../utils/helpers';
-import { GroupSystem } from './GroupSystem';
-import { CameraSystem } from './CameraSystem';
+import { truncate } from '../../utils/helpers';
 
-export class RenderSystem {
-    // Containers & Graphics
-    worldContainer: PIXI.Container;
-    groupsContainer: PIXI.Container;
-    nodesContainer: PIXI.Container;
-    edgesContainer: PIXI.Container;
-    edgesGraphics: PIXI.Graphics;
-    groupsGraphics: PIXI.Graphics;
-    groupLabels: PIXI.Container;
+const BASE_STYLE = { fontFamily: 'Inter, system-ui, sans-serif' };
+const TAG_STYLE = { ...BASE_STYLE, fontSize: 9, fontWeight: 'bold' as const, letterSpacing: 1 };
+const STATUS_STYLE = { ...BASE_STYLE, fontSize: 8, fill: 0x6b7280 };
+const NAME_STYLE = { ...BASE_STYLE, fontSize: 12, fontWeight: '600' as const, fill: 0xffffff };
+const LABEL_STYLE = { ...BASE_STYLE, fontSize: 9, fill: 0x6b7280 };
+const VALUE_STYLE = { ...BASE_STYLE, fontSize: 9, fill: 0xffffff, fontWeight: '500' as const };
 
-    // Visual State
-    nodeSprites: PIXI.Container[] = [];
-    groupTextMap: Map<string, PIXI.Text> = new Map();
+export function createPixiFullCard(node: NodeData): PIXI.Container {
+    const c = new PIXI.Container();
+    // Match GraphCard.tsx: w-[200px] -ml-[100px] -mt-[50px]
+    const w = 200;
+    const h = 100;
+    c.pivot.set(w/2, h/2);
     
-    // Selection State (Synced from Engine/Store)
-    private selectedNodeSprite: PIXI.Container | null = null;
-    private hoveredNodeSprite: PIXI.Container | null = null;
-    private connectedNodes: Set<number> = new Set();
+    const colorHex = (COLORS as any)[node.type];
+    
+    // Bg
+    const bg = new PIXI.Graphics();
+    bg.roundRect(0, 0, w, h, 8);
+    bg.fill({ color: 0x0f1217, alpha: 0.95 });
+    bg.stroke({ color: 0xffffff, alpha: 0.1, width: 1 });
+    c.addChild(bg);
+    
+    // Top Bar
+    const topBar = new PIXI.Graphics();
+    topBar.rect(0, 0, w, 4);
+    topBar.fill({ color: colorHex });
+    // mask for top corners
+    const mask = new PIXI.Graphics();
+    mask.roundRect(0, 0, w, h, 8);
+    mask.fill(0xffffff);
+    topBar.mask = mask;
+    c.addChild(mask);
+    c.addChild(topBar);
+    
+    // Tag (Type)
+    const tagBg = new PIXI.Graphics();
+    tagBg.roundRect(12, 14, 50, 16, 4);
+    tagBg.fill({ color: colorHex, alpha: 0.2 });
+    c.addChild(tagBg);
+    
+    const tagText = new PIXI.Text({
+        text: node.type.toUpperCase(),
+        style: { ...TAG_STYLE, fill: colorHex },
+        resolution: window.devicePixelRatio * 2
+    });
+    tagText.anchor.set(0.5);
+    tagText.position.set(12 + 25, 14 + 8);
+    c.addChild(tagText);
+    
+    // Status
+    const statusText = new PIXI.Text({
+        text: node.status.toUpperCase(),
+        style: STATUS_STYLE,
+        resolution: window.devicePixelRatio * 2
+    });
+    statusText.anchor.set(1, 0.5);
+    statusText.position.set(w - 24, 22);
+    c.addChild(statusText);
+    
+    const statusDot = new PIXI.Graphics();
+    statusDot.circle(w - 16, 22, 4);
+    statusDot.fill({ color: colorHex });
+    c.addChild(statusDot);
+    
+    // Name
+    const name = new PIXI.Text({
+        text: truncate(node.name, 25),
+        style: NAME_STYLE,
+        resolution: window.devicePixelRatio * 2
+    });
+    name.position.set(12, 40);
+    c.addChild(name);
+    
+    // Stats Row
+    // Assignees
+    const l1 = new PIXI.Text({ text: 'Assignees:', style: LABEL_STYLE, resolution: window.devicePixelRatio * 2 });
+    l1.position.set(12, 65);
+    const v1 = new PIXI.Text({ text: String(node.assignees), style: VALUE_STYLE, resolution: window.devicePixelRatio * 2 });
+    v1.position.set(l1.x + l1.width + 4, 65);
+    c.addChild(l1); c.addChild(v1);
+    
+    // Priority
+    const l2 = new PIXI.Text({ text: 'P', style: LABEL_STYLE, resolution: window.devicePixelRatio * 2 });
+    l2.position.set(v1.x + v1.width + 12, 65);
+    const v2 = new PIXI.Text({ text: String(node.priority), style: VALUE_STYLE, resolution: window.devicePixelRatio * 2 });
+    v2.position.set(l2.x + l2.width + 2, 65);
+    c.addChild(l2); c.addChild(v2);
 
-    constructor(worldContainer: PIXI.Container) {
-        this.worldContainer = worldContainer;
-        
-        this.groupsContainer = new PIXI.Container();
-        this.edgesContainer = new PIXI.Container();
-        this.nodesContainer = new PIXI.Container();
-        this.groupLabels = new PIXI.Container();
-        
-        this.edgesGraphics = new PIXI.Graphics();
-        this.groupsGraphics = new PIXI.Graphics();
-        
-        this.worldContainer.addChild(this.groupsContainer);
-        this.worldContainer.addChild(this.edgesContainer);
-        this.worldContainer.addChild(this.nodesContainer);
-        this.worldContainer.addChild(this.groupLabels);
-        
-        this.groupsContainer.addChild(this.groupsGraphics);
-        this.edgesContainer.addChild(this.edgesGraphics);
-    }
+    // Progress Text
+    const v3 = new PIXI.Text({ text: `${node.progress}%`, style: VALUE_STYLE, resolution: window.devicePixelRatio * 2 });
+    v3.anchor.set(1, 0);
+    v3.position.set(w - 12, 65);
+    c.addChild(v3);
+    
+    // Progress Bar
+    const barBg = new PIXI.Graphics();
+    barBg.roundRect(12, 85, w - 24, 4, 2);
+    barBg.fill({ color: 0x374151, alpha: 0.5 });
+    c.addChild(barBg);
+    
+    const barFill = new PIXI.Graphics();
+    barFill.roundRect(12, 85, (w - 24) * (node.progress / 100), 4, 2);
+    barFill.fill({ color: colorHex });
+    c.addChild(barFill);
 
-    setData(data: GraphData, onHover: (id: string | number | null) => void) {
-        this.nodesContainer.removeChildren();
-        this.groupLabels.removeChildren();
-        this.nodeSprites = [];
-        this.groupTextMap.clear();
-        this.selectedNodeSprite = null;
-        this.hoveredNodeSprite = null;
-
-        data.nodes.forEach((node, index) => {
-            const sprite = this.createNodeSprite(node, index, onHover);
-            this.nodeSprites.push(sprite);
-            this.nodesContainer.addChild(sprite);
-        });
-    }
-
-    createNodeSprite(node: NodeData, index: number, onHover: (id: string | number | null) => void) {
-        const container = new PIXI.Container();
-        container.x = node.x;
-        container.y = node.y;
-        container.eventMode = 'static';
-        container.cursor = 'pointer';
-        
-        (container as any).nodeData = node;
-        (container as any).nodeIndex = index;
-        
-        // Level 1: Heat dot
-        const heatDot = new PIXI.Graphics();
-        const heatColor = lerpColor(COLORS.heatLow, COLORS.heatHigh, node.heat);
-        heatDot.circle(0, 0, 8); 
-        heatDot.fill({ color: heatColor, alpha: 0.8 }); 
-        heatDot.label = 'heatDot'; 
-        container.addChild(heatDot);
-        
-        // Level 2: Glow dot
-        const glowDot = new PIXI.Graphics();
-        glowDot.circle(0, 0, 16);
-        glowDot.fill({ color: (COLORS as any)[node.type], alpha: 0.6 });
-        glowDot.circle(0, 0, 12);
-        glowDot.fill({ color: (COLORS as any)[node.type], alpha: 0.9 });
-        glowDot.label = 'glowDot';
-        glowDot.visible = false;
-        container.addChild(glowDot);
-        
-        // Level 3: Badge
-        const badge = new PIXI.Container();
-        const badgeBg = new PIXI.Graphics();
-        badgeBg.roundRect(-20, -20, 40, 40, 8);
-        badgeBg.fill({ color: COLORS.bgLight });
-        badgeBg.stroke({ color: (COLORS as any)[node.type], width: 2 });
-        badge.addChild(badgeBg);
-        
-        const badgeIcon = new PIXI.Text({
-            text: getTypeIcon(node.type),
-            style: {
-                fontFamily: 'Inter, system-ui, sans-serif',
-                fontSize: 20,
-                fill: (COLORS as any)[node.type],
-            },
-            resolution: window.devicePixelRatio * 2
-        });
-        badgeIcon.anchor.set(0.5);
-        badge.addChild(badgeIcon);
-        badge.label = 'badge';
-        badge.visible = false;
-        container.addChild(badge);
-        
-        // Selection ring
-        const selectionRing = new PIXI.Graphics();
-        selectionRing.label = 'selectionRing';
-        selectionRing.visible = false;
-        container.addChild(selectionRing);
-
-        container.on('pointerover', () => onHover(node.id));
-        container.on('pointerout', () => onHover(null));
-        
-        return container;
-    }
-
-    syncSprites(nodes: NodeData[]) {
-        nodes.forEach((node, i) => {
-            if (this.nodeSprites[i]) {
-                this.nodeSprites[i].x = node.x;
-                this.nodeSprites[i].y = node.y;
-            }
-        });
-    }
-
-    updateSelectionState(selectedId: string | number | null, hoveredId: string | number | null, nodes: NodeData[], edges: any[]) {
-        this.connectedNodes.clear();
-        this.selectedNodeSprite = null;
-        this.hoveredNodeSprite = null;
-
-        if (selectedId !== null) {
-            const index = nodes.findIndex(n => n.id === selectedId);
-            if (index !== -1) {
-                this.selectedNodeSprite = this.nodeSprites[index];
-                this.connectedNodes.add(index);
-                edges.forEach(edge => {
-                    if (edge.source === index) this.connectedNodes.add(edge.target);
-                    else if (edge.target === index) this.connectedNodes.add(edge.source);
-                });
-            }
-        }
-
-        if (hoveredId !== null) {
-            const index = nodes.findIndex(n => n.id === hoveredId);
-            if (index !== -1) {
-                this.hoveredNodeSprite = this.nodeSprites[index];
-            }
-        }
-    }
-
-    render(data: GraphData, groupSystem: GroupSystem, cameraSystem: CameraSystem, isGroupingEnabled: boolean) {
-        this.drawGroups(groupSystem, cameraSystem, isGroupingEnabled);
-        this.drawEdges(data, cameraSystem);
-        this.updateDetailLevel(cameraSystem);
-    }
-
-    private drawGroups(groupSystem: GroupSystem, cameraSystem: CameraSystem, isGroupingEnabled: boolean) {
-        if (!isGroupingEnabled) {
-            this.groupsGraphics.clear();
-            this.groupLabels.visible = false;
-            return;
-        }
-        this.groupLabels.visible = true;
-        this.groupsGraphics.clear();
-        const zoomLevel = cameraSystem.getCurrentZoomLevelDef();
-
-        groupSystem.computedGroups.forEach(group => {
-            if (group.nodes.length === 0) return;
-
-            let visual = groupSystem.visualGroupBounds.get(group.id);
-            if (!visual) {
-                visual = { x: group.x, y: group.y, radius: group.radius };
-                groupSystem.visualGroupBounds.set(group.id, visual);
-            } else {
-                const t = 0.1;
-                visual.x += (group.x - visual.x) * t;
-                visual.y += (group.y - visual.y) * t;
-                visual.radius += (group.radius - visual.radius) * t;
-            }
-
-            const alpha = zoomLevel.detail >= 4 ? 0.03 : 0.08;
-            const borderAlpha = zoomLevel.detail >= 4 ? 0.08 : 0.2;
-
-            this.groupsGraphics.beginPath();
-            this.groupsGraphics.circle(visual.x, visual.y, visual.radius);
-            this.groupsGraphics.fill({ color: group.color, alpha: alpha });
-            this.groupsGraphics.stroke({ color: group.color, width: 2, alpha: borderAlpha });
-            this.groupsGraphics.stroke({ color: group.color, width: visual.radius * 0.1, alpha: 0.03 });
-            this.groupsGraphics.closePath();
-
-            let label = this.groupTextMap.get(group.id);
-            if (!label) {
-                label = new PIXI.Text({
-                    text: '',
-                    style: {
-                        fontFamily: 'SF Mono, monospace',
-                        fontSize: 14,
-                        fill: group.color,
-                        fontWeight: 'bold',
-                        letterSpacing: 1,
-                        align: 'center'
-                    },
-                    resolution: window.devicePixelRatio * 2
-                });
-                label.anchor.set(0.5);
-                this.groupLabels.addChild(label);
-                this.groupTextMap.set(group.id, label);
-            }
-
-            label.x = visual.x;
-            label.y = visual.y - visual.radius - 20;
-            label.text = `${group.label.toUpperCase()}\n${group.nodes.length}`;
-            label.alpha = zoomLevel.detail === 5 ? 0.15 : 0.9;
-        });
-    }
-
-    private drawEdges(data: GraphData, cameraSystem: CameraSystem) {
-        this.edgesGraphics.clear();
-        const level = cameraSystem.getCurrentZoomLevelDef();
-        
-        data.edges.forEach(edge => {
-            const source = data.nodes[edge.source];
-            const target = data.nodes[edge.target];
-            
-            const isHighlighted = 
-                (this.selectedNodeSprite && ((this.selectedNodeSprite as any).nodeIndex === edge.source || (this.selectedNodeSprite as any).nodeIndex === edge.target)) ||
-                (this.hoveredNodeSprite && ((this.hoveredNodeSprite as any).nodeIndex === edge.source || (this.hoveredNodeSprite as any).nodeIndex === edge.target));
-            
-            const alpha = isHighlighted ? 0.8 : (level.detail <= 2 ? 0.15 : 0.3);
-            const color = isHighlighted ? COLORS.edgeActive : COLORS.edge;
-            const width = isHighlighted ? 2 : 1;
-            
-            this.edgesGraphics.moveTo(source.x, source.y);
-            this.edgesGraphics.lineTo(target.x, target.y);
-            this.edgesGraphics.stroke({ color, width, alpha });
-        });
-    }
-
-    private updateDetailLevel(cameraSystem: CameraSystem) {
-        const level = cameraSystem.getCurrentZoomLevelDef();
-        const detail = level.detail;
-        const lerpSpeed = 0.12;
-        const currentZoom = cameraSystem.currentZoom;
-        
-        let currentHitArea: PIXI.Circle | PIXI.Rectangle;
-        if (detail <= 3) {
-            const radius = detail === 1 ? 15 : (detail === 2 ? 25 : 40);
-            currentHitArea = new PIXI.Circle(0, 0, radius);
-        } else if (detail === 4) {
-            currentHitArea = new PIXI.Rectangle(-70, -24, 140, 48);
-        } else {
-            currentHitArea = new PIXI.Rectangle(-100, -50, 200, 120);
-        }
-        
-        this.nodeSprites.forEach((sprite, index) => {
-            sprite.hitArea = currentHitArea;
-            
-            const heatDot = sprite.getChildByLabel('heatDot')!;
-            const glowDot = sprite.getChildByLabel('glowDot')!;
-            const badge = sprite.getChildByLabel('badge')!;
-            const selectionRing = sprite.getChildByLabel('selectionRing') as PIXI.Graphics;
-            
-            const isFocused = this.isNodeFocused(index);
-            const focusAlpha = isFocused ? 1.0 : 0.15;
-            
-            const targetHeat = detail === 1 ? focusAlpha : 0;
-            const targetGlow = detail === 2 ? focusAlpha : 0;
-            const targetBadge = detail === 3 ? focusAlpha : 0;
-            
-            const updateChild = (child: PIXI.Container, target: number) => {
-                child.visible = true;
-                child.alpha = child.alpha + (target - child.alpha) * lerpSpeed;
-                if (child.alpha < 0.01) child.visible = false;
-            };
-
-            updateChild(heatDot, targetHeat);
-            updateChild(glowDot, targetGlow);
-            updateChild(badge, targetBadge);
-            
-            if (sprite === this.selectedNodeSprite || sprite === this.hoveredNodeSprite) {
-                selectionRing.visible = true;
-                const ringSize = this.getInterpolatedRingSize(currentZoom);
-                selectionRing.clear();
-                selectionRing.circle(0, 0, ringSize);
-                selectionRing.stroke({ 
-                    color: sprite === this.selectedNodeSprite ? COLORS.project : COLORS.textMuted, 
-                    width: 2, 
-                    alpha: 0.6 
-                });
-            } else {
-                selectionRing.visible = false;
-            }
-        });
-    }
-
-    private isNodeFocused(nodeIndex: number): boolean {
-        if (!this.selectedNodeSprite) return true;
-        return this.connectedNodes.has(nodeIndex);
-    }
-
-    private getInterpolatedRingSize(zoom: number): number {
-        const zoomPoints = [
-            { zoom: 0.1, size: 15 },
-            { zoom: 0.25, size: 25 },
-            { zoom: 0.5, size: 35 },
-            { zoom: 1.0, size: 60 },
-            { zoom: 2.0, size: 90 },
-            { zoom: 5.0, size: 120 },
-        ];
-        
-        for (let i = 0; i < zoomPoints.length - 1; i++) {
-            if (zoom >= zoomPoints[i].zoom && zoom < zoomPoints[i + 1].zoom) {
-                const t = (zoom - zoomPoints[i].zoom) / (zoomPoints[i + 1].zoom - zoomPoints[i].zoom);
-                return zoomPoints[i].size + (zoomPoints[i + 1].size - zoomPoints[i].size) * t;
-            }
-        }
-        return zoom < zoomPoints[0].zoom ? zoomPoints[0].size : zoomPoints[zoomPoints.length - 1].size;
-    }
+    return c;
 }
+```
+
+## File: src/engine/visuals/PixiMiniCard.ts
+```typescript
+import * as PIXI from 'pixi.js';
+import { NodeData } from '../../types';
+import { COLORS } from '../../utils/constants';
+import { getTypeIcon, truncate } from '../../utils/helpers';
+
+// Reuse styles to reduce memory overhead
+const BASE_TEXT_STYLE = {
+    fontFamily: 'Inter, system-ui, sans-serif',
+};
+
+const ICON_STYLE = { ...BASE_TEXT_STYLE, fontSize: 18 };
+const NAME_STYLE = { ...BASE_TEXT_STYLE, fontSize: 12, fontWeight: '500' as const, fill: 0xffffff };
+const TYPE_STYLE = { fontFamily: 'SF Mono, monospace', fontSize: 9, letterSpacing: 1 };
+
+export function createPixiMiniCard(node: NodeData): PIXI.Container {
+    const c = new PIXI.Container();
+    // Match MiniCard.tsx styling: w-[140px] -ml-[70px] -mt-[24px]
+    const w = 140;
+    const h = 48;
+    c.pivot.set(w / 2, h / 2);
+    
+    const colorHex = (COLORS as any)[node.type];
+    
+    // Bg
+    const bg = new PIXI.Graphics();
+    bg.roundRect(0, 0, w, h, 8);
+    bg.fill({ color: 0x0f1217, alpha: 0.9 });
+    bg.stroke({ color: 0xffffff, alpha: 0.1, width: 1 });
+    c.addChild(bg);
+    
+    // Left Edge
+    const edge = new PIXI.Graphics();
+    edge.rect(0, 0, 4, h); // w-1
+    edge.fill({ color: colorHex });
+    // mask to round corners
+    const mask = new PIXI.Graphics();
+    mask.roundRect(0, 0, w, h, 8);
+    mask.fill(0xffffff);
+    edge.mask = mask;
+    c.addChild(mask);
+    c.addChild(edge);
+    
+    // Icon
+    const icon = new PIXI.Text({
+        text: getTypeIcon(node.type),
+        style: { ...ICON_STYLE, fill: colorHex },
+        resolution: window.devicePixelRatio * 2
+    });
+    icon.position.set(16, h/2 - 9); // pl-4 (16px) + gap
+    c.addChild(icon);
+    
+    // Name
+    const name = new PIXI.Text({
+        text: truncate(node.name, 15),
+        style: NAME_STYLE,
+        resolution: window.devicePixelRatio * 2
+    });
+    name.position.set(38, 8);
+    c.addChild(name);
+    
+    // Type Label
+    const type = new PIXI.Text({
+        text: node.type.toUpperCase(),
+        style: { ...TYPE_STYLE, fill: colorHex },
+        resolution: window.devicePixelRatio * 2
+    });
+    type.position.set(38, 26);
+    c.addChild(type);
+    
+    // Status Dot
+    const dot = new PIXI.Graphics();
+    dot.circle(w - 12, h/2, 3);
+    dot.fill({ color: colorHex });
+    c.addChild(dot);
+    
+    return c;
+}
+```
+
+## File: src/hooks/useMinimap.ts
+```typescript
+import { useEffect, useRef, useState } from 'react';
+import { COLORS } from '../utils/constants';
+import { useGraphStore } from '../store/graphStore';
+
+export const useMinimap = (expanded: boolean) => {
+    const data = useGraphStore(state => state.data);
+    const engine = useGraphStore(state => state.engine);
+    
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+    const animationRef = useRef<number>();
+    
+    const [position, setPosition] = useState({ x: 0, y: 0 });
+    const minimapDragStart = useRef({ x: 0, y: 0 });
+    const positionStart = useRef({ x: 0, y: 0 });
+    
+    const transformRef = useRef<{
+        scale: number;
+        offsetX: number;
+        offsetY: number;
+        bounds: { minX: number; minY: number; maxX: number; maxY: number };
+    }>({ scale: 1, offsetX: 0, offsetY: 0, bounds: { minX: 0, minY: 0, maxX: 0, maxY: 0 } });
+    
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        
+        const width = expanded ? 300 : 200;
+        const height = expanded ? 200 : 150;
+        
+        canvas.width = width * window.devicePixelRatio;
+        canvas.height = height * window.devicePixelRatio;
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${height}px`;
+        
+        ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+        
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        if (data.nodes.length > 0) {
+            data.nodes.forEach(node => {
+                minX = Math.min(minX, node.x);
+                minY = Math.min(minY, node.y);
+                maxX = Math.max(maxX, node.x);
+                maxY = Math.max(maxY, node.y);
+            });
+        } else {
+            minX = -100; minY = -100; maxX = 100; maxY = 100;
+        }
+        
+        const padding = 50;
+        const contentWidth = maxX - minX + padding * 2;
+        const contentHeight = maxY - minY + padding * 2;
+        const margin = 20;
+        const scale = Math.min((width - margin * 2) / contentWidth, (height - margin * 2) / contentHeight);
+        
+        const offsetX = (width - contentWidth * scale) / 2 - minX * scale + padding * scale;
+        const offsetY = (height - contentHeight * scale) / 2 - minY * scale + padding * scale;
+        
+        transformRef.current = { scale, offsetX, offsetY, bounds: { minX, minY, maxX, maxY } };
+        
+        const render = () => {
+            ctx.clearRect(0, 0, width, height);
+            ctx.fillStyle = 'rgba(10, 12, 15, 0.5)';
+            ctx.fillRect(0, 0, width, height);
+            
+            data.nodes.forEach(node => {
+                const cx = node.x * scale + offsetX;
+                const cy = node.y * scale + offsetY;
+                if (cx < -5 || cx > width + 5 || cy < -5 || cy > height + 5) return;
+                
+                const colorHex = (COLORS as any)[node.type];
+                const colorString = `#${colorHex.toString(16).padStart(6, '0')}`;
+                ctx.beginPath();
+                ctx.arc(cx, cy, expanded ? 3 : 2, 0, Math.PI * 2);
+                ctx.fillStyle = colorString;
+                ctx.fill();
+            });
+            
+            if (engine && engine.app.renderer) {
+                const wt = engine.getWorldTransform();
+                const vpX = (-wt.x / wt.scale) * scale + offsetX;
+                const vpY = (-wt.y / wt.scale) * scale + offsetY;
+                const vpW = (engine.app.screen.width / wt.scale) * scale;
+                const vpH = (engine.app.screen.height / wt.scale) * scale;
+                
+                ctx.strokeStyle = '#38bdba';
+                ctx.lineWidth = 1.5;
+                ctx.strokeRect(vpX, vpY, vpW, vpH);
+                ctx.fillStyle = 'rgba(56, 189, 186, 0.1)';
+                ctx.fillRect(vpX, vpY, vpW, vpH);
+            }
+            animationRef.current = requestAnimationFrame(render);
+        };
+        render();
+        return () => { if (animationRef.current) cancelAnimationFrame(animationRef.current); };
+    }, [data, engine, expanded]);
+
+    // Handlers... (drag, pan) - condensed for brevity but functional
+    const handleMinimapMouseDown = (e: React.MouseEvent) => {
+        minimapDragStart.current = { x: e.clientX, y: e.clientY };
+        positionStart.current = { ...position };
+        const mm = (ev: MouseEvent) => {
+            setPosition({
+                x: positionStart.current.x + (ev.clientX - minimapDragStart.current.x),
+                y: positionStart.current.y + (ev.clientY - minimapDragStart.current.y)
+            });
+        };
+        const mu = () => { window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); };
+        window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu);
+    };
+
+    const handleCanvasMouseDown = (e: React.MouseEvent) => {
+        if (!engine) return;
+        const start = { x: e.clientX, y: e.clientY };
+        const wStart = engine.getWorldTransform();
+        const mm = (ev: MouseEvent) => {
+            const dx = (ev.clientX - start.x) / transformRef.current.scale;
+            const dy = (ev.clientY - start.y) / transformRef.current.scale;
+            engine.worldContainer.x = wStart.x - dx * engine.currentZoom;
+            engine.worldContainer.y = wStart.y - dy * engine.currentZoom;
+        };
+        const mu = (ev: MouseEvent) => {
+            window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu);
+            if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 5) {
+                const rect = canvasRef.current!.getBoundingClientRect();
+                const wx = (ev.clientX - rect.left - transformRef.current.offsetX) / transformRef.current.scale;
+                const wy = (ev.clientY - rect.top - transformRef.current.offsetY) / transformRef.current.scale;
+                engine.panTo(wx, wy);
+            }
+        };
+        window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu);
+    };
+
+    return { canvasRef, position, handleMinimapMouseDown, handleCanvasMouseDown };
+};
 ```
 
 ## File: src/utils/mockData.ts
@@ -1546,6 +1427,7 @@ html, body, #root {
   margin: 0;
   padding: 0;
   overflow: hidden;
+  overscroll-behavior: none;
   background-color: #0a0c0f;
 }
 
@@ -1755,6 +1637,557 @@ export default defineConfig({
 });
 ```
 
+## File: src/components/controls/GraphInspector.tsx
+```typescript
+import React from 'react';
+import { Sliders, X, RotateCcw, ChevronRight, Zap, Cpu } from 'lucide-react';
+import { PhysicsConfig, GroupingField, RenderMode } from '../../types';
+import { PhysicsSlider } from './PhysicsSlider';
+
+interface GraphInspectorProps {
+    isOpen: boolean;
+    onClose: () => void;
+    isGroupingEnabled: boolean;
+    toggleGrouping: () => void;
+    groupingField: GroupingField;
+    setGroupingField: (field: GroupingField) => void;
+    renderMode: RenderMode;
+    setRenderMode: (mode: RenderMode) => void;
+    physics: PhysicsConfig;
+    handlePhysicsChange: (key: keyof PhysicsConfig, value: number) => void;
+    resetPhysics: () => void;
+}
+
+export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
+    return (
+        <div
+            className={`fixed z-40 bg-[#0f1217]/95 backdrop-blur-xl border-white/10 transition-transform duration-300 ease-out flex flex-col
+                /* Mobile: Bottom Sheet logic */
+                bottom-0 left-0 w-full h-[75vh] rounded-t-2xl border-t border-r-0
+                ${props.isOpen ? 'translate-y-0 shadow-[0_-8px_30px_rgba(0,0,0,0.5)]' : 'translate-y-full'}
+                
+                /* Desktop: Left Sidebar logic (overrides mobile) */
+                md:top-0 md:bottom-auto md:h-full md:w-[320px] md:rounded-none md:border-r md:border-t-0
+                md:translate-y-0
+                ${props.isOpen ? 'md:translate-x-0' : 'md:-translate-x-full'}
+            `}
+        >
+            {/* Mobile Drag Handle (Click to close) */}
+            <div className="md:hidden w-full flex justify-center pt-3 pb-1 cursor-pointer active:opacity-70" onClick={props.onClose}>
+                <div className="w-12 h-1.5 rounded-full bg-white/20" />
+            </div>
+
+            <div className="p-4 border-b border-white/10 flex justify-between items-center bg-black/20">
+                <h2 className="text-white font-bold text-sm tracking-wider uppercase flex items-center gap-2">
+                    <Sliders size={14} className="text-graph-teal" />
+                    Graph Inspector
+                </h2>
+                <button onClick={props.onClose} className="text-white/30 hover:text-white transition-colors">
+                    <X size={16} />
+                </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar">
+                {/* Render Mode Section */}
+                <div className="space-y-3">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Rendering Engine</label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 bg-white/5 p-1 rounded-lg">
+                        <button
+                            onClick={() => props.setRenderMode('react')}
+                            className={`flex items-center justify-center gap-2 py-2 rounded text-[10px] font-bold transition-all ${
+                                props.renderMode === 'react'
+                                    ? 'bg-graph-teal text-black shadow-lg'
+                                    : 'text-gray-400 hover:text-white'
+                            }`}
+                        >
+                            <Cpu size={12} /> REACT
+                        </button>
+                        <button
+                            onClick={() => props.setRenderMode('pixi')}
+                            className={`flex items-center justify-center gap-2 py-2 rounded text-[10px] font-bold transition-all ${
+                                props.renderMode === 'pixi'
+                                    ? 'bg-graph-amber text-black shadow-lg'
+                                    : 'text-gray-400 hover:text-white'
+                            }`}
+                        >
+                            <Zap size={12} /> GPU / PIXI
+                        </button>
+                    </div>
+                </div>
+
+                <div className="h-px bg-white/10" />
+
+                {/* Grouping Section */}
+                <div className="space-y-3">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Grouping</label>
+                        <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isGroupingEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`} onClick={props.toggleGrouping}>
+                            <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isGroupingEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                        </div>
+                    </div>
+
+                    {props.isGroupingEnabled && (
+                        <div className="grid grid-cols-2 gap-2">
+                            {(['groupId', 'type', 'status', 'priority'] as GroupingField[]).map(field => (
+                                <button
+                                    key={field}
+                                    onClick={() => props.setGroupingField(field)}
+                                    className={`px-3 py-2 rounded border text-[11px] font-mono transition-all text-left flex items-center justify-between ${
+                                        props.groupingField === field
+                                            ? 'bg-graph-teal/20 border-graph-teal text-graph-teal'
+                                            : 'bg-white/5 border-white/5 text-gray-400 hover:border-white/20'
+                                    }`}
+                                >
+                                    <span className="capitalize">{field === 'groupId' ? 'Default' : field}</span>
+                                    {props.groupingField === field && <ChevronRight size={12} />}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </div>
+
+                <div className="h-px bg-white/10" />
+
+                {/* Physics Section */}
+                <div className="space-y-5">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-graph-amber tracking-widest">Physics Engine</label>
+                        <button
+                            onClick={props.resetPhysics}
+                            className="text-[9px] text-white/30 hover:text-white flex items-center gap-1 uppercase tracking-wider"
+                        >
+                            <RotateCcw size={10} /> Reset
+                        </button>
+                    </div>
+
+                    <PhysicsSlider
+                        label="Gravity"
+                        value={props.physics.gravity}
+                        min={0} max={2} step={0.1}
+                        onChange={(v) => props.handlePhysicsChange('gravity', v)}
+                    />
+                    <PhysicsSlider
+                        label="Repulsion"
+                        value={props.physics.repulsion}
+                        min={0} max={2} step={0.1}
+                        onChange={(v) => props.handlePhysicsChange('repulsion', v)}
+                    />
+                    <PhysicsSlider
+                        label="Collision Radius"
+                        value={props.physics.collisionRadius}
+                        min={20} max={250} step={5}
+                        onChange={(v) => props.handlePhysicsChange('collisionRadius', v)}
+                    />
+                    <PhysicsSlider
+                        label="Friction (Decay)"
+                        value={props.physics.friction}
+                        min={0.5} max={0.99} step={0.01}
+                        onChange={(v) => props.handlePhysicsChange('friction', v)}
+                    />
+                    <PhysicsSlider
+                        label="Group Force"
+                        value={props.physics.groupingForce}
+                        min={0} max={1} step={0.05}
+                        onChange={(v) => props.handlePhysicsChange('groupingForce', v)}
+                    />
+                    <PhysicsSlider
+                        label="Group Distance"
+                        value={props.physics.groupDistance}
+                        min={50} max={1000} step={50}
+                        onChange={(v) => props.handlePhysicsChange('groupDistance', v)}
+                    />
+                    <PhysicsSlider
+                        label="Orbit Speed"
+                        value={props.physics.orbitSpeed ?? 1.0}
+                        min={0} max={5} step={0.1}
+                        onChange={(v) => props.handlePhysicsChange('orbitSpeed', v)}
+                    />
+                </div>
+            </div>
+
+            <div className="p-3 border-t border-white/10 bg-black/20 text-[10px] text-gray-500 font-mono text-center">
+                Workforce Graph v2.0 • WebGL + PixiJS
+            </div>
+        </div>
+    );
+};
+```
+
+## File: src/engine/systems/RenderSystem.ts
+```typescript
+import * as PIXI from 'pixi.js';
+import { GraphData, NodeData, RenderMode } from '../../types';
+import { COLORS } from '../../utils/constants';
+import { lerpColor, getTypeIcon } from '../../utils/helpers';
+import { GroupSystem } from './GroupSystem';
+import { CameraSystem } from './CameraSystem';
+import { createPixiMiniCard } from '../visuals/PixiMiniCard';
+import { createPixiFullCard } from '../visuals/PixiFullCard';
+
+export class RenderSystem {
+    // Containers & Graphics
+    worldContainer: PIXI.Container;
+    groupsContainer: PIXI.Container;
+    nodesContainer: PIXI.Container;
+    edgesContainer: PIXI.Container;
+    edgesGraphics: PIXI.Graphics;
+    groupsGraphics: PIXI.Graphics;
+    groupLabels: PIXI.Container;
+
+    // Visual State
+    nodeSprites: PIXI.Container[] = [];
+    groupTextMap: Map<string, PIXI.Text> = new Map();
+    renderMode: RenderMode = 'react';
+    
+    // Selection State (Synced from Engine/Store)
+    private selectedNodeSprite: PIXI.Container | null = null;
+    private hoveredNodeSprite: PIXI.Container | null = null;
+    private connectedNodes: Set<number> = new Set();
+
+    constructor(worldContainer: PIXI.Container) {
+        this.worldContainer = worldContainer;
+        
+        this.groupsContainer = new PIXI.Container();
+        this.edgesContainer = new PIXI.Container();
+        this.nodesContainer = new PIXI.Container();
+        this.groupLabels = new PIXI.Container();
+        
+        this.edgesGraphics = new PIXI.Graphics();
+        this.groupsGraphics = new PIXI.Graphics();
+        
+        this.worldContainer.addChild(this.groupsContainer);
+        this.worldContainer.addChild(this.edgesContainer);
+        this.worldContainer.addChild(this.nodesContainer);
+        this.worldContainer.addChild(this.groupLabels);
+        
+        this.groupsContainer.addChild(this.groupsGraphics);
+        this.edgesContainer.addChild(this.edgesGraphics);
+    }
+
+    setData(data: GraphData, onHover: (id: string | number | null) => void) {
+        this.nodesContainer.removeChildren();
+        this.groupLabels.removeChildren();
+        this.nodeSprites = [];
+        this.groupTextMap.clear();
+        this.selectedNodeSprite = null;
+        this.hoveredNodeSprite = null;
+
+        data.nodes.forEach((node, index) => {
+            const sprite = this.createNodeSprite(node, index, onHover);
+            this.nodeSprites.push(sprite);
+            this.nodesContainer.addChild(sprite);
+        });
+    }
+
+    createNodeSprite(node: NodeData, index: number, onHover: (id: string | number | null) => void) {
+        const container = new PIXI.Container();
+        container.x = node.x;
+        container.y = node.y;
+        container.eventMode = 'static';
+        container.cursor = 'pointer';
+        
+        (container as any).nodeData = node;
+        (container as any).nodeIndex = index;
+        
+        // Level 1: Heat dot
+        const heatDot = new PIXI.Graphics();
+        const heatColor = lerpColor(COLORS.heatLow, COLORS.heatHigh, node.heat);
+        heatDot.circle(0, 0, 8); 
+        heatDot.fill({ color: heatColor, alpha: 0.8 }); 
+        heatDot.label = 'heatDot'; 
+        container.addChild(heatDot);
+        
+        // Level 2: Glow dot
+        const glowDot = new PIXI.Graphics();
+        glowDot.circle(0, 0, 16);
+        glowDot.fill({ color: (COLORS as any)[node.type], alpha: 0.6 });
+        glowDot.circle(0, 0, 12);
+        glowDot.fill({ color: (COLORS as any)[node.type], alpha: 0.9 });
+        glowDot.label = 'glowDot';
+        glowDot.visible = false;
+        container.addChild(glowDot);
+        
+        // Level 3: Badge
+        const badge = new PIXI.Container();
+        const badgeBg = new PIXI.Graphics();
+        badgeBg.roundRect(-20, -20, 40, 40, 8);
+        badgeBg.fill({ color: COLORS.bgLight });
+        badgeBg.stroke({ color: (COLORS as any)[node.type], width: 2 });
+        badge.addChild(badgeBg);
+        
+        const badgeIcon = new PIXI.Text({
+            text: getTypeIcon(node.type),
+            style: {
+                fontFamily: 'Inter, system-ui, sans-serif',
+                fontSize: 20,
+                fill: (COLORS as any)[node.type],
+            },
+            resolution: window.devicePixelRatio * 2
+        });
+        badgeIcon.anchor.set(0.5);
+        badge.addChild(badgeIcon);
+        badge.label = 'badge';
+        badge.visible = false;
+        container.addChild(badge);
+        
+        // Level 4: Pixi Mini Card (Hidden by default)
+        const miniCard = createPixiMiniCard(node);
+        miniCard.label = 'miniCard';
+        miniCard.visible = false;
+        container.addChild(miniCard);
+        
+        // Level 5: Pixi Full Card (Hidden by default)
+        const fullCard = createPixiFullCard(node);
+        fullCard.label = 'fullCard';
+        fullCard.visible = false;
+        container.addChild(fullCard);
+        
+        // Selection ring
+        const selectionRing = new PIXI.Graphics();
+        selectionRing.label = 'selectionRing';
+        selectionRing.visible = false;
+        container.addChild(selectionRing);
+
+        container.on('pointerover', () => onHover(node.id));
+        container.on('pointerout', () => onHover(null));
+        
+        return container;
+    }
+
+    setRenderMode(mode: RenderMode, cameraSystem?: CameraSystem) {
+        this.renderMode = mode;
+        // Force refresh if we have a camera (either passed or cached)
+        const cam = cameraSystem || this.lastCameraSystem;
+        if (cam) {
+            this.updateDetailLevel(cam);
+        }
+    }
+    
+    // Store camera system ref for force refresh
+    private lastCameraSystem: CameraSystem | null = null;
+
+    syncSprites(nodes: NodeData[]) {
+        nodes.forEach((node, i) => {
+            if (this.nodeSprites[i]) {
+                this.nodeSprites[i].x = node.x;
+                this.nodeSprites[i].y = node.y;
+            }
+        });
+    }
+
+    updateSelectionState(selectedId: string | number | null, hoveredId: string | number | null, nodes: NodeData[], edges: any[]) {
+        this.connectedNodes.clear();
+        this.selectedNodeSprite = null;
+        this.hoveredNodeSprite = null;
+
+        if (selectedId !== null) {
+            const index = nodes.findIndex(n => n.id === selectedId);
+            if (index !== -1) {
+                this.selectedNodeSprite = this.nodeSprites[index];
+                this.connectedNodes.add(index);
+                edges.forEach(edge => {
+                    if (edge.source === index) this.connectedNodes.add(edge.target);
+                    else if (edge.target === index) this.connectedNodes.add(edge.source);
+                });
+            }
+        }
+
+        if (hoveredId !== null) {
+            const index = nodes.findIndex(n => n.id === hoveredId);
+            if (index !== -1) {
+                this.hoveredNodeSprite = this.nodeSprites[index];
+            }
+        }
+    }
+
+    render(data: GraphData, groupSystem: GroupSystem, cameraSystem: CameraSystem, isGroupingEnabled: boolean) {
+        this.drawGroups(groupSystem, cameraSystem, isGroupingEnabled);
+        this.drawEdges(data, cameraSystem);
+        this.updateDetailLevel(cameraSystem);
+    }
+
+    private drawGroups(groupSystem: GroupSystem, cameraSystem: CameraSystem, isGroupingEnabled: boolean) {
+        if (!isGroupingEnabled) {
+            this.groupsGraphics.clear();
+            this.groupLabels.visible = false;
+            return;
+        }
+        this.groupLabels.visible = true;
+        this.groupsGraphics.clear();
+        const zoomLevel = cameraSystem.getCurrentZoomLevelDef();
+
+        groupSystem.computedGroups.forEach(group => {
+            if (group.nodes.length === 0) return;
+
+            let visual = groupSystem.visualGroupBounds.get(group.id);
+            if (!visual) {
+                visual = { x: group.x, y: group.y, radius: group.radius };
+                groupSystem.visualGroupBounds.set(group.id, visual);
+            } else {
+                const t = 0.1;
+                visual.x += (group.x - visual.x) * t;
+                visual.y += (group.y - visual.y) * t;
+                visual.radius += (group.radius - visual.radius) * t;
+            }
+
+            const alpha = zoomLevel.detail >= 4 ? 0.03 : 0.08;
+            const borderAlpha = zoomLevel.detail >= 4 ? 0.08 : 0.2;
+
+            this.groupsGraphics.beginPath();
+            this.groupsGraphics.circle(visual.x, visual.y, visual.radius);
+            this.groupsGraphics.fill({ color: group.color, alpha: alpha });
+            this.groupsGraphics.stroke({ color: group.color, width: 2, alpha: borderAlpha });
+            this.groupsGraphics.stroke({ color: group.color, width: visual.radius * 0.1, alpha: 0.03 });
+            this.groupsGraphics.closePath();
+
+            let label = this.groupTextMap.get(group.id);
+            if (!label) {
+                label = new PIXI.Text({
+                    text: '',
+                    style: {
+                        fontFamily: 'SF Mono, monospace',
+                        fontSize: 14,
+                        fill: group.color,
+                        fontWeight: 'bold',
+                        letterSpacing: 1,
+                        align: 'center'
+                    },
+                    resolution: window.devicePixelRatio * 2
+                });
+                label.anchor.set(0.5);
+                this.groupLabels.addChild(label);
+                this.groupTextMap.set(group.id, label);
+            }
+
+            label.x = visual.x;
+            label.y = visual.y - visual.radius - 20;
+            label.text = `${group.label.toUpperCase()}\n${group.nodes.length}`;
+            label.alpha = zoomLevel.detail === 5 ? 0.15 : 0.9;
+        });
+    }
+
+    private drawEdges(data: GraphData, cameraSystem: CameraSystem) {
+        this.edgesGraphics.clear();
+        const level = cameraSystem.getCurrentZoomLevelDef();
+        
+        data.edges.forEach(edge => {
+            const source = data.nodes[edge.source];
+            const target = data.nodes[edge.target];
+            
+            const isHighlighted = 
+                (this.selectedNodeSprite && ((this.selectedNodeSprite as any).nodeIndex === edge.source || (this.selectedNodeSprite as any).nodeIndex === edge.target)) ||
+                (this.hoveredNodeSprite && ((this.hoveredNodeSprite as any).nodeIndex === edge.source || (this.hoveredNodeSprite as any).nodeIndex === edge.target));
+            
+            const alpha = isHighlighted ? 0.8 : (level.detail <= 2 ? 0.15 : 0.3);
+            const color = isHighlighted ? COLORS.edgeActive : COLORS.edge;
+            const width = isHighlighted ? 2 : 1;
+            
+            this.edgesGraphics.moveTo(source.x, source.y);
+            this.edgesGraphics.lineTo(target.x, target.y);
+            this.edgesGraphics.stroke({ color, width, alpha });
+        });
+    }
+
+    private updateDetailLevel(cameraSystem: CameraSystem) {
+        this.lastCameraSystem = cameraSystem;
+        const level = cameraSystem.getCurrentZoomLevelDef();
+        const detail = level.detail;
+        const lerpSpeed = 0.12;
+        const currentZoom = cameraSystem.currentZoom;
+        
+        let currentHitArea: PIXI.Circle | PIXI.Rectangle;
+        if (detail <= 3) {
+            const radius = detail === 1 ? 15 : (detail === 2 ? 25 : 40);
+            currentHitArea = new PIXI.Circle(0, 0, radius);
+        } else if (detail === 4) {
+            currentHitArea = new PIXI.Rectangle(-70, -24, 140, 48);
+        } else {
+            currentHitArea = new PIXI.Rectangle(-100, -50, 200, 120);
+        }
+        
+        const usePixiCards = this.renderMode === 'pixi';
+
+        this.nodeSprites.forEach((sprite, index) => {
+            sprite.hitArea = currentHitArea;
+            
+            const heatDot = sprite.getChildByLabel('heatDot')!;
+            const glowDot = sprite.getChildByLabel('glowDot')!;
+            const badge = sprite.getChildByLabel('badge')!;
+            const miniCard = sprite.getChildByLabel('miniCard')!;
+            const fullCard = sprite.getChildByLabel('fullCard')!;
+            const selectionRing = sprite.getChildByLabel('selectionRing') as PIXI.Graphics;
+            
+            const isFocused = this.isNodeFocused(index);
+            const focusAlpha = isFocused ? 1.0 : 0.15;
+            
+            // Standard levels
+            const targetHeat = detail === 1 ? focusAlpha : 0;
+            const targetGlow = detail === 2 ? focusAlpha : 0;
+            const targetBadge = detail === 3 ? focusAlpha : 0;
+            
+            // Card levels (Only if using Pixi mode)
+            const targetMini = (detail === 4 && usePixiCards) ? focusAlpha : 0;
+            const targetFull = (detail === 5 && usePixiCards) ? focusAlpha : 0;
+
+            const updateChild = (child: PIXI.Container, target: number) => {
+                // If target is 0 and already invisible, skip math
+                if (target === 0 && child.alpha < 0.01 && !child.visible) return;
+                
+                child.visible = true;
+                child.alpha = child.alpha + (target - child.alpha) * lerpSpeed;
+                if (child.alpha < 0.01) child.visible = false;
+            };
+
+            updateChild(heatDot, targetHeat);
+            updateChild(glowDot, targetGlow);
+            updateChild(badge, targetBadge);
+            updateChild(miniCard, targetMini);
+            updateChild(fullCard, targetFull);
+            
+            if (sprite === this.selectedNodeSprite || sprite === this.hoveredNodeSprite) {
+                selectionRing.visible = true;
+                const ringSize = this.getInterpolatedRingSize(currentZoom);
+                selectionRing.clear();
+                selectionRing.circle(0, 0, ringSize);
+                selectionRing.stroke({ 
+                    color: sprite === this.selectedNodeSprite ? COLORS.project : COLORS.textMuted, 
+                    width: 2, 
+                    alpha: 0.6 
+                });
+            } else {
+                selectionRing.visible = false;
+            }
+        });
+    }
+
+    private isNodeFocused(nodeIndex: number): boolean {
+        if (!this.selectedNodeSprite) return true;
+        return this.connectedNodes.has(nodeIndex);
+    }
+
+    private getInterpolatedRingSize(zoom: number): number {
+        const zoomPoints = [
+            { zoom: 0.1, size: 15 },
+            { zoom: 0.25, size: 25 },
+            { zoom: 0.5, size: 35 },
+            { zoom: 1.0, size: 60 },
+            { zoom: 2.0, size: 90 },
+            { zoom: 5.0, size: 120 },
+        ];
+        
+        for (let i = 0; i < zoomPoints.length - 1; i++) {
+            if (zoom >= zoomPoints[i].zoom && zoom < zoomPoints[i + 1].zoom) {
+                const t = (zoom - zoomPoints[i].zoom) / (zoomPoints[i + 1].zoom - zoomPoints[i].zoom);
+                return zoomPoints[i].size + (zoomPoints[i + 1].size - zoomPoints[i].size) * t;
+            }
+        }
+        return zoom < zoomPoints[0].zoom ? zoomPoints[0].size : zoomPoints[zoomPoints.length - 1].size;
+    }
+}
+```
+
 ## File: src/utils/constants.ts
 ```typescript
 export const COLORS = {
@@ -1864,37 +2297,40 @@ export const ZoomControls: React.FC = () => {
 
     return (
         <>
-            <div className="fixed top-4 left-4 md:top-auto md:bottom-6 md:left-6 bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg transition-all">
+            {/* Info Box: Top-Right on Mobile, Bottom-Left on Desktop */}
+            <div className="fixed top-4 right-4 md:top-auto md:bottom-6 md:left-6 bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg transition-all">
                 <div className="text-sm font-bold text-graph-text mb-1">{currentLevelDef.name}</div>
                 <div className="text-[10px] text-graph-muted">Detail Level</div>
             </div>
 
-            <div className="fixed bottom-12 right-4 md:bottom-auto md:top-1/2 md:right-6 md:-translate-y-1/2 bg-graph-panel border border-graph-teal/20 rounded-lg p-2 z-50 backdrop-blur-sm flex flex-col gap-1 shadow-lg transition-all">
+            {/* Zoom Buttons: Bottom-Right on Mobile (larger), Center-Right on Desktop */}
+            <div className="fixed bottom-8 right-4 md:bottom-auto md:top-1/2 md:right-6 md:-translate-y-1/2 bg-graph-panel border border-graph-teal/20 rounded-lg p-2 z-50 backdrop-blur-sm flex flex-col gap-2 shadow-lg transition-all">
                 <button 
                     onClick={zoomIn}
-                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
                     aria-label="Zoom In"
                 >
                     +
                 </button>
                 <button 
                     onClick={zoomOut}
-                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
                     aria-label="Zoom Out"
                 >
                     −
                 </button>
                 <button 
                     onClick={fitView}
-                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
                     aria-label="Fit View"
                 >
                     ◎
                 </button>
             </div>
             
-            <div id="focus-hint" className="fixed top-6 left-1/2 -translate-x-1/2 bg-graph-panel border border-graph-amber/30 rounded-lg px-5 py-2.5 text-graph-amber text-[11px] tracking-wider backdrop-blur-sm z-50 opacity-0 transition-opacity duration-300 pointer-events-none">
-                Scroll to zoom • Drag to pan • Click node to focus
+            <div id="focus-hint" className="fixed top-20 left-1/2 -translate-x-1/2 md:top-6 bg-graph-panel border border-graph-amber/30 rounded-lg px-5 py-2.5 text-graph-amber text-[11px] tracking-wider backdrop-blur-sm z-50 opacity-0 transition-opacity duration-300 pointer-events-none whitespace-nowrap">
+                <span className="md:hidden">Pinch to zoom • Drag to pan</span>
+                <span className="hidden md:inline">Scroll to zoom • Drag to pan • Click node to focus</span>
             </div>
         </>
     );
@@ -1929,6 +2365,74 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <WorkforceGraph data={data} />
   </React.StrictMode>,
 );
+```
+
+## File: src/components/Minimap.tsx
+```typescript
+import React, { useEffect, useState } from 'react';
+import { Map, ChevronsLeft, ChevronsRight, GripVertical, X } from 'lucide-react';
+import { useMinimap } from '../hooks/useMinimap';
+
+export const Minimap: React.FC = () => {
+    const [expanded, setExpanded] = useState(false);
+    const [isVisible, setIsVisible] = useState(true);
+    const { canvasRef, position, handleMinimapMouseDown, handleCanvasMouseDown } = useMinimap(expanded);
+    
+    useEffect(() => {
+        if (window.innerWidth < 768) setIsVisible(false);
+    }, []);
+
+    if (!isVisible) {
+        return (
+            <button
+                onClick={() => setIsVisible(true)}
+                className="absolute top-4 right-4 md:top-20 md:right-6 z-40 bg-[#0f1217]/95 backdrop-blur-md border border-[#38bdba]/30 rounded-lg p-2 text-[#38bdba] hover:bg-[#38bdba]/10 hover:border-[#38bdba]/50 transition-all shadow-lg active:scale-95"
+            >
+                <Map size={24} />
+            </button>
+        );
+    }
+
+    return (
+        <div 
+            className={`absolute top-4 right-4 md:top-20 md:right-6 z-40 flex flex-col items-end select-none`}
+            style={{ transform: `translate(${position.x}px, ${position.y}px)` }}
+        >
+            <div 
+                className={`bg-[#0f1217]/95 backdrop-blur-md border border-white/10 rounded-lg shadow-xl overflow-hidden transition-all duration-300 ${
+                    expanded ? 'w-[300px] h-[200px]' : 'w-[200px] h-[150px]'
+                }`}
+            >
+                <div 
+                    className="absolute top-0 left-0 right-0 h-6 bg-white/5 hover:bg-white/10 cursor-grab active:cursor-grabbing flex items-center justify-between px-2 border-b border-white/5 transition-colors z-10"
+                    onMouseDown={(e) => { e.stopPropagation(); handleMinimapMouseDown(e); }}
+                >
+                    <div className="w-4" />
+                    <GripVertical size={12} className="text-white/30" />
+                    <button onClick={(e) => { e.stopPropagation(); setIsVisible(false); }} className="text-white/30 hover:text-white/80 transition-colors">
+                        <X size={12} />
+                    </button>
+                </div>
+                <canvas
+                    ref={canvasRef}
+                    className="w-full h-full cursor-crosshair"
+                    onMouseDown={handleCanvasMouseDown}
+                />
+            </div>
+            
+            <button
+                onClick={() => setExpanded(!expanded)}
+                className="mt-2 flex items-center gap-2 bg-[#0f1217]/95 backdrop-blur-md border border-[#38bdba]/30 rounded-md px-3 py-2 text-[#38bdba] hover:bg-[#38bdba]/10 hover:border-[#38bdba]/50 transition-all active:scale-95 shadow-lg"
+            >
+                <Map size={14} />
+                <span className="text-[10px] uppercase tracking-wider font-semibold">
+                    {expanded ? 'Collapse' : 'Expand'}
+                </span>
+                {expanded ? <ChevronsLeft size={14} /> : <ChevronsRight size={14} />}
+            </button>
+        </div>
+    );
+};
 ```
 
 ## File: src/types.ts
@@ -1992,6 +2496,8 @@ export interface PhysicsConfig {
 
 export type GroupingField = 'type' | 'status' | 'priority' | 'groupId';
 
+export type RenderMode = 'react' | 'pixi';
+
 export interface ZoomLevelDef {
   min: number;
   max: number;
@@ -2013,6 +2519,9 @@ export const GraphControls: React.FC = () => {
 
     const isGroupingEnabled = useGraphStore(state => state.isGroupingEnabled);
     const toggleGrouping = useGraphStore(state => state.toggleGrouping);
+
+    const renderMode = useGraphStore(state => state.renderMode);
+    const setRenderMode = useGraphStore(state => state.setRenderMode);
 
     const physics = useGraphStore(state => state.physicsConfig);
     const setPhysics = useGraphStore(state => state.setPhysicsConfig);
@@ -2042,7 +2551,7 @@ export const GraphControls: React.FC = () => {
             <div className="fixed top-4 left-4 z-50 flex gap-2">
                 <button
                     onClick={() => setIsOpen(!isOpen)}
-                    className={`flex items-center gap-2 px-3 py-2 rounded-lg border backdrop-blur-md transition-all shadow-lg text-xs font-bold tracking-wider uppercase ${
+                    className={`flex items-center gap-2 px-3 py-3 md:py-2 rounded-lg border backdrop-blur-md transition-all shadow-lg text-xs font-bold tracking-wider uppercase ${
                         isOpen
                         ? 'bg-graph-teal/10 border-graph-teal text-graph-teal shadow-[0_0_15px_rgba(56,189,186,0.2)]'
                         : 'bg-graph-panel border-white/10 text-graph-muted hover:border-white/30'
@@ -2060,6 +2569,8 @@ export const GraphControls: React.FC = () => {
                 toggleGrouping={toggleGrouping}
                 groupingField={groupingField}
                 setGroupingField={setGroupingField}
+                renderMode={renderMode}
+                setRenderMode={setRenderMode}
                 physics={physics}
                 handlePhysicsChange={handlePhysicsChange}
                 resetPhysics={resetPhysics}
@@ -2114,6 +2625,14 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
             const level = engine.getCurrentZoomLevelDef();
             const detail = level.detail;
             
+            // If Pixi mode is active, hide the entire overlay layer
+            const renderMode = useGraphStore.getState().renderMode;
+            if (renderMode === 'pixi') {
+                overlayRef.current.style.display = 'none';
+                return;
+            }
+            overlayRef.current.style.display = 'block';
+
             const showMini = detail === 4;
             const showFull = detail === 5;
             
@@ -2222,6 +2741,8 @@ interface GraphState {
   // Controls
   isGroupingEnabled: boolean;
   toggleGrouping: () => void;
+  renderMode: import('../types').RenderMode;
+  setRenderMode: (mode: import('../types').RenderMode) => void;
 
   // Physics & Advanced Controls
   physicsConfig: PhysicsConfig;
@@ -2293,6 +2814,15 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     const engine = get().engine;
     if (engine) {
         engine.setGroupingEnabled(newState);
+    }
+  },
+
+  renderMode: 'react',
+  setRenderMode: (mode) => {
+    set({ renderMode: mode });
+    const engine = get().engine;
+    if (engine) {
+        engine.setRenderMode(mode);
     }
   },
 
@@ -2397,6 +2927,9 @@ export class GraphEngine {
         this.cameraSystem = new CameraSystem(this.app, this.worldContainer);
         this.renderSystem = new RenderSystem(this.worldContainer);
         
+        // Init render mode from store
+        this.renderSystem.setRenderMode(useGraphStore.getState().renderMode, this.cameraSystem);
+
         // Input system needs access to hit testing which is now visual
         this.inputSystem = new InputSystem(
             this.app, 
@@ -2524,6 +3057,10 @@ export class GraphEngine {
         if (this.groupingField === field) return;
         this.groupingField = field;
         this.updateGroupStructure();
+    }
+
+    setRenderMode(mode: import('../types').RenderMode) {
+        this.renderSystem.setRenderMode(mode, this.cameraSystem);
     }
 
     updatePhysicsConfig(config: PhysicsConfig) {

@@ -20,10 +20,22 @@ interface GraphInspectorProps {
 export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
     return (
         <div
-            className={`fixed top-0 left-0 h-full w-[320px] bg-[#0f1217]/95 backdrop-blur-xl border-r border-white/10 z-40 transition-transform duration-300 ease-out flex flex-col ${
-                props.isOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
-            }`}
+            className={`fixed z-40 bg-[#0f1217]/95 backdrop-blur-xl border-white/10 transition-transform duration-300 ease-out flex flex-col
+                /* Mobile: Bottom Sheet logic */
+                bottom-0 left-0 w-full h-[75vh] rounded-t-2xl border-t border-r-0
+                ${props.isOpen ? 'translate-y-0 shadow-[0_-8px_30px_rgba(0,0,0,0.5)]' : 'translate-y-full'}
+                
+                /* Desktop: Left Sidebar logic (overrides mobile) */
+                md:top-0 md:bottom-auto md:h-full md:w-[320px] md:rounded-none md:border-r md:border-t-0
+                md:translate-y-0
+                ${props.isOpen ? 'md:translate-x-0' : 'md:-translate-x-full'}
+            `}
         >
+            {/* Mobile Drag Handle (Click to close) */}
+            <div className="md:hidden w-full flex justify-center pt-3 pb-1 cursor-pointer active:opacity-70" onClick={props.onClose}>
+                <div className="w-12 h-1.5 rounded-full bg-white/20" />
+            </div>
+
             <div className="p-4 border-b border-white/10 flex justify-between items-center bg-black/20">
                 <h2 className="text-white font-bold text-sm tracking-wider uppercase flex items-center gap-2">
                     <Sliders size={14} className="text-graph-teal" />

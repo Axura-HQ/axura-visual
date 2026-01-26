@@ -1,0 +1,205 @@
+uuid: a8f9e2b3-c4d5-6e7f-8a9b-0c1d2e3f4a5b
+projectId: quackgraph-visual
+createdAt: '2026-01-26T09:20:33.696Z'
+gitCommitMsg: 'fix(ui): reset zoom control anchors on desktop and enable minimap on mobile'
+promptSummary: >-
+  Fix ZoomControls desktop layout issue where the detail level box was
+  stretching full width by resetting the right anchor. Enable Minimap on mobile
+  devices by removing the viewport width check and adjusting positioning logic.
+reasoning:
+  - 'To fix the desktop layout issue and enable the minimap on mobile:'
+  - >-
+    1.  **Fix ZoomControls**: The "Detail Level" box was stretching full-width
+    on desktop because both `left` (from `md:left-6`) and `right` (from
+    `right-4`) properties were active simultaneously. I will add `md:right-auto`
+    to reset the right anchor on desktop. I'll also center it on mobile to avoid
+    overlapping with the Minimap.
+  - >-
+    2.  **Enable Minimap on Mobile**: I will remove the logic that hides the
+    minimap on small screens.
+operations:
+  - type: write
+    path: src/components/ZoomControls.tsx
+    content: |
+      <<<<<<< SEARCH
+                  {/* Info Box: Top-Right on Mobile, Bottom-Left on Desktop */}
+                  <div className="fixed top-4 right-4 md:top-auto md:bottom-6 md:left-6 bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg transition-all">
+                      <div className="text-sm font-bold text-graph-text mb-1">{currentLevelDef.name}</div>
+                      <div className="text-[10px] text-graph-muted">Detail Level</div>
+                  </div>
+      =======
+                  {/* Info Box: Top-Center on Mobile, Bottom-Left on Desktop */}
+                  <div className="fixed top-4 left-1/2 -translate-x-1/2 md:translate-x-0 md:top-auto md:bottom-6 md:left-6 md:right-auto bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg transition-all whitespace-nowrap">
+                      <div className="text-sm font-bold text-graph-text mb-1 text-center md:text-left">{currentLevelDef.name}</div>
+                      <div className="text-[10px] text-graph-muted text-center md:text-left">Detail Level</div>
+                  </div>
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/components/Minimap.tsx
+    content: |
+      <<<<<<< SEARCH
+      export const Minimap: React.FC = () => {
+          const [expanded, setExpanded] = useState(false);
+          const [isVisible, setIsVisible] = useState(true);
+          const { canvasRef, position, handleMinimapMouseDown, handleCanvasMouseDown } = useMinimap(expanded);
+          
+          useEffect(() => {
+              if (window.innerWidth < 768) setIsVisible(false);
+          }, []);
+
+          if (!isVisible) {
+              return (
+                  <button
+                      onClick={() => setIsVisible(true)}
+                      className="absolute top-4 right-4 md:top-20 md:right-6 z-40 bg-[#0f1217]/95 backdrop-blur-md border border-[#38bdba]/30 rounded-lg p-2 text-[#38bdba] hover:bg-[#38bdba]/10 hover:border-[#38bdba]/50 transition-all shadow-lg active:scale-95"
+                  >
+                      <Map size={24} />
+                  </button>
+              );
+          }
+      =======
+      export const Minimap: React.FC = () => {
+          const [expanded, setExpanded] = useState(false);
+          const [isVisible, setIsVisible] = useState(true);
+          const { canvasRef, position, handleMinimapMouseDown, handleCanvasMouseDown } = useMinimap(expanded);
+          
+          if (!isVisible) {
+              return (
+                  <button
+                      onClick={() => setIsVisible(true)}
+                      className="absolute top-4 right-4 md:top-20 md:right-6 z-40 bg-[#0f1217]/95 backdrop-blur-md border border-[#38bdba]/30 rounded-lg p-2 text-[#38bdba] hover:bg-[#38bdba]/10 hover:border-[#38bdba]/50 transition-all shadow-lg active:scale-95"
+                  >
+                      <Map size={24} />
+                  </button>
+              );
+          }
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+snapshot:
+  src/components/ZoomControls.tsx: |-
+    import React from 'react';
+    import { useGraphStore } from '../store/graphStore';
+
+    export const ZoomControls: React.FC = () => {
+        const currentLevelDef = useGraphStore(state => state.currentLevelDef);
+        const zoomIn = useGraphStore(state => state.zoomIn);
+        const zoomOut = useGraphStore(state => state.zoomOut);
+        const fitView = useGraphStore(state => state.fitView);
+
+        return (
+            <>
+                {/* Info Box: Top-Right on Mobile, Bottom-Left on Desktop */}
+                <div className="fixed top-4 right-4 md:top-auto md:bottom-6 md:left-6 bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg transition-all">
+                    <div className="text-sm font-bold text-graph-text mb-1">{currentLevelDef.name}</div>
+                    <div className="text-[10px] text-graph-muted">Detail Level</div>
+                </div>
+
+                {/* Zoom Buttons: Bottom-Right on Mobile (larger), Center-Right on Desktop */}
+                <div className="fixed bottom-8 right-4 md:bottom-auto md:top-1/2 md:right-6 md:-translate-y-1/2 bg-graph-panel border border-graph-teal/20 rounded-lg p-2 z-50 backdrop-blur-sm flex flex-col gap-2 shadow-lg transition-all">
+                    <button 
+                        onClick={zoomIn}
+                        className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                        aria-label="Zoom In"
+                    >
+                        +
+                    </button>
+                    <button 
+                        onClick={zoomOut}
+                        className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                        aria-label="Zoom Out"
+                    >
+                        −
+                    </button>
+                    <button 
+                        onClick={fitView}
+                        className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                        aria-label="Fit View"
+                    >
+                        ◎
+                    </button>
+                </div>
+                
+                <div id="focus-hint" className="fixed top-20 left-1/2 -translate-x-1/2 md:top-6 bg-graph-panel border border-graph-amber/30 rounded-lg px-5 py-2.5 text-graph-amber text-[11px] tracking-wider backdrop-blur-sm z-50 opacity-0 transition-opacity duration-300 pointer-events-none whitespace-nowrap">
+                    <span className="md:hidden">Pinch to zoom • Drag to pan</span>
+                    <span className="hidden md:inline">Scroll to zoom • Drag to pan • Click node to focus</span>
+                </div>
+            </>
+        );
+    };
+  src/components/Minimap.tsx: >-
+    import React, { useEffect, useState } from 'react';
+
+    import { Map, ChevronsLeft, ChevronsRight, GripVertical, X } from
+    'lucide-react';
+
+    import { useMinimap } from '../hooks/useMinimap';
+
+
+    export const Minimap: React.FC = () => {
+        const [expanded, setExpanded] = useState(false);
+        const [isVisible, setIsVisible] = useState(true);
+        const { canvasRef, position, handleMinimapMouseDown, handleCanvasMouseDown } = useMinimap(expanded);
+        
+        useEffect(() => {
+            if (window.innerWidth < 768) setIsVisible(false);
+        }, []);
+
+        if (!isVisible) {
+            return (
+                <button
+                    onClick={() => setIsVisible(true)}
+                    className="absolute top-4 right-4 md:top-20 md:right-6 z-40 bg-[#0f1217]/95 backdrop-blur-md border border-[#38bdba]/30 rounded-lg p-2 text-[#38bdba] hover:bg-[#38bdba]/10 hover:border-[#38bdba]/50 transition-all shadow-lg active:scale-95"
+                >
+                    <Map size={24} />
+                </button>
+            );
+        }
+
+        return (
+            <div 
+                className={`absolute top-4 right-4 md:top-20 md:right-6 z-40 flex flex-col items-end select-none`}
+                style={{ transform: `translate(${position.x}px, ${position.y}px)` }}
+            >
+                <div 
+                    className={`bg-[#0f1217]/95 backdrop-blur-md border border-white/10 rounded-lg shadow-xl overflow-hidden transition-all duration-300 ${
+                        expanded ? 'w-[300px] h-[200px]' : 'w-[200px] h-[150px]'
+                    }`}
+                >
+                    <div 
+                        className="absolute top-0 left-0 right-0 h-6 bg-white/5 hover:bg-white/10 cursor-grab active:cursor-grabbing flex items-center justify-between px-2 border-b border-white/5 transition-colors z-10"
+                        onMouseDown={(e) => { e.stopPropagation(); handleMinimapMouseDown(e); }}
+                    >
+                        <div className="w-4" />
+                        <GripVertical size={12} className="text-white/30" />
+                        <button onClick={(e) => { e.stopPropagation(); setIsVisible(false); }} className="text-white/30 hover:text-white/80 transition-colors">
+                            <X size={12} />
+                        </button>
+                    </div>
+                    <canvas
+                        ref={canvasRef}
+                        className="w-full h-full cursor-crosshair"
+                        onMouseDown={handleCanvasMouseDown}
+                    />
+                </div>
+                
+                <button
+                    onClick={() => setExpanded(!expanded)}
+                    className="mt-2 flex items-center gap-2 bg-[#0f1217]/95 backdrop-blur-md border border-[#38bdba]/30 rounded-md px-3 py-2 text-[#38bdba] hover:bg-[#38bdba]/10 hover:border-[#38bdba]/50 transition-all active:scale-95 shadow-lg"
+                >
+                    <Map size={14} />
+                    <span className="text-[10px] uppercase tracking-wider font-semibold">
+                        {expanded ? 'Collapse' : 'Expand'}
+                    </span>
+                    {expanded ? <ChevronsLeft size={14} /> : <ChevronsRight size={14} />}
+                </button>
+            </div>
+        );
+    };
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 77
