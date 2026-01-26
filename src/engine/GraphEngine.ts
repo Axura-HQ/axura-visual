@@ -123,9 +123,8 @@ export class GraphEngine {
                 const blend = 0.2;
                 this.cameraSystem.velocity.x += (edgePan.x - this.cameraSystem.velocity.x) * blend;
                 this.cameraSystem.velocity.y += (edgePan.y - this.cameraSystem.velocity.y) * blend;
-                
+
                 this.cameraSystem.trackingNodeId = null;
-                this.cameraSystem.isPanningToTarget = false;
             }
 
             // 2. Camera

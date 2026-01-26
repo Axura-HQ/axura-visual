@@ -2,7 +2,7 @@
   "$schema": "https://relay.noca.pro/schema.json",
   "projectId": "quackgraph-visual",
   "core": {
-    "logLevel": "info",
+    "logLevel": "debug",
     "enableNotifications": false,
     "watchConfig": false
   },

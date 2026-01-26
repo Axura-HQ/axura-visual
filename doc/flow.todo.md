@@ -1,4 +1,10 @@
-hide zoom control UI on mobile view:
+lets make the project as bun monorepo in packages/ and apps/web as the consumer .
+
+===
+
+1. hide zoom control UI on mobile view
+2. fix minimap feature on mobile view because often not working at initial, map show but content is blank
+3. when vignette funnel is active, hovering on another node should not highlight it and its edges. just ignore
 
 === DONE
 
@@ -37,9 +43,9 @@ react (mini card and full detail card) on pixi, should only render at viewport f
 
 the panning both on mobile and desktop: should aware of the user effort, so like having deceleration velocity
 
-===
+=== DONE
 
-combine with gsap so can produce something amazing right?
+combine pixi with gsap so can produce something amazing right?
 
 === DONE
 

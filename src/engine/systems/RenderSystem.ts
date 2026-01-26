@@ -1,4 +1,5 @@
 import * as PIXI from 'pixi.js';
+import gsap from 'gsap';
 import { GraphData, NodeData, RenderMode } from '../../types';
 import { COLORS } from '../../utils/constants';
 import { lerpColor, getTypeIcon } from '../../utils/helpers';
@@ -6,7 +7,6 @@ import { GroupSystem } from './GroupSystem';
 import { CameraSystem } from './CameraSystem';
 import { createPixiMiniCard } from '../visuals/PixiMiniCard';
 import { createPixiFullCard } from '../visuals/PixiFullCard';
-import { useGraphStore } from '../../store/graphStore';
 
 export class RenderSystem {
     // Containers & Graphics
@@ -30,6 +30,11 @@ export class RenderSystem {
     private hoveredNodeSprite: PIXI.Container | null = null;
     private connectedNodes: Set<number> = new Set();
 
+    // Caching for Optimization
+    private lastDetailLevel: number = -1;
+    private lastRenderMode: RenderMode = 'react';
+    private lastCameraSystem: CameraSystem | null = null;
+
     constructor(app: PIXI.Application, worldContainer: PIXI.Container, overlayContainer: PIXI.Container) {
         this.app = app;
         this.worldContainer = worldContainer;
@@ -39,7 +44,7 @@ export class RenderSystem {
         this.edgesContainer = new PIXI.Container();
         this.nodesContainer = new PIXI.Container();
         this.groupLabels = new PIXI.Container();
-        
+
         this.edgesGraphics = new PIXI.Graphics();
         this.groupsGraphics = new PIXI.Graphics();
 
@@ -73,18 +78,21 @@ export class RenderSystem {
         container.y = node.y;
         container.eventMode = 'static';
         container.cursor = 'pointer';
-        
+
+        // Start invisible/small for entrance animation
+        container.scale.set(0);
+
         (container as any).nodeData = node;
         (container as any).nodeIndex = index;
-        
+
         // Level 1: Heat dot
         const heatDot = new PIXI.Graphics();
         const heatColor = lerpColor(COLORS.heatLow, COLORS.heatHigh, node.heat);
-        heatDot.circle(0, 0, 8); 
-        heatDot.fill({ color: heatColor, alpha: 0.8 }); 
-        heatDot.label = 'heatDot'; 
+        heatDot.circle(0, 0, 8);
+        heatDot.fill({ color: heatColor, alpha: 0.8 });
+        heatDot.label = 'heatDot';
         container.addChild(heatDot);
-        
+
         // Level 2: Glow dot
         const glowDot = new PIXI.Graphics();
         glowDot.circle(0, 0, 16);
@@ -94,7 +102,7 @@ export class RenderSystem {
         glowDot.label = 'glowDot';
         glowDot.visible = false;
         container.addChild(glowDot);
-        
+
         // Level 3: Badge
         const badge = new PIXI.Container();
         const badgeBg = new PIXI.Graphics();
@@ -102,7 +110,7 @@ export class RenderSystem {
         badgeBg.fill({ color: COLORS.bgLight });
         badgeBg.stroke({ color: (COLORS as any)[node.type], width: 2 });
         badge.addChild(badgeBg);
-        
+
         const badgeIcon = new PIXI.Text({
             text: getTypeIcon(node.type),
             style: {
@@ -117,29 +125,52 @@ export class RenderSystem {
         badge.label = 'badge';
         badge.visible = false;
         container.addChild(badge);
-        
+
         // Level 4: Pixi Mini Card (Hidden by default)
         const miniCard = createPixiMiniCard(node);
         miniCard.label = 'miniCard';
         miniCard.visible = false;
         container.addChild(miniCard);
-        
+
         // Level 5: Pixi Full Card (Hidden by default)
         const fullCard = createPixiFullCard(node);
         fullCard.label = 'fullCard';
         fullCard.visible = false;
         container.addChild(fullCard);
-        
+
         // Selection ring
         const selectionRing = new PIXI.Graphics();
         selectionRing.label = 'selectionRing';
         selectionRing.visible = false;
         container.addChild(selectionRing);
 
-        container.on('pointerover', () => onHover(node.id));
-        container.on('pointerout', () => onHover(null));
-        
+        container.on('pointerover', () => {
+            onHover(node.id);
+            this.animateHover(container, true);
+        });
+        container.on('pointerout', () => {
+            onHover(null);
+            this.animateHover(container, false);
+        });
+
+        // Entrance Animation
+        gsap.to(container.scale, {
+            x: 1, y: 1,
+            duration: 0.6,
+            ease: "back.out(1.7)",
+            delay: Math.random() * 0.3 // Stagger slightly
+        });
+
         return container;
+    }
+
+    animateHover(container: PIXI.Container, isHovered: boolean) {
+        gsap.to(container.scale, {
+            x: isHovered ? 1.2 : 1.0,
+            y: isHovered ? 1.2 : 1.0,
+            duration: 0.3,
+            ease: "back.out(2)"
+        });
     }
 
     setRenderMode(mode: RenderMode, cameraSystem?: CameraSystem) {
@@ -147,12 +178,11 @@ export class RenderSystem {
         // Force refresh if we have a camera (either passed or cached)
         const cam = cameraSystem || this.lastCameraSystem;
         if (cam) {
-            this.updateDetailLevel(cam);
+            // Reset cache to force update
+            this.lastDetailLevel = -1;
+            this.updateDetailLevel(cam, true);
         }
     }
-    
-    // Store camera system ref for force refresh
-    private lastCameraSystem: CameraSystem | null = null;
 
     syncSprites(nodes: NodeData[]) {
         nodes.forEach((node, i) => {
@@ -185,6 +215,11 @@ export class RenderSystem {
             if (index !== -1) {
                 this.hoveredNodeSprite = this.nodeSprites[index];
             }
+        }
+
+        // Force update detail to refresh dimming state
+        if (this.lastCameraSystem) {
+             this.updateDetailLevel(this.lastCameraSystem, true);
         }
     }
 
@@ -276,13 +311,28 @@ export class RenderSystem {
         });
     }
 
-    private updateDetailLevel(cameraSystem: CameraSystem) {
+    private updateDetailLevel(cameraSystem: CameraSystem, forceUpdate = false) {
         this.lastCameraSystem = cameraSystem;
         const level = cameraSystem.getCurrentZoomLevelDef();
         const detail = level.detail;
-        const lerpSpeed = 0.12;
         const currentZoom = cameraSystem.currentZoom;
-        
+        const usePixiCards = this.renderMode === 'pixi';
+
+        // Check if anything significant changed to warrant a GSAP dispatch
+        // We check detail level, render mode, and per-node focus changes
+        const detailChanged = detail !== this.lastDetailLevel;
+        const modeChanged = this.renderMode !== this.lastRenderMode;
+
+        if (!detailChanged && !modeChanged && !forceUpdate) {
+            // Light update: Just selection rings and hit areas if needed (usually cheap)
+            this.updateSelectionRings(currentZoom);
+            return;
+        }
+
+        this.lastDetailLevel = detail;
+        this.lastRenderMode = this.renderMode;
+
+        // Determine Hit Area once per level
         let currentHitArea: PIXI.Circle | PIXI.Rectangle;
         if (detail <= 3) {
             const radius = detail === 1 ? 15 : (detail === 2 ? 25 : 40);
@@ -292,55 +342,76 @@ export class RenderSystem {
         } else {
             currentHitArea = new PIXI.Rectangle(-100, -50, 200, 120);
         }
-        
-        const usePixiCards = this.renderMode === 'pixi';
 
         this.nodeSprites.forEach((sprite, index) => {
             sprite.hitArea = currentHitArea;
-            
+
+            // Check focus state change
+            const isFocused = this.isNodeFocused(index);
+            const focusAlpha = isFocused ? 1.0 : 0.15;
+
+            // Only update if focus changed or global level changed
+            // For now, since we have GSAP, we can just fire "to" tweens, GSAP handles overwrites efficiently.
+
             const heatDot = sprite.getChildByLabel('heatDot')!;
             const glowDot = sprite.getChildByLabel('glowDot')!;
             const badge = sprite.getChildByLabel('badge')!;
             const miniCard = sprite.getChildByLabel('miniCard')!;
             const fullCard = sprite.getChildByLabel('fullCard')!;
-            const selectionRing = sprite.getChildByLabel('selectionRing') as PIXI.Graphics;
-            
-            const isFocused = this.isNodeFocused(index);
-            const focusAlpha = isFocused ? 1.0 : 0.15;
-            
+
             // Standard levels
             const targetHeat = detail === 1 ? focusAlpha : 0;
             const targetGlow = detail === 2 ? focusAlpha : 0;
             const targetBadge = detail === 3 ? focusAlpha : 0;
-            
+
             // Card levels (Only if using Pixi mode)
             const targetMini = (detail === 4 && usePixiCards) ? focusAlpha : 0;
             const targetFull = (detail === 5 && usePixiCards) ? focusAlpha : 0;
 
-            const updateChild = (child: PIXI.Container, target: number) => {
-                // If target is 0 and already invisible, skip math
-                if (target === 0 && child.alpha < 0.01 && !child.visible) return;
-                
-                child.visible = true;
-                child.alpha = child.alpha + (target - child.alpha) * lerpSpeed;
-                if (child.alpha < 0.01) child.visible = false;
+            const animateChild = (child: PIXI.Container, target: number) => {
+                const isVisible = target > 0.01;
+
+                // If aiming for invisible and already invisible, skip
+                if (!isVisible && child.alpha < 0.01) {
+                    child.visible = false;
+                    return;
+                }
+
+                // If appearing, make visible immediately
+                if (isVisible) child.visible = true;
+
+                gsap.to(child, {
+                    alpha: target,
+                    duration: 0.4,
+                    overwrite: 'auto',
+                    onComplete: () => {
+                        if (target < 0.01) child.visible = false;
+                    }
+                });
             };
 
-            updateChild(heatDot, targetHeat);
-            updateChild(glowDot, targetGlow);
-            updateChild(badge, targetBadge);
-            updateChild(miniCard, targetMini);
-            updateChild(fullCard, targetFull);
-            
-            if (sprite === this.selectedNodeSprite || sprite === this.hoveredNodeSprite) {
+            animateChild(heatDot, targetHeat);
+            animateChild(glowDot, targetGlow);
+            animateChild(badge, targetBadge);
+            animateChild(miniCard, targetMini);
+            animateChild(fullCard, targetFull);
+        });
+
+        this.updateSelectionRings(currentZoom);
+    }
+
+    private updateSelectionRings(currentZoom: number) {
+        this.nodeSprites.forEach((sprite) => {
+             const selectionRing = sprite.getChildByLabel('selectionRing') as PIXI.Graphics;
+             if (sprite === this.selectedNodeSprite || sprite === this.hoveredNodeSprite) {
                 selectionRing.visible = true;
                 const ringSize = this.getInterpolatedRingSize(currentZoom);
                 selectionRing.clear();
                 selectionRing.circle(0, 0, ringSize);
-                selectionRing.stroke({ 
-                    color: sprite === this.selectedNodeSprite ? COLORS.project : COLORS.textMuted, 
-                    width: 2, 
-                    alpha: 0.6 
+                selectionRing.stroke({
+                    color: sprite === this.selectedNodeSprite ? COLORS.project : COLORS.textMuted,
+                    width: 2,
+                    alpha: 0.6
                 });
             } else {
                 selectionRing.visible = false;

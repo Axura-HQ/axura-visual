@@ -55,7 +55,7 @@ export class InputSystem {
             const x = e.clientX - rect.left;
             const y = e.clientY - rect.top;
             const delta = e.deltaY > 0 ? 0.9 : 1.1;
-            this.camera.setZoom(this.camera.targetZoom * delta, x, y);
+            this.camera.setZoom(this.camera.currentZoom * delta, x, y);
         }, { passive: false });
         
         canvas.addEventListener('pointerdown', (e) => {
