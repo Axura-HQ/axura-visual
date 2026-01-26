@@ -18,7 +18,7 @@ export const MiniCard = React.forwardRef<HTMLDivElement, MiniCardProps>(({ node,
             className="absolute top-0 left-0 w-[140px] -ml-[70px] -mt-[24px] pointer-events-none select-none transition-opacity duration-200"
             style={style}
         >
-            <div className="relative group bg-[#0f1217]/90 backdrop-blur-sm rounded-lg border border-white/10 shadow-lg overflow-hidden">
+            <div className="relative group bg-[#0f1217] rounded-lg border border-white/10 shadow-lg overflow-hidden">
                 {/* Colored left edge */}
                 <div 
                     className="absolute left-0 top-0 bottom-0 w-1" 

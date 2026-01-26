@@ -343,7 +343,7 @@ export class RenderSystem {
         });
     }
 
-    private isNodeFocused(nodeIndex: number): boolean {
+    public isNodeFocused(nodeIndex: number): boolean {
         if (!this.selectedNodeSprite) return true;
         return this.connectedNodes.has(nodeIndex);
     }

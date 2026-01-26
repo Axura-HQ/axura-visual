@@ -249,10 +249,8 @@ export class GraphEngine {
     getWorldTransform() { return this.cameraSystem.getWorldTransform(); }
     get currentZoom() { return this.cameraSystem.currentZoom; }
     get computedGroups() { return this.groupSystem.computedGroups; }
-    isNodeFocusedById(id: string | number) {
-        // Simple proxy for React components if needed
-        const selectedSprite = (this.renderSystem as any).selectedNodeSprite;
-        return selectedSprite?.nodeData?.id === id;
+    isNodeFocusedByIndex(index: number) {
+        return this.renderSystem.isNodeFocused(index);
     }
 
     destroy() {

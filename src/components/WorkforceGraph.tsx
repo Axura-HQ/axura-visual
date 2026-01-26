@@ -63,12 +63,12 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
             const t = engine.getWorldTransform();
             overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
 
-            data.nodes.forEach(node => {
+            data.nodes.forEach((node, index) => {
                 const refs = nodeRefsMap.current.get(node.id);
                 if (refs) {
                     const transform = `translate(${node.x}px, ${node.y}px)`;
                     // This proxy method ensures we can still highlight correctly
-                    const isFocused = engine.isNodeFocusedById(node.id);
+                    const isFocused = engine.isNodeFocusedByIndex(index);
                     const opacity = isFocused ? '1' : '0.15';
 
                     if (refs.mini) {

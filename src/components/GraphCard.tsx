@@ -18,7 +18,7 @@ export const GraphCard = React.forwardRef<HTMLDivElement, GraphCardProps>(({ nod
             className="absolute top-0 left-0 w-[200px] -ml-[100px] -mt-[50px] pointer-events-none select-none transition-opacity duration-200"
             style={style}
         >
-            <div className="relative group bg-[#0f1217]/95 backdrop-blur-md rounded-lg border border-white/10 shadow-xl overflow-hidden">
+            <div className="relative group bg-[#0f1217] rounded-lg border border-white/10 shadow-xl overflow-hidden">
                 {/* Top colored bar */}
                 <div
                     className="h-1 w-full"

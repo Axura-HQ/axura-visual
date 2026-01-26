@@ -1,0 +1,453 @@
+uuid: 486a43f8-5807-4256-b089-a5e2f3d532b2
+projectId: quackgraph-visual
+createdAt: '2026-01-26T09:29:20.193Z'
+gitCommitMsg: >-
+  style: "Remove transparency from card backgrounds in React and PixiJS
+  implementations"
+
+  Updated GraphCard, MiniCard, PixiFullCard, and PixiMiniCard to use fully
+  opaque backgrounds (alpha 1.0) and removed backdrop blur effects.
+promptSummary: >-
+  Make GraphCard and MiniCard (both React and PixiJS versions) fully opaque
+  (non-transparent).
+reasoning:
+  - >-
+    I will modify the background opacity of `GraphCard` (React), `MiniCard`
+    (React), `PixiFullCard` (PixiJS), and `PixiMiniCard` (PixiJS) to make them
+    fully opaque.
+  - '### 1. Update React GraphCard'
+  - Removing opacity modifier `/95` and `backdrop-blur-md`.
+  - '### 2. Update React MiniCard'
+  - Removing opacity modifier `/90` and `backdrop-blur-sm`.
+  - '### 3. Update PixiFullCard'
+  - Setting fill alpha to `1`.
+  - '### 4. Update PixiMiniCard'
+  - Setting fill alpha to `1`.
+operations:
+  - type: write
+    path: src/components/GraphCard.tsx
+    content: |
+      <<<<<<< SEARCH
+                  <div className="relative group bg-[#0f1217]/95 backdrop-blur-md rounded-lg border border-white/10 shadow-xl overflow-hidden">
+      =======
+                  <div className="relative group bg-[#0f1217] rounded-lg border border-white/10 shadow-xl overflow-hidden">
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/components/MiniCard.tsx
+    content: |
+      <<<<<<< SEARCH
+                  <div className="relative group bg-[#0f1217]/90 backdrop-blur-sm rounded-lg border border-white/10 shadow-lg overflow-hidden">
+      =======
+                  <div className="relative group bg-[#0f1217] rounded-lg border border-white/10 shadow-lg overflow-hidden">
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/engine/visuals/PixiFullCard.ts
+    content: |
+      <<<<<<< SEARCH
+          // Bg
+          const bg = new PIXI.Graphics();
+          bg.roundRect(0, 0, w, h, 8);
+          bg.fill({ color: 0x0f1217, alpha: 0.95 });
+      =======
+          // Bg
+          const bg = new PIXI.Graphics();
+          bg.roundRect(0, 0, w, h, 8);
+          bg.fill({ color: 0x0f1217, alpha: 1 });
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/engine/visuals/PixiMiniCard.ts
+    content: |
+      <<<<<<< SEARCH
+          // Bg
+          const bg = new PIXI.Graphics();
+          bg.roundRect(0, 0, w, h, 8);
+          bg.fill({ color: 0x0f1217, alpha: 0.9 });
+      =======
+          // Bg
+          const bg = new PIXI.Graphics();
+          bg.roundRect(0, 0, w, h, 8);
+          bg.fill({ color: 0x0f1217, alpha: 1 });
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+snapshot:
+  src/components/GraphCard.tsx: >
+    import React from 'react';
+
+    import { NodeData } from '../types';
+
+    import { COLORS } from '../utils/constants';
+
+
+    interface GraphCardProps {
+        node: NodeData;
+        style?: React.CSSProperties;
+        scale?: number;
+    }
+
+
+    export const GraphCard = React.forwardRef<HTMLDivElement, GraphCardProps>(({
+    node, style }, ref) => {
+        const colorHex = (COLORS as any)[node.type];
+        const colorString = `#${colorHex.toString(16).padStart(6, '0')}`;
+
+        return (
+            <div
+                ref={ref}
+                className="absolute top-0 left-0 w-[200px] -ml-[100px] -mt-[50px] pointer-events-none select-none transition-opacity duration-200"
+                style={style}
+            >
+                <div className="relative group bg-[#0f1217]/95 backdrop-blur-md rounded-lg border border-white/10 shadow-xl overflow-hidden">
+                    {/* Top colored bar */}
+                    <div
+                        className="h-1 w-full"
+                        style={{ backgroundColor: colorString }}
+                    />
+
+                    <div className="p-3">
+                        <div className="flex justify-between items-start mb-2">
+                            <span
+                                className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                                style={{
+                                    color: colorString,
+                                    backgroundColor: `${colorString}20`
+                                }}
+                            >
+                                {node.type}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                                <span className="text-[8px] text-gray-500 uppercase">{node.status}</span>
+                                <div
+                                    className={`w-2 h-2 rounded-full ${node.status === 'active' ? 'animate-pulse' : ''}`}
+                                    style={{ backgroundColor: colorString }}
+                                />
+                            </div>
+                        </div>
+
+                        <h3 className="text-white font-semibold text-xs leading-tight mb-2 truncate">
+                            {node.name}
+                        </h3>
+
+                        <div className="flex gap-3 mb-2 text-[9px] text-gray-400">
+                            <div>
+                                <span className="text-gray-500">Assignees: </span>
+                                <span className="text-white font-medium">{node.assignees}</span>
+                            </div>
+                            <div>
+                                <span className="text-gray-500">P</span>
+                                <span className="text-white font-medium">{node.priority}</span>
+                            </div>
+                            <div>
+                                <span className="text-white font-medium">{node.progress}%</span>
+                            </div>
+                        </div>
+
+                        <div className="relative h-1 w-full bg-gray-800/50 rounded-full overflow-hidden">
+                            <div
+                                className="absolute top-0 left-0 h-full rounded-full"
+                                style={{
+                                    width: `${node.progress}%`,
+                                    backgroundColor: colorString
+                                }}
+                            />
+                        </div>
+                    </div>
+                </div>
+            </div>
+        );
+    });
+
+    GraphCard.displayName = 'GraphCard';
+  src/components/MiniCard.tsx: >
+    import React from 'react';
+
+    import { NodeData } from '../types';
+
+    import { COLORS } from '../utils/constants';
+
+    import { getTypeIcon } from '../utils/helpers';
+
+
+    interface MiniCardProps {
+        node: NodeData;
+        style?: React.CSSProperties;
+    }
+
+
+    export const MiniCard = React.forwardRef<HTMLDivElement, MiniCardProps>(({
+    node, style }, ref) => {
+        const colorHex = (COLORS as any)[node.type];
+        const colorString = `#${colorHex.toString(16).padStart(6, '0')}`;
+
+        return (
+            <div
+                ref={ref}
+                className="absolute top-0 left-0 w-[140px] -ml-[70px] -mt-[24px] pointer-events-none select-none transition-opacity duration-200"
+                style={style}
+            >
+                <div className="relative group bg-[#0f1217]/90 backdrop-blur-sm rounded-lg border border-white/10 shadow-lg overflow-hidden">
+                    {/* Colored left edge */}
+                    <div 
+                        className="absolute left-0 top-0 bottom-0 w-1" 
+                        style={{ backgroundColor: colorString }} 
+                    />
+                    
+                    <div className="px-3 py-2 pl-4 flex items-center gap-2">
+                        {/* Icon */}
+                        <div 
+                            className="text-lg leading-none"
+                            style={{ color: colorString }}
+                        >
+                            {getTypeIcon(node.type)}
+                        </div>
+                        
+                        {/* Content */}
+                        <div className="flex-1 min-w-0">
+                            <div className="text-white text-xs font-medium truncate leading-tight">
+                                {node.name}
+                            </div>
+                            <div 
+                                className="text-[9px] font-mono uppercase tracking-wider mt-0.5"
+                                style={{ color: colorString }}
+                            >
+                                {node.type}
+                            </div>
+                        </div>
+                        
+                        {/* Status dot */}
+                        <div 
+                            className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${node.status === 'active' ? 'animate-pulse' : ''}`}
+                            style={{ backgroundColor: colorString }}
+                        />
+                    </div>
+                </div>
+            </div>
+        );
+    });
+
+    MiniCard.displayName = 'MiniCard';
+  src/engine/visuals/PixiFullCard.ts: >-
+    import * as PIXI from 'pixi.js';
+
+    import { NodeData } from '../../types';
+
+    import { COLORS } from '../../utils/constants';
+
+    import { truncate } from '../../utils/helpers';
+
+
+    const BASE_STYLE = { fontFamily: 'Inter, system-ui, sans-serif' };
+
+    const TAG_STYLE = { ...BASE_STYLE, fontSize: 9, fontWeight: 'bold' as const,
+    letterSpacing: 1 };
+
+    const STATUS_STYLE = { ...BASE_STYLE, fontSize: 8, fill: 0x6b7280 };
+
+    const NAME_STYLE = { ...BASE_STYLE, fontSize: 12, fontWeight: '600' as
+    const, fill: 0xffffff };
+
+    const LABEL_STYLE = { ...BASE_STYLE, fontSize: 9, fill: 0x6b7280 };
+
+    const VALUE_STYLE = { ...BASE_STYLE, fontSize: 9, fill: 0xffffff,
+    fontWeight: '500' as const };
+
+
+    export function createPixiFullCard(node: NodeData): PIXI.Container {
+        const c = new PIXI.Container();
+        // Match GraphCard.tsx: w-[200px] -ml-[100px] -mt-[50px]
+        const w = 200;
+        const h = 100;
+        c.pivot.set(w/2, h/2);
+        
+        const colorHex = (COLORS as any)[node.type];
+        
+        // Bg
+        const bg = new PIXI.Graphics();
+        bg.roundRect(0, 0, w, h, 8);
+        bg.fill({ color: 0x0f1217, alpha: 0.95 });
+        bg.stroke({ color: 0xffffff, alpha: 0.1, width: 1 });
+        c.addChild(bg);
+        
+        // Top Bar
+        const topBar = new PIXI.Graphics();
+        topBar.rect(0, 0, w, 4);
+        topBar.fill({ color: colorHex });
+        // mask for top corners
+        const mask = new PIXI.Graphics();
+        mask.roundRect(0, 0, w, h, 8);
+        mask.fill(0xffffff);
+        topBar.mask = mask;
+        c.addChild(mask);
+        c.addChild(topBar);
+        
+        // Tag (Type)
+        const tagBg = new PIXI.Graphics();
+        tagBg.roundRect(12, 14, 50, 16, 4);
+        tagBg.fill({ color: colorHex, alpha: 0.2 });
+        c.addChild(tagBg);
+        
+        const tagText = new PIXI.Text({
+            text: node.type.toUpperCase(),
+            style: { ...TAG_STYLE, fill: colorHex },
+            resolution: window.devicePixelRatio * 2
+        });
+        tagText.anchor.set(0.5);
+        tagText.position.set(12 + 25, 14 + 8);
+        c.addChild(tagText);
+        
+        // Status
+        const statusText = new PIXI.Text({
+            text: node.status.toUpperCase(),
+            style: STATUS_STYLE,
+            resolution: window.devicePixelRatio * 2
+        });
+        statusText.anchor.set(1, 0.5);
+        statusText.position.set(w - 24, 22);
+        c.addChild(statusText);
+        
+        const statusDot = new PIXI.Graphics();
+        statusDot.circle(w - 16, 22, 4);
+        statusDot.fill({ color: colorHex });
+        c.addChild(statusDot);
+        
+        // Name
+        const name = new PIXI.Text({
+            text: truncate(node.name, 25),
+            style: NAME_STYLE,
+            resolution: window.devicePixelRatio * 2
+        });
+        name.position.set(12, 40);
+        c.addChild(name);
+        
+        // Stats Row
+        // Assignees
+        const l1 = new PIXI.Text({ text: 'Assignees:', style: LABEL_STYLE, resolution: window.devicePixelRatio * 2 });
+        l1.position.set(12, 65);
+        const v1 = new PIXI.Text({ text: String(node.assignees), style: VALUE_STYLE, resolution: window.devicePixelRatio * 2 });
+        v1.position.set(l1.x + l1.width + 4, 65);
+        c.addChild(l1); c.addChild(v1);
+        
+        // Priority
+        const l2 = new PIXI.Text({ text: 'P', style: LABEL_STYLE, resolution: window.devicePixelRatio * 2 });
+        l2.position.set(v1.x + v1.width + 12, 65);
+        const v2 = new PIXI.Text({ text: String(node.priority), style: VALUE_STYLE, resolution: window.devicePixelRatio * 2 });
+        v2.position.set(l2.x + l2.width + 2, 65);
+        c.addChild(l2); c.addChild(v2);
+
+        // Progress Text
+        const v3 = new PIXI.Text({ text: `${node.progress}%`, style: VALUE_STYLE, resolution: window.devicePixelRatio * 2 });
+        v3.anchor.set(1, 0);
+        v3.position.set(w - 12, 65);
+        c.addChild(v3);
+        
+        // Progress Bar
+        const barBg = new PIXI.Graphics();
+        barBg.roundRect(12, 85, w - 24, 4, 2);
+        barBg.fill({ color: 0x374151, alpha: 0.5 });
+        c.addChild(barBg);
+        
+        const barFill = new PIXI.Graphics();
+        barFill.roundRect(12, 85, (w - 24) * (node.progress / 100), 4, 2);
+        barFill.fill({ color: colorHex });
+        c.addChild(barFill);
+
+        return c;
+    }
+  src/engine/visuals/PixiMiniCard.ts: >-
+    import * as PIXI from 'pixi.js';
+
+    import { NodeData } from '../../types';
+
+    import { COLORS } from '../../utils/constants';
+
+    import { getTypeIcon, truncate } from '../../utils/helpers';
+
+
+    // Reuse styles to reduce memory overhead
+
+    const BASE_TEXT_STYLE = {
+        fontFamily: 'Inter, system-ui, sans-serif',
+    };
+
+
+    const ICON_STYLE = { ...BASE_TEXT_STYLE, fontSize: 18 };
+
+    const NAME_STYLE = { ...BASE_TEXT_STYLE, fontSize: 12, fontWeight: '500' as
+    const, fill: 0xffffff };
+
+    const TYPE_STYLE = { fontFamily: 'SF Mono, monospace', fontSize: 9,
+    letterSpacing: 1 };
+
+
+    export function createPixiMiniCard(node: NodeData): PIXI.Container {
+        const c = new PIXI.Container();
+        // Match MiniCard.tsx styling: w-[140px] -ml-[70px] -mt-[24px]
+        const w = 140;
+        const h = 48;
+        c.pivot.set(w / 2, h / 2);
+        
+        const colorHex = (COLORS as any)[node.type];
+        
+        // Bg
+        const bg = new PIXI.Graphics();
+        bg.roundRect(0, 0, w, h, 8);
+        bg.fill({ color: 0x0f1217, alpha: 0.9 });
+        bg.stroke({ color: 0xffffff, alpha: 0.1, width: 1 });
+        c.addChild(bg);
+        
+        // Left Edge
+        const edge = new PIXI.Graphics();
+        edge.rect(0, 0, 4, h); // w-1
+        edge.fill({ color: colorHex });
+        // mask to round corners
+        const mask = new PIXI.Graphics();
+        mask.roundRect(0, 0, w, h, 8);
+        mask.fill(0xffffff);
+        edge.mask = mask;
+        c.addChild(mask);
+        c.addChild(edge);
+        
+        // Icon
+        const icon = new PIXI.Text({
+            text: getTypeIcon(node.type),
+            style: { ...ICON_STYLE, fill: colorHex },
+            resolution: window.devicePixelRatio * 2
+        });
+        icon.position.set(16, h/2 - 9); // pl-4 (16px) + gap
+        c.addChild(icon);
+        
+        // Name
+        const name = new PIXI.Text({
+            text: truncate(node.name, 15),
+            style: NAME_STYLE,
+            resolution: window.devicePixelRatio * 2
+        });
+        name.position.set(38, 8);
+        c.addChild(name);
+        
+        // Type Label
+        const type = new PIXI.Text({
+            text: node.type.toUpperCase(),
+            style: { ...TYPE_STYLE, fill: colorHex },
+            resolution: window.devicePixelRatio * 2
+        });
+        type.position.set(38, 26);
+        c.addChild(type);
+        
+        // Status Dot
+        const dot = new PIXI.Graphics();
+        dot.circle(w - 12, h/2, 3);
+        dot.fill({ color: colorHex });
+        c.addChild(dot);
+        
+        return c;
+    }
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 79

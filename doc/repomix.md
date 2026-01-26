@@ -9,7 +9,6 @@ src/
     GraphControls.tsx
     GraphOverlay.tsx
     MiniCard.tsx
-    Minimap.tsx
     WorkforceGraph.tsx
     ZoomControls.tsx
   engine/
@@ -23,8 +22,6 @@ src/
       PixiFullCard.ts
       PixiMiniCard.ts
     GraphEngine.ts
-  hooks/
-    useMinimap.ts
   store/
     graphStore.ts
   utils/
@@ -46,38 +43,6 @@ vite.config.ts
 ```
 
 # Files
-
-## File: src/components/controls/PhysicsSlider.tsx
-```typescript
-import React from 'react';
-
-interface PhysicsSliderProps {
-    label: string;
-    value: number;
-    min: number;
-    max: number;
-    step: number;
-    onChange: (val: number) => void;
-}
-
-export const PhysicsSlider: React.FC<PhysicsSliderProps> = ({ label, value, min, max, step, onChange }) => (
-    <div className="space-y-1">
-        <div className="flex justify-between text-[10px] text-gray-400 font-medium">
-            <span>{label}</span>
-            <span className="font-mono text-white">{value.toFixed(2)}</span>
-        </div>
-        <input
-            type="range"
-            min={min}
-            max={max}
-            step={step}
-            value={value}
-            onChange={(e) => onChange(parseFloat(e.target.value))}
-            className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:bg-graph-teal [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:transition-transform [&::-webkit-slider-thumb]:hover:scale-125 touch-action-none"
-        />
-    </div>
-);
-```
 
 ## File: src/components/GraphCard.tsx
 ```typescript
@@ -1206,147 +1171,6 @@ export function createPixiMiniCard(node: NodeData): PIXI.Container {
 }
 ```
 
-## File: src/hooks/useMinimap.ts
-```typescript
-import { useEffect, useRef, useState } from 'react';
-import { COLORS } from '../utils/constants';
-import { useGraphStore } from '../store/graphStore';
-
-export const useMinimap = (expanded: boolean) => {
-    const data = useGraphStore(state => state.data);
-    const engine = useGraphStore(state => state.engine);
-    
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    const animationRef = useRef<number>();
-    
-    const [position, setPosition] = useState({ x: 0, y: 0 });
-    const minimapDragStart = useRef({ x: 0, y: 0 });
-    const positionStart = useRef({ x: 0, y: 0 });
-    
-    const transformRef = useRef<{
-        scale: number;
-        offsetX: number;
-        offsetY: number;
-        bounds: { minX: number; minY: number; maxX: number; maxY: number };
-    }>({ scale: 1, offsetX: 0, offsetY: 0, bounds: { minX: 0, minY: 0, maxX: 0, maxY: 0 } });
-    
-    useEffect(() => {
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-        
-        const width = expanded ? 300 : 200;
-        const height = expanded ? 200 : 150;
-        
-        canvas.width = width * window.devicePixelRatio;
-        canvas.height = height * window.devicePixelRatio;
-        canvas.style.width = `${width}px`;
-        canvas.style.height = `${height}px`;
-        
-        ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
-        
-        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        if (data.nodes.length > 0) {
-            data.nodes.forEach(node => {
-                minX = Math.min(minX, node.x);
-                minY = Math.min(minY, node.y);
-                maxX = Math.max(maxX, node.x);
-                maxY = Math.max(maxY, node.y);
-            });
-        } else {
-            minX = -100; minY = -100; maxX = 100; maxY = 100;
-        }
-        
-        const padding = 50;
-        const contentWidth = maxX - minX + padding * 2;
-        const contentHeight = maxY - minY + padding * 2;
-        const margin = 20;
-        const scale = Math.min((width - margin * 2) / contentWidth, (height - margin * 2) / contentHeight);
-        
-        const offsetX = (width - contentWidth * scale) / 2 - minX * scale + padding * scale;
-        const offsetY = (height - contentHeight * scale) / 2 - minY * scale + padding * scale;
-        
-        transformRef.current = { scale, offsetX, offsetY, bounds: { minX, minY, maxX, maxY } };
-        
-        const render = () => {
-            ctx.clearRect(0, 0, width, height);
-            ctx.fillStyle = 'rgba(10, 12, 15, 0.5)';
-            ctx.fillRect(0, 0, width, height);
-            
-            data.nodes.forEach(node => {
-                const cx = node.x * scale + offsetX;
-                const cy = node.y * scale + offsetY;
-                if (cx < -5 || cx > width + 5 || cy < -5 || cy > height + 5) return;
-                
-                const colorHex = (COLORS as any)[node.type];
-                const colorString = `#${colorHex.toString(16).padStart(6, '0')}`;
-                ctx.beginPath();
-                ctx.arc(cx, cy, expanded ? 3 : 2, 0, Math.PI * 2);
-                ctx.fillStyle = colorString;
-                ctx.fill();
-            });
-            
-            if (engine && engine.app.renderer) {
-                const wt = engine.getWorldTransform();
-                const vpX = (-wt.x / wt.scale) * scale + offsetX;
-                const vpY = (-wt.y / wt.scale) * scale + offsetY;
-                const vpW = (engine.app.screen.width / wt.scale) * scale;
-                const vpH = (engine.app.screen.height / wt.scale) * scale;
-                
-                ctx.strokeStyle = '#38bdba';
-                ctx.lineWidth = 1.5;
-                ctx.strokeRect(vpX, vpY, vpW, vpH);
-                ctx.fillStyle = 'rgba(56, 189, 186, 0.1)';
-                ctx.fillRect(vpX, vpY, vpW, vpH);
-            }
-            animationRef.current = requestAnimationFrame(render);
-        };
-        render();
-        return () => { if (animationRef.current) cancelAnimationFrame(animationRef.current); };
-    }, [data, engine, expanded]);
-
-    // Handlers... (drag, pan) - condensed for brevity but functional
-    const handleMinimapMouseDown = (e: React.MouseEvent) => {
-        minimapDragStart.current = { x: e.clientX, y: e.clientY };
-        positionStart.current = { ...position };
-        const mm = (ev: MouseEvent) => {
-            setPosition({
-                x: positionStart.current.x + (ev.clientX - minimapDragStart.current.x),
-                y: positionStart.current.y + (ev.clientY - minimapDragStart.current.y)
-            });
-        };
-        const mu = () => { window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); };
-        window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu);
-    };
-
-    const handleCanvasMouseDown = (e: React.MouseEvent) => {
-        if (!engine) return;
-        const start = { x: e.clientX, y: e.clientY };
-        const wStart = engine.getWorldTransform();
-        const mm = (ev: MouseEvent) => {
-            const dx = (ev.clientX - start.x) / transformRef.current.scale;
-            const dy = (ev.clientY - start.y) / transformRef.current.scale;
-            engine.worldContainer.x = wStart.x - dx * engine.currentZoom;
-            engine.worldContainer.y = wStart.y - dy * engine.currentZoom;
-        };
-        const mu = (ev: MouseEvent) => {
-            window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu);
-            if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 5) {
-                const rect = canvasRef.current!.getBoundingClientRect();
-                const wx = (ev.clientX - rect.left - transformRef.current.offsetX) / transformRef.current.scale;
-                const wy = (ev.clientY - rect.top - transformRef.current.offsetY) / transformRef.current.scale;
-                engine.panTo(wx, wy);
-            }
-        };
-        window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu);
-    };
-
-    return { canvasRef, position, handleMinimapMouseDown, handleCanvasMouseDown };
-};
-```
-
 ## File: src/utils/mockData.ts
 ```typescript
 import { GraphData, NodeData, EdgeData, GroupData } from '../types';
@@ -1413,27 +1237,6 @@ export const generateGraphData = (): GraphData => {
     
     return { nodes, edges, groups };
 };
-```
-
-## File: src/index.css
-```css
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
-
-html, body, #root {
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  overscroll-behavior: none;
-  background-color: #0a0c0f;
-}
-
-canvas {
-  display: block;
-}
 ```
 
 ## File: index.html
@@ -1637,182 +1440,36 @@ export default defineConfig({
 });
 ```
 
-## File: src/components/controls/GraphInspector.tsx
+## File: src/components/controls/PhysicsSlider.tsx
 ```typescript
 import React from 'react';
-import { Sliders, X, RotateCcw, ChevronRight, Zap, Cpu } from 'lucide-react';
-import { PhysicsConfig, GroupingField, RenderMode } from '../../types';
-import { PhysicsSlider } from './PhysicsSlider';
 
-interface GraphInspectorProps {
-    isOpen: boolean;
-    onClose: () => void;
-    isGroupingEnabled: boolean;
-    toggleGrouping: () => void;
-    groupingField: GroupingField;
-    setGroupingField: (field: GroupingField) => void;
-    renderMode: RenderMode;
-    setRenderMode: (mode: RenderMode) => void;
-    physics: PhysicsConfig;
-    handlePhysicsChange: (key: keyof PhysicsConfig, value: number) => void;
-    resetPhysics: () => void;
+interface PhysicsSliderProps {
+    label: string;
+    value: number;
+    min: number;
+    max: number;
+    step: number;
+    onChange: (val: number) => void;
 }
 
-export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
-    return (
-        <div
-            className={`fixed z-40 bg-[#0f1217]/95 backdrop-blur-xl border-white/10 transition-transform duration-300 ease-out flex flex-col
-                /* Mobile: Bottom Sheet logic */
-                bottom-0 left-0 w-full h-[75vh] rounded-t-2xl border-t border-r-0
-                ${props.isOpen ? 'translate-y-0 shadow-[0_-8px_30px_rgba(0,0,0,0.5)]' : 'translate-y-full'}
-                
-                /* Desktop: Left Sidebar logic (overrides mobile) */
-                md:top-0 md:bottom-auto md:h-full md:w-[320px] md:rounded-none md:border-r md:border-t-0
-                md:translate-y-0
-                ${props.isOpen ? 'md:translate-x-0' : 'md:-translate-x-full'}
-            `}
-        >
-            {/* Mobile Drag Handle (Click to close) */}
-            <div className="md:hidden w-full flex justify-center pt-3 pb-1 cursor-pointer active:opacity-70" onClick={props.onClose}>
-                <div className="w-12 h-1.5 rounded-full bg-white/20" />
-            </div>
-
-            <div className="p-4 border-b border-white/10 flex justify-between items-center bg-black/20">
-                <h2 className="text-white font-bold text-sm tracking-wider uppercase flex items-center gap-2">
-                    <Sliders size={14} className="text-graph-teal" />
-                    Graph Inspector
-                </h2>
-                <button onClick={props.onClose} className="text-white/30 hover:text-white transition-colors">
-                    <X size={16} />
-                </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar">
-                {/* Render Mode Section */}
-                <div className="space-y-3">
-                    <div className="flex justify-between items-center">
-                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Rendering Engine</label>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 bg-white/5 p-1 rounded-lg">
-                        <button
-                            onClick={() => props.setRenderMode('react')}
-                            className={`flex items-center justify-center gap-2 py-2 rounded text-[10px] font-bold transition-all ${
-                                props.renderMode === 'react'
-                                    ? 'bg-graph-teal text-black shadow-lg'
-                                    : 'text-gray-400 hover:text-white'
-                            }`}
-                        >
-                            <Cpu size={12} /> REACT
-                        </button>
-                        <button
-                            onClick={() => props.setRenderMode('pixi')}
-                            className={`flex items-center justify-center gap-2 py-2 rounded text-[10px] font-bold transition-all ${
-                                props.renderMode === 'pixi'
-                                    ? 'bg-graph-amber text-black shadow-lg'
-                                    : 'text-gray-400 hover:text-white'
-                            }`}
-                        >
-                            <Zap size={12} /> GPU / PIXI
-                        </button>
-                    </div>
-                </div>
-
-                <div className="h-px bg-white/10" />
-
-                {/* Grouping Section */}
-                <div className="space-y-3">
-                    <div className="flex justify-between items-center">
-                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Grouping</label>
-                        <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isGroupingEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`} onClick={props.toggleGrouping}>
-                            <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isGroupingEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
-                        </div>
-                    </div>
-
-                    {props.isGroupingEnabled && (
-                        <div className="grid grid-cols-2 gap-2">
-                            {(['groupId', 'type', 'status', 'priority'] as GroupingField[]).map(field => (
-                                <button
-                                    key={field}
-                                    onClick={() => props.setGroupingField(field)}
-                                    className={`px-3 py-2 rounded border text-[11px] font-mono transition-all text-left flex items-center justify-between ${
-                                        props.groupingField === field
-                                            ? 'bg-graph-teal/20 border-graph-teal text-graph-teal'
-                                            : 'bg-white/5 border-white/5 text-gray-400 hover:border-white/20'
-                                    }`}
-                                >
-                                    <span className="capitalize">{field === 'groupId' ? 'Default' : field}</span>
-                                    {props.groupingField === field && <ChevronRight size={12} />}
-                                </button>
-                            ))}
-                        </div>
-                    )}
-                </div>
-
-                <div className="h-px bg-white/10" />
-
-                {/* Physics Section */}
-                <div className="space-y-5">
-                    <div className="flex justify-between items-center">
-                        <label className="text-[10px] uppercase font-bold text-graph-amber tracking-widest">Physics Engine</label>
-                        <button
-                            onClick={props.resetPhysics}
-                            className="text-[9px] text-white/30 hover:text-white flex items-center gap-1 uppercase tracking-wider"
-                        >
-                            <RotateCcw size={10} /> Reset
-                        </button>
-                    </div>
-
-                    <PhysicsSlider
-                        label="Gravity"
-                        value={props.physics.gravity}
-                        min={0} max={2} step={0.1}
-                        onChange={(v) => props.handlePhysicsChange('gravity', v)}
-                    />
-                    <PhysicsSlider
-                        label="Repulsion"
-                        value={props.physics.repulsion}
-                        min={0} max={2} step={0.1}
-                        onChange={(v) => props.handlePhysicsChange('repulsion', v)}
-                    />
-                    <PhysicsSlider
-                        label="Collision Radius"
-                        value={props.physics.collisionRadius}
-                        min={20} max={250} step={5}
-                        onChange={(v) => props.handlePhysicsChange('collisionRadius', v)}
-                    />
-                    <PhysicsSlider
-                        label="Friction (Decay)"
-                        value={props.physics.friction}
-                        min={0.5} max={0.99} step={0.01}
-                        onChange={(v) => props.handlePhysicsChange('friction', v)}
-                    />
-                    <PhysicsSlider
-                        label="Group Force"
-                        value={props.physics.groupingForce}
-                        min={0} max={1} step={0.05}
-                        onChange={(v) => props.handlePhysicsChange('groupingForce', v)}
-                    />
-                    <PhysicsSlider
-                        label="Group Distance"
-                        value={props.physics.groupDistance}
-                        min={50} max={1000} step={50}
-                        onChange={(v) => props.handlePhysicsChange('groupDistance', v)}
-                    />
-                    <PhysicsSlider
-                        label="Orbit Speed"
-                        value={props.physics.orbitSpeed ?? 1.0}
-                        min={0} max={5} step={0.1}
-                        onChange={(v) => props.handlePhysicsChange('orbitSpeed', v)}
-                    />
-                </div>
-            </div>
-
-            <div className="p-3 border-t border-white/10 bg-black/20 text-[10px] text-gray-500 font-mono text-center">
-                Workforce Graph v2.0 • WebGL + PixiJS
-            </div>
+export const PhysicsSlider: React.FC<PhysicsSliderProps> = ({ label, value, min, max, step, onChange }) => (
+    <div className="space-y-1">
+        <div className="flex justify-between text-[10px] text-gray-400 font-medium">
+            <span>{label}</span>
+            <span className="font-mono text-white">{value.toFixed(2)}</span>
         </div>
-    );
-};
+        <input
+            type="range"
+            min={min}
+            max={max}
+            step={step}
+            value={value}
+            onChange={(e) => onChange(parseFloat(e.target.value))}
+            className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:bg-graph-teal [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:transition-transform [&::-webkit-slider-thumb]:hover:scale-125 touch-action-none"
+        />
+    </div>
+);
 ```
 
 ## File: src/engine/systems/RenderSystem.ts
@@ -2284,55 +1941,201 @@ export function getConvexHull(points: {x: number, y: number}[]): {x: number, y: 
 }
 ```
 
-## File: src/components/ZoomControls.tsx
+## File: src/index.css
+```css
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background-color: #0a0c0f;
+}
+
+canvas {
+  display: block;
+}
+```
+
+## File: src/components/controls/GraphInspector.tsx
 ```typescript
 import React from 'react';
-import { useGraphStore } from '../store/graphStore';
+import { Sliders, X, RotateCcw, ChevronRight, Zap, Cpu } from 'lucide-react';
+import { PhysicsConfig, GroupingField, RenderMode } from '../../types';
+import { PhysicsSlider } from './PhysicsSlider';
 
-export const ZoomControls: React.FC = () => {
-    const currentLevelDef = useGraphStore(state => state.currentLevelDef);
-    const zoomIn = useGraphStore(state => state.zoomIn);
-    const zoomOut = useGraphStore(state => state.zoomOut);
-    const fitView = useGraphStore(state => state.fitView);
+interface GraphInspectorProps {
+    isOpen: boolean;
+    onClose: () => void;
+    isGroupingEnabled: boolean;
+    toggleGrouping: () => void;
+    groupingField: GroupingField;
+    setGroupingField: (field: GroupingField) => void;
+    renderMode: RenderMode;
+    setRenderMode: (mode: RenderMode) => void;
+    physics: PhysicsConfig;
+    handlePhysicsChange: (key: keyof PhysicsConfig, value: number) => void;
+    resetPhysics: () => void;
+}
 
+export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
     return (
-        <>
-            {/* Info Box: Top-Right on Mobile, Bottom-Left on Desktop */}
-            <div className="fixed top-4 right-4 md:top-auto md:bottom-6 md:left-6 bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg transition-all">
-                <div className="text-sm font-bold text-graph-text mb-1">{currentLevelDef.name}</div>
-                <div className="text-[10px] text-graph-muted">Detail Level</div>
+        <div
+            className={`fixed z-40 bg-[#0f1217]/95 backdrop-blur-xl border-white/10 transition-transform duration-300 ease-out flex flex-col
+                /* Mobile: Bottom Sheet logic */
+                bottom-0 left-0 w-full h-[75vh] rounded-t-2xl border-t border-r-0
+                ${props.isOpen ? 'translate-y-0 shadow-[0_-8px_30px_rgba(0,0,0,0.5)]' : 'translate-y-full'}
+                
+                /* Desktop: Left Sidebar logic (overrides mobile) */
+                md:top-0 md:bottom-auto md:h-full md:w-[320px] md:rounded-none md:border-r md:border-t-0
+                md:translate-y-0
+                ${props.isOpen ? 'md:translate-x-0' : 'md:-translate-x-full'}
+            `}
+        >
+            {/* Mobile Drag Handle (Click to close) */}
+            <div className="md:hidden w-full flex justify-center pt-3 pb-1 cursor-pointer active:opacity-70" onClick={props.onClose}>
+                <div className="w-12 h-1.5 rounded-full bg-white/20" />
             </div>
 
-            {/* Zoom Buttons: Bottom-Right on Mobile (larger), Center-Right on Desktop */}
-            <div className="fixed bottom-8 right-4 md:bottom-auto md:top-1/2 md:right-6 md:-translate-y-1/2 bg-graph-panel border border-graph-teal/20 rounded-lg p-2 z-50 backdrop-blur-sm flex flex-col gap-2 shadow-lg transition-all">
-                <button 
-                    onClick={zoomIn}
-                    className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
-                    aria-label="Zoom In"
-                >
-                    +
-                </button>
-                <button 
-                    onClick={zoomOut}
-                    className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
-                    aria-label="Zoom Out"
-                >
-                    −
-                </button>
-                <button 
-                    onClick={fitView}
-                    className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
-                    aria-label="Fit View"
-                >
-                    ◎
+            <div className="p-4 border-b border-white/10 flex justify-between items-center bg-black/20">
+                <h2 className="text-white font-bold text-sm tracking-wider uppercase flex items-center gap-2">
+                    <Sliders size={14} className="text-graph-teal" />
+                    Graph Inspector
+                </h2>
+                <button onClick={props.onClose} className="text-white/30 hover:text-white transition-colors">
+                    <X size={16} />
                 </button>
             </div>
-            
-            <div id="focus-hint" className="fixed top-20 left-1/2 -translate-x-1/2 md:top-6 bg-graph-panel border border-graph-amber/30 rounded-lg px-5 py-2.5 text-graph-amber text-[11px] tracking-wider backdrop-blur-sm z-50 opacity-0 transition-opacity duration-300 pointer-events-none whitespace-nowrap">
-                <span className="md:hidden">Pinch to zoom • Drag to pan</span>
-                <span className="hidden md:inline">Scroll to zoom • Drag to pan • Click node to focus</span>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar">
+                {/* Render Mode Section */}
+                <div className="space-y-3">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Rendering Engine</label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 bg-white/5 p-1 rounded-lg">
+                        <button
+                            onClick={() => props.setRenderMode('react')}
+                            className={`flex items-center justify-center gap-2 py-2 rounded text-[10px] font-bold transition-all ${
+                                props.renderMode === 'react'
+                                    ? 'bg-graph-teal text-black shadow-lg'
+                                    : 'text-gray-400 hover:text-white'
+                            }`}
+                        >
+                            <Cpu size={12} /> REACT
+                        </button>
+                        <button
+                            onClick={() => props.setRenderMode('pixi')}
+                            className={`flex items-center justify-center gap-2 py-2 rounded text-[10px] font-bold transition-all ${
+                                props.renderMode === 'pixi'
+                                    ? 'bg-graph-amber text-black shadow-lg'
+                                    : 'text-gray-400 hover:text-white'
+                            }`}
+                        >
+                            <Zap size={12} /> GPU / PIXI
+                        </button>
+                    </div>
+                </div>
+
+                <div className="h-px bg-white/10" />
+
+                {/* Grouping Section */}
+                <div className="space-y-3">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Grouping</label>
+                        <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isGroupingEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`} onClick={props.toggleGrouping}>
+                            <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isGroupingEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                        </div>
+                    </div>
+
+                    {props.isGroupingEnabled && (
+                        <div className="grid grid-cols-2 gap-2">
+                            {(['groupId', 'type', 'status', 'priority'] as GroupingField[]).map(field => (
+                                <button
+                                    key={field}
+                                    onClick={() => props.setGroupingField(field)}
+                                    className={`px-3 py-2 rounded border text-[11px] font-mono transition-all text-left flex items-center justify-between ${
+                                        props.groupingField === field
+                                            ? 'bg-graph-teal/20 border-graph-teal text-graph-teal'
+                                            : 'bg-white/5 border-white/5 text-gray-400 hover:border-white/20'
+                                    }`}
+                                >
+                                    <span className="capitalize">{field === 'groupId' ? 'Default' : field}</span>
+                                    {props.groupingField === field && <ChevronRight size={12} />}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </div>
+
+                <div className="h-px bg-white/10" />
+
+                {/* Physics Section */}
+                <div className="space-y-5">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-graph-amber tracking-widest">Physics Engine</label>
+                        <button
+                            onClick={props.resetPhysics}
+                            className="text-[9px] text-white/30 hover:text-white flex items-center gap-1 uppercase tracking-wider"
+                        >
+                            <RotateCcw size={10} /> Reset
+                        </button>
+                    </div>
+
+                    <PhysicsSlider
+                        label="Gravity"
+                        value={props.physics.gravity}
+                        min={0} max={2} step={0.1}
+                        onChange={(v) => props.handlePhysicsChange('gravity', v)}
+                    />
+                    <PhysicsSlider
+                        label="Repulsion"
+                        value={props.physics.repulsion}
+                        min={0} max={2} step={0.1}
+                        onChange={(v) => props.handlePhysicsChange('repulsion', v)}
+                    />
+                    <PhysicsSlider
+                        label="Collision Radius"
+                        value={props.physics.collisionRadius}
+                        min={20} max={250} step={5}
+                        onChange={(v) => props.handlePhysicsChange('collisionRadius', v)}
+                    />
+                    <PhysicsSlider
+                        label="Friction (Decay)"
+                        value={props.physics.friction}
+                        min={0.5} max={0.99} step={0.01}
+                        onChange={(v) => props.handlePhysicsChange('friction', v)}
+                    />
+                    <PhysicsSlider
+                        label="Group Force"
+                        value={props.physics.groupingForce}
+                        min={0} max={1} step={0.05}
+                        onChange={(v) => props.handlePhysicsChange('groupingForce', v)}
+                    />
+                    <PhysicsSlider
+                        label="Group Distance"
+                        value={props.physics.groupDistance}
+                        min={50} max={1000} step={50}
+                        onChange={(v) => props.handlePhysicsChange('groupDistance', v)}
+                    />
+                    <PhysicsSlider
+                        label="Orbit Speed"
+                        value={props.physics.orbitSpeed ?? 1.0}
+                        min={0} max={5} step={0.1}
+                        onChange={(v) => props.handlePhysicsChange('orbitSpeed', v)}
+                    />
+                </div>
             </div>
-        </>
+
+            <div className="p-3 border-t border-white/10 bg-black/20 text-[10px] text-gray-500 font-mono text-center">
+                Workforce Graph v2.0 • WebGL + PixiJS
+            </div>
+        </div>
     );
 };
 ```
@@ -2367,70 +2170,55 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 );
 ```
 
-## File: src/components/Minimap.tsx
+## File: src/components/ZoomControls.tsx
 ```typescript
-import React, { useEffect, useState } from 'react';
-import { Map, ChevronsLeft, ChevronsRight, GripVertical, X } from 'lucide-react';
-import { useMinimap } from '../hooks/useMinimap';
+import React from 'react';
+import { useGraphStore } from '../store/graphStore';
 
-export const Minimap: React.FC = () => {
-    const [expanded, setExpanded] = useState(false);
-    const [isVisible, setIsVisible] = useState(true);
-    const { canvasRef, position, handleMinimapMouseDown, handleCanvasMouseDown } = useMinimap(expanded);
-    
-    useEffect(() => {
-        if (window.innerWidth < 768) setIsVisible(false);
-    }, []);
-
-    if (!isVisible) {
-        return (
-            <button
-                onClick={() => setIsVisible(true)}
-                className="absolute top-4 right-4 md:top-20 md:right-6 z-40 bg-[#0f1217]/95 backdrop-blur-md border border-[#38bdba]/30 rounded-lg p-2 text-[#38bdba] hover:bg-[#38bdba]/10 hover:border-[#38bdba]/50 transition-all shadow-lg active:scale-95"
-            >
-                <Map size={24} />
-            </button>
-        );
-    }
+export const ZoomControls: React.FC = () => {
+    const currentLevelDef = useGraphStore(state => state.currentLevelDef);
+    const zoomIn = useGraphStore(state => state.zoomIn);
+    const zoomOut = useGraphStore(state => state.zoomOut);
+    const fitView = useGraphStore(state => state.fitView);
 
     return (
-        <div 
-            className={`absolute top-4 right-4 md:top-20 md:right-6 z-40 flex flex-col items-end select-none`}
-            style={{ transform: `translate(${position.x}px, ${position.y}px)` }}
-        >
-            <div 
-                className={`bg-[#0f1217]/95 backdrop-blur-md border border-white/10 rounded-lg shadow-xl overflow-hidden transition-all duration-300 ${
-                    expanded ? 'w-[300px] h-[200px]' : 'w-[200px] h-[150px]'
-                }`}
-            >
-                <div 
-                    className="absolute top-0 left-0 right-0 h-6 bg-white/5 hover:bg-white/10 cursor-grab active:cursor-grabbing flex items-center justify-between px-2 border-b border-white/5 transition-colors z-10"
-                    onMouseDown={(e) => { e.stopPropagation(); handleMinimapMouseDown(e); }}
+        <>
+            {/* Info Box: Top-Center on Mobile, Bottom-Left on Desktop */}
+            <div className="fixed top-4 left-1/2 -translate-x-1/2 md:translate-x-0 md:top-auto md:bottom-6 md:left-6 md:right-auto bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg transition-all whitespace-nowrap">
+                <div className="text-sm font-bold text-graph-text mb-1 text-center md:text-left">{currentLevelDef.name}</div>
+                <div className="text-[10px] text-graph-muted text-center md:text-left">Detail Level</div>
+            </div>
+
+            {/* Zoom Buttons: Bottom-Right on Mobile (larger), Center-Right on Desktop */}
+            <div className="fixed bottom-8 right-4 md:bottom-auto md:top-1/2 md:right-6 md:-translate-y-1/2 bg-graph-panel border border-graph-teal/20 rounded-lg p-2 z-50 backdrop-blur-sm flex flex-col gap-2 shadow-lg transition-all">
+                <button 
+                    onClick={zoomIn}
+                    className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    aria-label="Zoom In"
                 >
-                    <div className="w-4" />
-                    <GripVertical size={12} className="text-white/30" />
-                    <button onClick={(e) => { e.stopPropagation(); setIsVisible(false); }} className="text-white/30 hover:text-white/80 transition-colors">
-                        <X size={12} />
-                    </button>
-                </div>
-                <canvas
-                    ref={canvasRef}
-                    className="w-full h-full cursor-crosshair"
-                    onMouseDown={handleCanvasMouseDown}
-                />
+                    +
+                </button>
+                <button 
+                    onClick={zoomOut}
+                    className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    aria-label="Zoom Out"
+                >
+                    −
+                </button>
+                <button 
+                    onClick={fitView}
+                    className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    aria-label="Fit View"
+                >
+                    ◎
+                </button>
             </div>
             
-            <button
-                onClick={() => setExpanded(!expanded)}
-                className="mt-2 flex items-center gap-2 bg-[#0f1217]/95 backdrop-blur-md border border-[#38bdba]/30 rounded-md px-3 py-2 text-[#38bdba] hover:bg-[#38bdba]/10 hover:border-[#38bdba]/50 transition-all active:scale-95 shadow-lg"
-            >
-                <Map size={14} />
-                <span className="text-[10px] uppercase tracking-wider font-semibold">
-                    {expanded ? 'Collapse' : 'Expand'}
-                </span>
-                {expanded ? <ChevronsLeft size={14} /> : <ChevronsRight size={14} />}
-            </button>
-        </div>
+            <div id="focus-hint" className="fixed top-20 left-1/2 -translate-x-1/2 md:top-6 bg-graph-panel border border-graph-amber/30 rounded-lg px-5 py-2.5 text-graph-amber text-[11px] tracking-wider backdrop-blur-sm z-50 opacity-0 transition-opacity duration-300 pointer-events-none whitespace-nowrap">
+                <span className="md:hidden">Pinch to zoom • Drag to pan</span>
+                <span className="hidden md:inline">Scroll to zoom • Drag to pan • Click node to focus</span>
+            </div>
+        </>
     );
 };
 ```

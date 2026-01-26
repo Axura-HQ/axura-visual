@@ -22,7 +22,7 @@ export function createPixiFullCard(node: NodeData): PIXI.Container {
     // Bg
     const bg = new PIXI.Graphics();
     bg.roundRect(0, 0, w, h, 8);
-    bg.fill({ color: 0x0f1217, alpha: 0.95 });
+    bg.fill({ color: 0x0f1217, alpha: 1 });
     bg.stroke({ color: 0xffffff, alpha: 0.1, width: 1 });
     c.addChild(bg);
     
