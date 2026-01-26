@@ -84,7 +84,7 @@ export class GroupSystem {
     applyGroupForces(physicsConfig: PhysicsConfig) {
         const groups = Array.from(this.computedGroups.values());
         const centerStrength = 0.0002;
-        const spacingPadding = 100;
+        const spacingPadding = physicsConfig.groupDistance ?? 100;
 
         // 1. Apply Forces
         groups.forEach(g1 => {

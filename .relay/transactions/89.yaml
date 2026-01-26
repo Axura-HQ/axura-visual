@@ -1,0 +1,756 @@
+uuid: 4a2b9c3d-8e5f-4610-9123-abcdef123456
+projectId: quackgraph-visual
+createdAt: '2026-01-26T14:14:37.705Z'
+gitCommitMsg: >-
+  perf: "prevent graph reset on non-structural physics updates"
+
+  Updated GraphEngine to only recompute group structure when collisionRadius
+  changes.  Connected groupDistance and groupingForce physics config to their
+  respective systems.
+promptSummary: >-
+  Prevent full graph redraw when modifying physics controls (specifically orbit
+  speed) and wire up missing physics slider parameters.
+reasoning:
+  - >-
+    To address the issue where modifying physics controls (like orbit speed)
+    causes a disruptive redraw of the entire graph, I will modify
+    `src/engine/GraphEngine.ts`. The current implementation aggressively calls
+    `updateGroupStructure()` for *any* physics change, which resets group
+    positions and velocities. I will change this to only recompute the structure
+    when `collisionRadius` changes, as that is the only parameter that affects
+    the spatial definition (size) of the groups.
+  - >-
+    Additionally, I will enable the `Group Distance` and `Group Force` sliders
+    in the physics systems, as they were hardcoded and ignoring the
+    configuration.
+  - '### 1. Optimize `GraphEngine` to avoid unnecessary redraws'
+  - >-
+    This change ensures that tweaking sliders like Orbit Speed, Gravity, or
+    Friction applies forces continuously without resetting the layout.
+  - '### 2. Connect `Group Distance` in `GroupSystem`'
+  - >-
+    This allows the "Group Distance" slider to actually control the spacing
+    padding between groups.
+  - '### 3. Connect `Group Force` in `PhysicsSystem`'
+  - >-
+    This allows the "Group Force" slider to control how strongly nodes are
+    pulled towards their group center (previously hardcoded to `gravity * 0.2`).
+operations:
+  - type: write
+    path: src/engine/GraphEngine.ts
+    content: |
+      <<<<<<< SEARCH
+          updatePhysicsConfig(config: PhysicsConfig) {
+              this.physicsConfig = config;
+              this.isGroupingEnabled ? this.updateGroupStructure() : this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+          }
+      =======
+          updatePhysicsConfig(config: PhysicsConfig) {
+              const prevRadius = this.physicsConfig.collisionRadius;
+              this.physicsConfig = config;
+
+              // Only recompute structure if collisionRadius changes (affects group size).
+              // Other physics changes (orbit, gravity) are applied continuously.
+              if (this.isGroupingEnabled && Math.abs(prevRadius - config.collisionRadius) > 0.1) {
+                  this.updateGroupStructure();
+              } else {
+                  this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+              }
+          }
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/engine/systems/GroupSystem.ts
+    content: |
+      <<<<<<< SEARCH
+          applyGroupForces(physicsConfig: PhysicsConfig) {
+              const groups = Array.from(this.computedGroups.values());
+              const centerStrength = 0.0002;
+              const spacingPadding = 100;
+
+              // 1. Apply Forces
+      =======
+          applyGroupForces(physicsConfig: PhysicsConfig) {
+              const groups = Array.from(this.computedGroups.values());
+              const centerStrength = 0.0002;
+              const spacingPadding = physicsConfig.groupDistance ?? 100;
+
+              // 1. Apply Forces
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/engine/systems/PhysicsSystem.ts
+    content: |
+      <<<<<<< SEARCH
+                          // Centripetal: Pull to group center
+                          const gForce = gravity * 0.2; 
+                          fx += dx * gForce;
+      =======
+                          // Centripetal: Pull to group center
+                          const gForce = gravity * (config.groupingForce ?? 0.2); 
+                          fx += dx * gForce;
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+snapshot:
+  src/engine/systems/GroupSystem.ts: >-
+    import { GraphData, NodeData, PhysicsConfig, GroupingField } from
+    '../../types';
+
+    import { COLORS } from '../../utils/constants';
+
+
+    export interface ComputedGroup {
+        id: string;
+        label: string;
+        color: number;
+        x: number;
+        y: number;
+        vx: number;
+        vy: number;
+        radius: number;
+        nodes: NodeData[];
+    }
+
+
+    export class GroupSystem {
+        computedGroups: Map<string, ComputedGroup> = new Map();
+        visualGroupBounds: Map<string, {x: number, y: number, radius: number}> = new Map();
+        
+        recomputeGroups(data: GraphData, groupingField: GroupingField, isGroupingEnabled: boolean, collisionRadius: number) {
+            this.computedGroups.clear();
+            this.visualGroupBounds.clear();
+            
+            if (!isGroupingEnabled) return;
+
+            // 1. Group nodes by the selected field
+            const tempGroups = new Map<string, NodeData[]>();
+
+            data.nodes.forEach(node => {
+                let key = String(node[groupingField]);
+                if (!key || key === 'undefined') key = 'Unassigned';
+
+                if (!tempGroups.has(key)) tempGroups.set(key, []);
+                tempGroups.get(key)!.push(node);
+            });
+
+            // 2. Calculate Group Centers
+            const groupKeys = Array.from(tempGroups.keys()).sort();
+            const groupCount = groupKeys.length;
+            // Increased layout radius to ensure non-overlapping groups with large cards
+            const layoutRadius = groupCount > 1 ? Math.max(1200, groupCount * 500) : 0;
+
+            groupKeys.forEach((key, i) => {
+                const nodes = tempGroups.get(key)!;
+
+                // Determine Color
+                let color = COLORS.project;
+                if (groupingField === 'groupId') {
+                    const def = data.groups.find(g => g.id === key);
+                    if (def) color = def.color;
+                } else if (groupingField === 'type') {
+                    color = (COLORS as any)[key] || COLORS.task;
+                } else {
+                    // Deterministic random color based on string hash
+                    let hash = 0;
+                    for (let j = 0; j < key.length; j++) hash = key.charCodeAt(j) + ((hash << 5) - hash);
+                    const colors = [COLORS.project, COLORS.task, COLORS.person, COLORS.milestone, COLORS.blocker];
+                    color = colors[Math.abs(hash) % colors.length];
+                }
+
+                // Calculate Group Position (Circular Layout)
+                const angle = (i / groupCount) * Math.PI * 2;
+                const cx = groupCount === 1 ? 0 : Math.cos(angle) * layoutRadius;
+                const cy = groupCount === 1 ? 0 : Math.sin(angle) * layoutRadius;
+
+                // Use current collision radius to determine group size
+                const nodeRadius = collisionRadius || 80; 
+                const requiredRadius = Math.max(250, Math.sqrt(nodes.length) * nodeRadius * 1.1);
+
+                this.computedGroups.set(key, {
+                    id: key,
+                    label: key,
+                    color,
+                    x: cx,
+                    y: cy,
+                    vx: 0,
+                    vy: 0,
+                    radius: requiredRadius,
+                    nodes
+                });
+            });
+        }
+
+        applyGroupForces(physicsConfig: PhysicsConfig) {
+            const groups = Array.from(this.computedGroups.values());
+            const centerStrength = 0.0002;
+            const spacingPadding = 100;
+
+            // 1. Apply Forces
+            groups.forEach(g1 => {
+                let fx = 0;
+                let fy = 0;
+
+                // Solar Gravity (Attract to World Center 0,0)
+                fx -= g1.x * centerStrength;
+                fy -= g1.y * centerStrength;
+
+                // Gentle Orbital Motion
+                const distFromCenter = Math.hypot(g1.x, g1.y);
+                if (distFromCenter > 50) {
+                    const orbitSpeed = 0.0005 * (physicsConfig.gravity || 0.5) * (physicsConfig.orbitSpeed ?? 1);
+                    fx += -g1.y * orbitSpeed;
+                    fy += g1.x * orbitSpeed;
+                }
+
+                g1.vx = (g1.vx * 0.85) + fx;
+                g1.vy = (g1.vy * 0.85) + fy;
+
+                g1.x += g1.vx;
+                g1.y += g1.vy;
+            });
+
+            // 2. Resolve Hard Collisions (Groups never overlap)
+            const iterations = 3;
+            for (let k = 0; k < iterations; k++) {
+                for (let i = 0; i < groups.length; i++) {
+                    const g1 = groups[i];
+                    for (let j = i + 1; j < groups.length; j++) {
+                        const g2 = groups[j];
+
+                        const dx = g1.x - g2.x;
+                        const dy = g1.y - g2.y;
+                        const distSq = dx * dx + dy * dy;
+                        const dist = Math.sqrt(distSq);
+
+                        const r1 = this.visualGroupBounds.get(g1.id)?.radius || g1.radius;
+                        const r2 = this.visualGroupBounds.get(g2.id)?.radius || g2.radius;
+                        
+                        const minDist = r1 + r2 + spacingPadding;
+
+                        if (dist < minDist) {
+                            const penetration = minDist - dist;
+                            const nx = dist > 0 ? dx / dist : 1;
+                            const ny = dist > 0 ? dy / dist : 0;
+
+                            const moveFactor = 0.5 * 0.8;
+                            const tx = nx * penetration * moveFactor;
+                            const ty = ny * penetration * moveFactor;
+
+                            g1.x += tx;
+                            g1.y += ty;
+                            g2.x -= tx;
+                            g2.y -= ty;
+                            
+                            g1.vx *= 0.9;
+                            g1.vy *= 0.9;
+                            g2.vx *= 0.9;
+                            g2.vy *= 0.9;
+                        }
+                    }
+                }
+            }
+        }
+    }
+  src/engine/systems/PhysicsSystem.ts: |-
+    import { GraphData, PhysicsConfig, GroupingField } from '../../types';
+    import { GroupSystem } from './GroupSystem';
+
+    export class PhysicsSystem {
+        
+        applyPhysics(
+            data: GraphData, 
+            groupSystem: GroupSystem, 
+            config: PhysicsConfig, 
+            isGroupingEnabled: boolean, 
+            groupingField: GroupingField
+        ) {
+            const { gravity, friction, stiffness } = config;
+
+            // 1. Apply Edge Springs (Intra-group only)
+            if (isGroupingEnabled) {
+                const springLength = 100;
+                const springStrength = 0.005 * (stiffness || 1);
+
+                for (const edge of data.edges) {
+                    const n1 = data.nodes[edge.source];
+                    const n2 = data.nodes[edge.target];
+                    if (!n1 || !n2) continue;
+
+                    const g1 = String(n1[groupingField] || 'Unassigned');
+                    const g2 = String(n2[groupingField] || 'Unassigned');
+
+                    // Only apply edge forces within the same group
+                    if (g1 === g2) {
+                        const dx = n1.x - n2.x;
+                        const dy = n1.y - n2.y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+
+                        if (dist === 0) continue;
+
+                        const displacement = dist - springLength;
+                        const force = displacement * springStrength;
+
+                        const fx = (dx / dist) * force;
+                        const fy = (dy / dist) * force;
+
+                        n1.vx = (n1.vx || 0) - fx;
+                        n1.vy = (n1.vy || 0) - fy;
+                        n2.vx = (n2.vx || 0) + fx;
+                        n2.vy = (n2.vy || 0) + fy;
+                    }
+                }
+            }
+
+            // 2. Node Forces
+            data.nodes.forEach(node => {
+                const speedSq = (node.vx || 0) ** 2 + (node.vy || 0) ** 2;
+                
+                // Sleep check
+                if ((node as any).isSleeping) return;
+
+                // Aggressive sleep threshold
+                if (speedSq < 0.002 && speedSq > 0) {
+                    (node as any).isSleeping = true;
+                    node.vx = 0;
+                    node.vy = 0;
+                    return;
+                }
+
+                let fx = 0;
+                let fy = 0;
+
+                if (isGroupingEnabled) {
+                    const groupKey = String(node[groupingField] || 'Unassigned');
+                    const group = groupSystem.computedGroups.get(groupKey);
+
+                    if (group) {
+                        const dx = group.x - node.x;
+                        const dy = group.y - node.y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+
+                        // Centripetal: Pull to group center
+                        const gForce = gravity * 0.2; 
+                        fx += dx * gForce;
+                        fy += dy * gForce;
+
+                        // Tangential: Orbital Rotation
+                        if (dist > 10) {
+                            const orbitSpeed = 0.003 * (config.orbitSpeed ?? 1);
+                            fx += -dy * orbitSpeed;
+                            fy += dx * orbitSpeed;
+                        }
+                    }
+                } else {
+                    // Loose center drift if grouping off
+                    fx += -node.x * 0.001;
+                    fy += -node.y * 0.001;
+                }
+
+                const appliedFriction = isGroupingEnabled ? friction * 0.9 : friction;
+                
+                node.vx = (node.vx || 0) * appliedFriction + fx;
+                node.vy = (node.vy || 0) * appliedFriction + fy;
+
+                // Speed Limit
+                const speed = Math.hypot(node.vx, node.vy);
+                const maxSpeed = 15;
+                if (speed > maxSpeed) {
+                    node.vx = (node.vx / speed) * maxSpeed;
+                    node.vy = (node.vy / speed) * maxSpeed;
+                }
+
+                node.x += node.vx;
+                node.y += node.vy;
+
+                // Hard Group Boundary Constraint
+                if (isGroupingEnabled) {
+                    const groupKey = String(node[groupingField] || 'Unassigned');
+                    const group = groupSystem.computedGroups.get(groupKey);
+                    if (group) {
+                        const dx = node.x - group.x;
+                        const dy = node.y - group.y;
+                        const distSq = dx * dx + dy * dy;
+                        const limitRadius = group.radius; 
+
+                        if (distSq > limitRadius * limitRadius) {
+                            const angle = Math.atan2(dy, dx);
+                            node.x = group.x + Math.cos(angle) * limitRadius;
+                            node.y = group.y + Math.sin(angle) * limitRadius;
+
+                            const nx = Math.cos(angle);
+                            const ny = Math.sin(angle);
+                            const vRadial = node.vx * nx + node.vy * ny;
+                            
+                            if (vRadial > 0) {
+                                node.vx -= vRadial * nx;
+                                node.vy -= vRadial * ny;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        resolveCollisions(data: GraphData, config: PhysicsConfig) {
+            const r = config.collisionRadius;
+            const nodes = data.nodes;
+            const gridSize = r * 2;
+            const iterations = 3;
+
+            for (let iter = 0; iter < iterations; iter++) {
+                const grid = new Map<string, number[]>();
+
+                for (let i = 0; i < nodes.length; i++) {
+                    const node = nodes[i];
+                    if ((node as any).isSleeping) continue;
+
+                    const key = `${Math.floor(node.x / gridSize)},${Math.floor(node.y / gridSize)}`;
+                    if (!grid.has(key)) grid.set(key, []);
+                    grid.get(key)!.push(i);
+                }
+
+                const repulsionForce = config.repulsion;
+
+                for (let i = 0; i < nodes.length; i++) {
+                    const n1 = nodes[i];
+                    if ((n1 as any).isSleeping) continue;
+
+                    const gx = Math.floor(n1.x / gridSize);
+                    const gy = Math.floor(n1.y / gridSize);
+
+                    for (let x = -1; x <= 1; x++) {
+                        for (let y = -1; y <= 1; y++) {
+                            const key = `${gx + x},${gy + y}`;
+                            const cell = grid.get(key);
+                            if (!cell) continue;
+
+                            for (const j of cell) {
+                                if (i === j) continue;
+                                const n2 = nodes[j];
+
+                                const dx = n1.x - n2.x;
+                                const dy = n1.y - n2.y;
+                                const distSq = dx * dx + dy * dy;
+                                const minDist = r * 2;
+
+                                if (distSq > 0 && distSq < minDist * minDist) {
+                                    const dist = Math.sqrt(distSq);
+                                    const overlap = minDist - dist;
+                                    const nx = dx / dist;
+                                    const ny = dy / dist;
+
+                                    const move = overlap * 0.5 * repulsionForce;
+                                    n1.x += nx * move;
+                                    n1.y += ny * move;
+                                    n2.x -= nx * move;
+                                    n2.y -= ny * move;
+
+                                    n1.vx = (n1.vx || 0) + nx * move * 0.1;
+                                    n1.vy = (n1.vy || 0) + ny * move * 0.1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+  src/engine/GraphEngine.ts: >-
+    import * as PIXI from 'pixi.js';
+
+    import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef } from
+    '../types';
+
+    import { COLORS } from '../utils/constants';
+
+    import { useGraphStore } from '../store/graphStore';
+
+
+    // Systems
+
+    import { GroupSystem } from './systems/GroupSystem';
+
+    import { PhysicsSystem } from './systems/PhysicsSystem';
+
+    import { CameraSystem } from './systems/CameraSystem';
+
+    import { InputSystem } from './systems/InputSystem';
+
+    import { RenderSystem } from './systems/RenderSystem';
+
+
+    export class GraphEngine {
+        app: PIXI.Application;
+        container: HTMLElement;
+        worldContainer: PIXI.Container;
+        overlayContainer: PIXI.Container;
+
+        // Systems
+        groupSystem: GroupSystem;
+        physicsSystem: PhysicsSystem;
+        cameraSystem: CameraSystem;
+        inputSystem: InputSystem;
+        renderSystem: RenderSystem;
+        
+        // Data & Config
+        graphData: GraphData;
+        physicsConfig: PhysicsConfig;
+        groupingField: GroupingField = 'groupId';
+        isGroupingEnabled: boolean = true;
+        
+        // Sync
+        public onTick: (() => void) | null = null;
+        private isInitialized = false;
+        private isDestroyed = false;
+
+        constructor(container: HTMLElement) {
+            this.container = container;
+            this.app = new PIXI.Application();
+            this.graphData = { nodes: [], edges: [], groups: [] };
+            
+            this.worldContainer = new PIXI.Container();
+            this.overlayContainer = new PIXI.Container();
+
+            const state = useGraphStore.getState();
+            this.physicsConfig = state.physicsConfig;
+            this.groupingField = state.groupingField;
+            this.isGroupingEnabled = state.isGroupingEnabled;
+
+            // Initialize Systems
+            this.groupSystem = new GroupSystem();
+            this.physicsSystem = new PhysicsSystem();
+            this.cameraSystem = new CameraSystem(this.app, this.worldContainer);
+            this.renderSystem = new RenderSystem(this.app, this.worldContainer, this.overlayContainer);
+
+            // Init render mode from store
+            this.renderSystem.setRenderMode(useGraphStore.getState().renderMode, this.cameraSystem);
+
+            // Input system needs access to hit testing which is now visual
+            this.inputSystem = new InputSystem(
+                this.app, 
+                this.cameraSystem,
+                this.hitTestNode.bind(this)
+            );
+        }
+        
+        async init(data: GraphData) {
+            if (this.isDestroyed) return;
+
+            await this.app.init({
+                background: COLORS.bg, 
+                resizeTo: this.container,
+                antialias: true,
+                resolution: Math.max(window.devicePixelRatio, 2),
+                autoDensity: true,
+            });
+            
+            if (this.isDestroyed) {
+                this.app.destroy(true, { children: true });
+                return;
+            }
+
+            this.isInitialized = true;
+            this.app.canvas.style.width = '100%';
+            this.app.canvas.style.height = '100%';
+            this.app.canvas.style.touchAction = 'none';
+            this.container.appendChild(this.app.canvas);
+            this.app.stage.addChild(this.worldContainer);
+            // Ensure overlay is always on top
+            this.app.stage.addChild(this.overlayContainer);
+            
+            this.worldContainer.eventMode = 'static';
+            this.overlayContainer.eventMode = 'none'; // Click-through
+
+            this.cameraSystem.init();
+            this.setData(data);
+            this.inputSystem.bindEvents();
+            useGraphStore.getState().setZoomLevel(0.5);
+
+            window.addEventListener('resize', () => {
+                 if (this.isInitialized) this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+            });
+
+            this.app.ticker.add(() => {
+                if (this.isDestroyed) return;
+                
+                // 1. Physics
+                this.physicsSystem.applyPhysics(
+                    this.graphData, 
+                    this.groupSystem, 
+                    this.physicsConfig, 
+                    this.isGroupingEnabled, 
+                    this.groupingField
+                );
+                this.physicsSystem.resolveCollisions(this.graphData, this.physicsConfig);
+                this.groupSystem.applyGroupForces(this.physicsConfig);
+
+                // 1.5 Edge Panning
+                const edgePan = this.inputSystem.getEdgePanVelocity(this.app.screen.width, this.app.screen.height);
+                
+                if (edgePan.x !== 0 || edgePan.y !== 0) {
+                    // Apply momentum force (override velocity smoothly)
+                    const blend = 0.2;
+                    this.cameraSystem.velocity.x += (edgePan.x - this.cameraSystem.velocity.x) * blend;
+                    this.cameraSystem.velocity.y += (edgePan.y - this.cameraSystem.velocity.y) * blend;
+
+                    this.cameraSystem.trackingNodeId = null;
+                }
+
+                // 2. Camera
+                this.cameraSystem.update(1, (id) => {
+                    const n = this.graphData.nodes.find(node => node.id === id);
+                    return n ? { x: n.x, y: n.y } : undefined;
+                });
+                
+                // 3. Render
+                this.renderSystem.syncSprites(this.graphData.nodes);
+                this.renderSystem.render(
+                    this.graphData, 
+                    this.groupSystem, 
+                    this.cameraSystem, 
+                    this.isGroupingEnabled
+                );
+                
+                this.onTick?.();
+            });
+        }
+
+        setData(data: GraphData) {
+            this.graphData = data;
+            this.graphData.nodes.forEach(node => {
+                if (typeof node.vx === 'undefined') node.vx = 0;
+                if (typeof node.vy === 'undefined') node.vy = 0;
+                (node as any).isSleeping = false;
+            });
+
+            this.renderSystem.setData(data, (id) => {
+                if (!this.inputSystem.isDragging) {
+                    useGraphStore.getState().setHoveredNode(id);
+                }
+            });
+
+            this.updateGroupStructure();
+            this.warmup();
+        }
+        
+        warmup() {
+            const originalGravity = this.physicsConfig.gravity;
+            const originalFriction = this.physicsConfig.friction;
+            this.physicsConfig.gravity = 1.0; 
+            this.physicsConfig.friction = 0.5;
+
+            for (let i = 0; i < 120; i++) {
+                this.groupSystem.applyGroupForces(this.physicsConfig);
+                this.physicsSystem.applyPhysics(this.graphData, this.groupSystem, this.physicsConfig, this.isGroupingEnabled, this.groupingField);
+                this.physicsSystem.resolveCollisions(this.graphData, this.physicsConfig);
+            }
+
+            this.physicsConfig.gravity = originalGravity;
+            this.physicsConfig.friction = originalFriction;
+        }
+
+        updateGroupStructure() {
+            this.groupSystem.recomputeGroups(
+                this.graphData, 
+                this.groupingField, 
+                this.isGroupingEnabled, 
+                this.physicsConfig.collisionRadius
+            );
+            this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+        }
+
+        setGroupingEnabled(enabled: boolean) {
+            this.isGroupingEnabled = enabled;
+            this.updateGroupStructure();
+        }
+
+        setGroupingField(field: GroupingField) {
+            if (this.groupingField === field) return;
+            this.groupingField = field;
+            this.updateGroupStructure();
+        }
+
+        setRenderMode(mode: import('../types').RenderMode) {
+            this.renderSystem.setRenderMode(mode, this.cameraSystem);
+        }
+
+        updatePhysicsConfig(config: PhysicsConfig) {
+            this.physicsConfig = config;
+            this.isGroupingEnabled ? this.updateGroupStructure() : this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+        }
+
+        hitTestNode(x: number, y: number): string | number | null {
+            // Delegate to RenderSystem's sprites via basic hit logic or pass to RenderSystem if complex
+            // For now, duplicate basic logic here or move hit logic to RenderSystem?
+            // Let's implement hit logic here using camera transform and detail level
+            const t = this.cameraSystem.getWorldTransform();
+            const wx = (x - t.x) / t.scale;
+            const wy = (y - t.y) / t.scale;
+            
+            const level = this.cameraSystem.getCurrentZoomLevelDef();
+            const detail = level.detail;
+            
+            for (let i = this.graphData.nodes.length - 1; i >= 0; i--) {
+                const node = this.graphData.nodes[i];
+                const dx = wx - node.x;
+                const dy = wy - node.y;
+                
+                let isHit = false;
+                if (detail <= 3) {
+                    const radius = detail === 1 ? 15 : (detail === 2 ? 25 : 28);
+                    if (dx * dx + dy * dy <= radius * radius) isHit = true;
+                } else if (detail === 4) {
+                    if (dx >= -70 && dx <= 70 && dy >= -24 && dy <= 24) isHit = true;
+                } else {
+                    if (dx >= -100 && dx <= 100 && dy >= -50 && dy <= 70) isHit = true;
+                }
+                if (isHit) return node.id;
+            }
+            return null;
+        }
+        
+        handleStoreSelectionChange(nodeId: string | number | null) {
+            this.cameraSystem.trackNode(nodeId);
+            this.renderSystem.updateSelectionState(
+                nodeId, 
+                useGraphStore.getState().hoveredNodeId, 
+                this.graphData.nodes, 
+                this.graphData.edges
+            );
+        }
+
+        handleStoreHoverChange(nodeId: string | number | null) {
+            this.renderSystem.updateSelectionState(
+                useGraphStore.getState().selectedNodeId, 
+                nodeId, 
+                this.graphData.nodes, 
+                this.graphData.edges
+            );
+        }
+        
+        zoomIn() { this.cameraSystem.zoomIn(); }
+        zoomOut() { this.cameraSystem.zoomOut(); }
+        fitView() { this.cameraSystem.fitView(); }
+        panTo(x: number, y: number) { this.cameraSystem.panTo(x, y); }
+        getCurrentZoomLevelDef(): ZoomLevelDef { return this.cameraSystem.getCurrentZoomLevelDef(); }
+        getWorldTransform() { return this.cameraSystem.getWorldTransform(); }
+        get currentZoom() { return this.cameraSystem.currentZoom; }
+        get computedGroups() { return this.groupSystem.computedGroups; }
+        isNodeFocusedByIndex(index: number) {
+            return this.renderSystem.isNodeFocused(index);
+        }
+
+        destroy() {
+            this.isDestroyed = true;
+            if (this.isInitialized) {
+                this.app.destroy(true, { children: true });
+            }
+        }
+    }
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 89

@@ -75,7 +75,7 @@ export class PhysicsSystem {
                     const dist = Math.sqrt(dx * dx + dy * dy);
 
                     // Centripetal: Pull to group center
-                    const gForce = gravity * 0.2; 
+                    const gForce = gravity * (config.groupingForce ?? 0.2); 
                     fx += dx * gForce;
                     fy += dy * gForce;
 

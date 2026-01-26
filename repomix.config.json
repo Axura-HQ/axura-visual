@@ -30,8 +30,13 @@
   "include": 
     
 [
-
-
+  "src/store/graphStore.ts",
+  "src/engine/GraphEngine.ts",
+  "src/engine/systems/PhysicsSystem.ts",
+  "src/engine/systems/GroupSystem.ts",
+  "src/engine/systems/RenderSystem.ts",
+  "src/components/WorkforceGraph.tsx",
+  "src/components/controls/GraphInspector.tsx"
 ]
 ,
   "ignore": {

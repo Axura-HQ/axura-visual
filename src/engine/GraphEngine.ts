@@ -206,8 +206,16 @@ export class GraphEngine {
     }
 
     updatePhysicsConfig(config: PhysicsConfig) {
+        const prevRadius = this.physicsConfig.collisionRadius;
         this.physicsConfig = config;
-        this.isGroupingEnabled ? this.updateGroupStructure() : this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+
+        // Only recompute structure if collisionRadius changes (affects group size).
+        // Other physics changes (orbit, gravity) are applied continuously.
+        if (this.isGroupingEnabled && Math.abs(prevRadius - config.collisionRadius) > 0.1) {
+            this.updateGroupStructure();
+        } else {
+            this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+        }
     }
 
     hitTestNode(x: number, y: number): string | number | null {

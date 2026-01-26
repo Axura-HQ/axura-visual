@@ -1,3 +1,11 @@
+single tap/click at focused node on full card detail(react/pixi) LOD, should open ....
+
+===
+
+add feature like clickable/tapable edge arrow guide to go to related node, this feature only show on focused node. so user no need to manually panning just to see the related node 
+
+===
+
 lets make the project as bun monorepo in packages/ and apps/web as the consumer .
 
 ===
@@ -51,7 +59,7 @@ combine pixi with gsap so can produce something amazing right?
 
 stabilize the vignette tunnel vision feature, because sometimes its not working or maybe not aware of the state on every UI control change also on focus defocused node.
 
-===
+=== DONE
 
 in badges detail level, replace node outer rectangle with round/circle that also data aware. this is useful want user wants to bind progress data type from ui control 
 
