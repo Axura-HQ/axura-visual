@@ -29,13 +29,13 @@ there must be advanced dev tools that hide and showable... like showing fps etc.
 
 LOD zooming should not only on node detail, but also about relationship level depth. why not combine with filter feature?
 
-===
+=== DONE
 
 react (mini card and full detail card) on pixi, should only render at viewport for performance. just like google map did.
 
-===
+=== DONE
 
-the panning should aware of the user effort, so like having velocity
+the panning both on mobile and desktop: should aware of the user effort, so like having deceleration velocity
 
 ===
 

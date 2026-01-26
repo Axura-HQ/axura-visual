@@ -21,6 +21,10 @@ export class InputSystem {
     private activePointers = new Map<number, { x: number, y: number }>();
     private startPointerPos = new Map<number, { x: number, y: number }>();
     private lastCentroid = { x: 0, y: 0 };
+
+    // Velocity Tracking
+    private dragVelocity = { x: 0, y: 0 };
+    private lastDragTime = 0;
     
     // Pinch State
     private pinchStartDist = 0;
@@ -98,6 +102,8 @@ export class InputSystem {
         this.isDragging = true;
         this.camera.trackNode(null); // Stop tracking on interact
         this.app.canvas.style.cursor = 'grabbing';
+        this.camera.velocity = { x: 0, y: 0 }; // Kill inertia
+        this.dragVelocity = { x: 0, y: 0 };
         this.lastCentroid = this.getCentroid();
         
         if (this.activePointers.size === 2) {
@@ -135,6 +141,8 @@ export class InputSystem {
             const dy = currentCentroid.y - this.lastCentroid.y;
             this.camera.worldContainer.x += dx;
             this.camera.worldContainer.y += dy;
+            this.dragVelocity = { x: dx, y: dy };
+            this.lastDragTime = Date.now();
         }
         this.lastCentroid = currentCentroid;
     }
@@ -143,6 +151,11 @@ export class InputSystem {
         if (this.activePointers.size === 0) {
             this.isDragging = false;
             this.app.canvas.style.cursor = 'grab';
+            
+            // Apply momentum if the fling was recent (within 50ms)
+            if (Date.now() - this.lastDragTime < 50) {
+                this.camera.velocity = { ...this.dragVelocity };
+            }
         } else {
             this.lastCentroid = this.getCentroid();
         }

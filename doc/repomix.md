@@ -2425,169 +2425,6 @@ export const GraphControls: React.FC = () => {
 };
 ```
 
-## File: src/components/WorkforceGraph.tsx
-```typescript
-import React, { useEffect, useRef } from 'react';
-import { GraphEngine } from '../engine/GraphEngine';
-import { ZoomControls } from './ZoomControls';
-import { GraphControls } from './GraphControls';
-import { DevTools } from './DevTools';
-import { GraphData } from '../types';
-import { Minimap } from './Minimap';
-import { useGraphStore } from '../store/graphStore';
-import { GraphOverlay } from './GraphOverlay';
-
-export interface WorkforceGraphProps {
-    data: GraphData;
-    className?: string;
-    showUI?: boolean;
-}
-
-export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className, showUI = true }) => {
-    const containerRef = useRef<HTMLDivElement>(null);
-    const engineRef = useRef<GraphEngine | null>(null);
-    const overlayRef = useRef<HTMLDivElement>(null);
-    const vignetteRef = useRef<HTMLDivElement>(null);
-    const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
-    
-    const setEngine = useGraphStore(state => state.setEngine);
-    const setData = useGraphStore(state => state.setData);
-    
-    useEffect(() => {
-        setData(data);
-    }, [data, setData]);
-
-    useEffect(() => {
-        if (!containerRef.current) return;
-        
-        const engine = new GraphEngine(containerRef.current);
-        engine.init(data);
-        engine.setGroupingEnabled(useGraphStore.getState().isGroupingEnabled);
-        engineRef.current = engine;
-        setEngine(engine);
-
-        engine.onTick = () => {
-            if (!overlayRef.current) return;
-            const level = engine.getCurrentZoomLevelDef();
-            const detail = level.detail;
-            
-            // If Pixi mode is active, hide the entire overlay layer
-            const renderMode = useGraphStore.getState().renderMode;
-            if (renderMode === 'pixi') {
-                overlayRef.current.style.display = 'none';
-                return;
-            }
-            overlayRef.current.style.display = 'block';
-
-            const showMini = detail === 4;
-            const showFull = detail === 5;
-            
-            overlayRef.current.style.opacity = (showMini || showFull) ? '1' : '0';
-            
-            // Direct DOM manipulation for performance
-            const mini = overlayRef.current.querySelector('#mini-overlay') as HTMLElement;
-            const full = overlayRef.current.querySelector('#full-overlay') as HTMLElement;
-            if (mini) mini.style.display = showMini ? 'block' : 'none';
-            if (full) full.style.display = showFull ? 'block' : 'none';
-
-            const t = engine.getWorldTransform();
-            overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
-
-            // Access state directly for performance in tick loop
-            const state = useGraphStore.getState();
-            const isTunnel = state.isTunnelVisionEnabled;
-            const selectedId = state.selectedNodeId;
-
-            if (vignetteRef.current) {
-                if (isTunnel && selectedId) {
-                    vignetteRef.current.classList.add('active');
-                    const selectedNode = data.nodes.find(n => n.id === selectedId);
-                    if (selectedNode) {
-                        const screenX = selectedNode.x * t.scale + t.x;
-                        const screenY = selectedNode.y * t.scale + t.y;
-                        vignetteRef.current.style.setProperty('--focus-x', `${screenX}px`);
-                        vignetteRef.current.style.setProperty('--focus-y', `${screenY}px`);
-                    }
-                } else {
-                    vignetteRef.current.classList.remove('active');
-                }
-            }
-
-            data.nodes.forEach((node, index) => {
-                const refs = nodeRefsMap.current.get(node.id);
-                if (refs) {
-                    const transform = `translate(${node.x}px, ${node.y}px)`;
-
-                    let opacity = '0.15';
-                    // Base visibility logic: Highlight connected nodes, dim others
-                    const isFocused = engine.isNodeFocusedByIndex(index);
-                    opacity = isFocused ? '1' : '0.2'; // Slightly brighter dim to allow vignette to do the work
-
-                    if (refs.mini) {
-                        refs.mini.style.transform = transform;
-                        refs.mini.style.opacity = opacity;
-                    }
-                    if (refs.full) {
-                        refs.full.style.transform = transform;
-                        refs.full.style.opacity = opacity;
-                    }
-                }
-            });
-        };
-        
-        const hint = document.getElementById('focus-hint');
-        if (hint) {
-            hint.style.opacity = '1';
-            setTimeout(() => { if(hint) hint.style.opacity = '0'; }, 3000);
-        }
-
-        return () => {
-            engine.onTick = null;
-            setEngine(null);
-            engine.destroy();
-            engineRef.current = null;
-        };
-    }, []);
-
-    const setNodeRef = (id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => {
-        const existing = nodeRefsMap.current.get(id) || { mini: null, full: null };
-        if (type === 'mini') existing.mini = el;
-        else existing.full = el;
-        nodeRefsMap.current.set(id, existing);
-    };
-
-    return (
-        <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono touch-none">
-            <div ref={containerRef} className={`w-full h-full absolute inset-0 ${className || ''}`} />
-            
-            <GraphOverlay 
-                ref={overlayRef} 
-                nodes={data.nodes} 
-                setNodeRef={setNodeRef} 
-            />
-            
-            <div 
-                ref={vignetteRef} 
-                className="blinders-vignette"
-                style={{
-                    '--focus-x': '50%',
-                    '--focus-y': '50%'
-                } as React.CSSProperties} 
-            />
-
-            {showUI && (
-                <>
-                    <GraphControls />
-                    <ZoomControls />
-                    <DevTools />
-                </>
-            )}
-            <Minimap />
-        </div>
-    );
-};
-```
-
 ## File: src/store/graphStore.ts
 ```typescript
 import { create } from 'zustand';
@@ -2754,6 +2591,221 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     if (engine) engine.fitView();
   }
 }));
+```
+
+## File: src/components/WorkforceGraph.tsx
+```typescript
+import React, { useEffect, useRef, useCallback } from 'react';
+import { GraphEngine } from '../engine/GraphEngine';
+import { ZoomControls } from './ZoomControls';
+import { GraphControls } from './GraphControls';
+import { DevTools } from './DevTools';
+import { GraphData } from '../types';
+import { Minimap } from './Minimap';
+import { useGraphStore } from '../store/graphStore';
+import { GraphOverlay } from './GraphOverlay';
+
+export interface WorkforceGraphProps {
+    data: GraphData;
+    className?: string;
+    showUI?: boolean;
+}
+
+export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className, showUI = true }) => {
+    const containerRef = useRef<HTMLDivElement>(null);
+    const engineRef = useRef<GraphEngine | null>(null);
+    const overlayRef = useRef<HTMLDivElement>(null);
+    const vignetteRef = useRef<HTMLDivElement>(null);
+    const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
+    
+    const [visibleNodes, setVisibleNodes] = React.useState<typeof data.nodes>([]);
+    const lastFilterTime = useRef(0);
+    const prevVisibleIds = useRef<string>('');
+
+    const setEngine = useGraphStore(state => state.setEngine);
+    const setData = useGraphStore(state => state.setData);
+    
+    useEffect(() => {
+        setData(data);
+    }, [data, setData]);
+
+    useEffect(() => {
+        if (!containerRef.current) return;
+        
+        const engine = new GraphEngine(containerRef.current);
+        engine.init(data);
+        engine.setGroupingEnabled(useGraphStore.getState().isGroupingEnabled);
+        engineRef.current = engine;
+        setEngine(engine);
+
+        engine.onTick = () => {
+            if (!overlayRef.current) return;
+            const level = engine.getCurrentZoomLevelDef();
+            const detail = level.detail;
+            const renderMode = useGraphStore.getState().renderMode;
+
+            // Viewport Culling for React Components
+            // We only calculate this if we are in React mode and at a zoom level where cards are visible
+            const showMini = detail === 4;
+            const showFull = detail === 5;
+            const shouldRenderOverlay = renderMode === 'react' && (showMini || showFull);
+
+            const currentNodes = engine.graphData.nodes;
+
+            if (shouldRenderOverlay) {
+                const now = Date.now();
+                // Throttle the bounding box calculation and state update
+                if (now - lastFilterTime.current > 100) {
+                    lastFilterTime.current = now;
+                    
+                    const t = engine.getWorldTransform();
+                    const screenW = containerRef.current?.clientWidth || window.innerWidth;
+                    const screenH = containerRef.current?.clientHeight || window.innerHeight;
+                    
+                    // Add padding to prevent pop-in during panning (in world units)
+                    const padding = 600; 
+                    const worldLeft = (-t.x - padding) / t.scale;
+                    const worldTop = (-t.y - padding) / t.scale;
+                    const worldRight = (screenW - t.x + padding) / t.scale;
+                    const worldBottom = (screenH - t.y + padding) / t.scale;
+
+                    const nextVisibleNodes = currentNodes.filter(n => 
+                        n.x >= worldLeft && n.x <= worldRight &&
+                        n.y >= worldTop && n.y <= worldBottom
+                    );
+
+                    // Sort to ensure stable key generation if needed, but ID string check is enough
+                    const ids = nextVisibleNodes.map(n => n.id).sort().join(',');
+                    if (ids !== prevVisibleIds.current) {
+                        prevVisibleIds.current = ids;
+                        setVisibleNodes(nextVisibleNodes);
+                    }
+                }
+            } else {
+                // If overlay is hidden or using Pixi render mode, clear React nodes to save memory
+                if (prevVisibleIds.current !== '') {
+                    prevVisibleIds.current = '';
+                    setVisibleNodes([]);
+                }
+            }
+            
+            // If Pixi mode is active, hide the entire overlay layer
+            if (renderMode === 'pixi') {
+                overlayRef.current.style.display = 'none';
+                return;
+            }
+            overlayRef.current.style.display = 'block';
+            
+            overlayRef.current.style.opacity = (showMini || showFull) ? '1' : '0';
+            
+            // Direct DOM manipulation for performance
+            const mini = overlayRef.current.querySelector('#mini-overlay') as HTMLElement;
+            const full = overlayRef.current.querySelector('#full-overlay') as HTMLElement;
+            if (mini) mini.style.display = showMini ? 'block' : 'none';
+            if (full) full.style.display = showFull ? 'block' : 'none';
+
+            const t = engine.getWorldTransform();
+            overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
+
+            // Access state directly for performance in tick loop
+            const state = useGraphStore.getState();
+            const isTunnel = state.isTunnelVisionEnabled;
+            const selectedId = state.selectedNodeId;
+
+            if (vignetteRef.current) {
+                if (isTunnel && selectedId) {
+                    vignetteRef.current.classList.add('active');
+                    const selectedNode = currentNodes.find(n => n.id === selectedId);
+                    if (selectedNode) {
+                        const screenX = selectedNode.x * t.scale + t.x;
+                        const screenY = selectedNode.y * t.scale + t.y;
+                        vignetteRef.current.style.setProperty('--focus-x', `${screenX}px`);
+                        vignetteRef.current.style.setProperty('--focus-y', `${screenY}px`);
+                    }
+                } else {
+                    vignetteRef.current.classList.remove('active');
+                }
+            }
+
+            // Sync positions for visible nodes
+            currentNodes.forEach((node, index) => {
+                const refs = nodeRefsMap.current.get(node.id);
+                if (refs && (refs.mini || refs.full)) {
+                    const transform = `translate(${node.x}px, ${node.y}px)`;
+
+                    let opacity = '0.15';
+                    // Base visibility logic: Highlight connected nodes, dim others
+                    const isFocused = engine.isNodeFocusedByIndex(index);
+                    opacity = isFocused ? '1' : '0.2'; // Slightly brighter dim to allow vignette to do the work
+
+                    if (refs.mini) {
+                        refs.mini.style.transform = transform;
+                        refs.mini.style.opacity = opacity;
+                    }
+                    if (refs.full) {
+                        refs.full.style.transform = transform;
+                        refs.full.style.opacity = opacity;
+                    }
+                }
+            });
+        };
+        
+        const hint = document.getElementById('focus-hint');
+        if (hint) {
+            hint.style.opacity = '1';
+            setTimeout(() => { if(hint) hint.style.opacity = '0'; }, 3000);
+        }
+
+        return () => {
+            engine.onTick = null;
+            setEngine(null);
+            engine.destroy();
+            engineRef.current = null;
+        };
+    }, []);
+
+    const setNodeRef = useCallback((id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => {
+        const existing = nodeRefsMap.current.get(id) || { mini: null, full: null };
+        if (type === 'mini') existing.mini = el;
+        else existing.full = el;
+        
+        if (!existing.mini && !existing.full) {
+            nodeRefsMap.current.delete(id);
+        } else {
+            nodeRefsMap.current.set(id, existing);
+        }
+    }, []);
+
+    return (
+        <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono touch-none">
+            <div ref={containerRef} className={`w-full h-full absolute inset-0 ${className || ''}`} />
+            
+            <GraphOverlay 
+                ref={overlayRef} 
+                nodes={visibleNodes} 
+                setNodeRef={setNodeRef} 
+            />
+            
+            <div 
+                ref={vignetteRef} 
+                className="blinders-vignette"
+                style={{
+                    '--focus-x': '50%',
+                    '--focus-y': '50%'
+                } as React.CSSProperties} 
+            />
+
+            {showUI && (
+                <>
+                    <GraphControls />
+                    <ZoomControls />
+                    <DevTools />
+                </>
+            )}
+            <Minimap />
+        </div>
+    );
+};
 ```
 
 ## File: src/engine/GraphEngine.ts

@@ -16,6 +16,10 @@ export class CameraSystem {
     targetPosition = { x: 0, y: 0 };
     trackingNodeId: string | number | null = null;
     
+    // Inertia / Momentum
+    velocity = { x: 0, y: 0 };
+    friction = 0.92;
+
     constructor(app: PIXI.Application, worldContainer: PIXI.Container) {
         this.app = app;
         this.worldContainer = worldContainer;
@@ -28,6 +32,7 @@ export class CameraSystem {
         this.worldContainer.scale.set(0.5);
         this.worldContainer.x = this.app.screen.width / 2;
         this.worldContainer.y = this.app.screen.height / 2;
+        this.velocity = { x: 0, y: 0 };
     }
 
     setZoom(zoom: number, centerX = this.app.screen.width / 2, centerY = this.app.screen.height / 2) {
@@ -43,12 +48,14 @@ export class CameraSystem {
         this.targetPosition = { x, y };
         this.isPanningToTarget = true;
         this.trackingNodeId = null;
+        this.velocity = { x: 0, y: 0 };
     }
 
     trackNode(nodeId: string | number | null) {
         this.trackingNodeId = nodeId;
         if (nodeId !== null) {
             this.isPanningToTarget = false;
+            this.velocity = { x: 0, y: 0 };
         }
     }
 
@@ -91,6 +98,7 @@ export class CameraSystem {
                 if (Math.abs(targetWCY - this.worldContainer.y) < 0.5) this.worldContainer.y = targetWCY;
             }
         } else if (this.isPanningToTarget) {
+            // Auto-pan to specific coordinate
             const targetX = this.app.screen.width / 2 - this.targetPosition.x * this.currentZoom;
             const targetY = this.app.screen.height / 2 - this.targetPosition.y * this.currentZoom;
 
@@ -99,6 +107,18 @@ export class CameraSystem {
 
             if (Math.abs(targetX - this.worldContainer.x) < 0.5 && Math.abs(targetY - this.worldContainer.y) < 0.5) {
                 this.isPanningToTarget = false;
+            }
+        } else {
+            // Inertia / Momentum Panning
+            if (Math.abs(this.velocity.x) > 0.1 || Math.abs(this.velocity.y) > 0.1) {
+                this.worldContainer.x += this.velocity.x;
+                this.worldContainer.y += this.velocity.y;
+                
+                this.velocity.x *= this.friction;
+                this.velocity.y *= this.friction;
+            } else {
+                this.velocity.x = 0;
+                this.velocity.y = 0;
             }
         }
     }
