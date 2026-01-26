@@ -109,6 +109,9 @@ export class CameraSystem {
             this.velocity = { x: 0, y: 0 };
             // Kill manual pan tweens
             gsap.killTweensOf(this.worldContainer);
+            // Also kill zoom tweens if they are interfering with position, 
+            // though usually we want to keep zoom animation running.
+            // We just ensure we are strictly following now.
         }
         this.trackingNodeId = nodeId;
     }

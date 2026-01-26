@@ -62,6 +62,15 @@ export class GraphEngine {
             this.cameraSystem,
             this.hitTestNode.bind(this)
         );
+
+        // Navigation Handler (Clicking an arrow guide)
+        this.renderSystem.setNavigationHandler((targetId) => {
+            // Prevent the tap from being registered as a background click
+            this.inputSystem.cancelTap();
+            
+            // Update Store
+            useGraphStore.getState().setSelectedNode(targetId);
+        });
     }
     
     async init(data: GraphData) {

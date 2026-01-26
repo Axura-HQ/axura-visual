@@ -15,6 +15,7 @@ export class RenderSystem {
     overlayContainer: PIXI.Container;
     groupsContainer: PIXI.Container;
     nodesContainer: PIXI.Container;
+    guidesContainer: PIXI.Container;
     edgesContainer: PIXI.Container;
     edgesGraphics: PIXI.Graphics;
     groupsGraphics: PIXI.Graphics;
@@ -30,6 +31,11 @@ export class RenderSystem {
     private hoveredNodeSprite: PIXI.Container | null = null;
     private connectedNodes: Set<number> = new Set();
 
+    // Guide/Navigation State
+    private activeGuides: PIXI.Container[] = [];
+    private guidePool: PIXI.Container[] = [];
+    private onNavigate: ((targetId: string | number) => void) | null = null;
+
     // Caching for Optimization
     private lastDetailLevel: number = -1;
     private lastRenderMode: RenderMode = 'react';
@@ -42,6 +48,7 @@ export class RenderSystem {
 
         this.groupsContainer = new PIXI.Container();
         this.edgesContainer = new PIXI.Container();
+        this.guidesContainer = new PIXI.Container();
         this.nodesContainer = new PIXI.Container();
         this.groupLabels = new PIXI.Container();
 
@@ -50,11 +57,52 @@ export class RenderSystem {
 
         this.worldContainer.addChild(this.groupsContainer);
         this.worldContainer.addChild(this.edgesContainer);
+        this.worldContainer.addChild(this.guidesContainer);
         this.worldContainer.addChild(this.nodesContainer);
         this.worldContainer.addChild(this.groupLabels);
 
         this.groupsContainer.addChild(this.groupsGraphics);
         this.edgesContainer.addChild(this.edgesGraphics);
+    }
+
+    setNavigationHandler(handler: (targetId: string | number) => void) {
+        this.onNavigate = handler;
+    }
+
+    private getGuideFromPool(): PIXI.Container {
+        let guide = this.guidePool.pop();
+        if (!guide) {
+            guide = new PIXI.Container();
+            guide.eventMode = 'static';
+            guide.cursor = 'pointer';
+            
+            // Hit Area / Background
+            const bg = new PIXI.Graphics();
+            bg.circle(0, 0, 11);
+            bg.fill({ color: COLORS.bgLight, alpha: 1 });
+            bg.stroke({ color: COLORS.edgeActive, width: 2 });
+            guide.addChild(bg);
+
+            // Arrow Icon
+            const arrow = new PIXI.Graphics();
+            arrow.moveTo(-3, -4);
+            arrow.lineTo(5, 0);
+            arrow.lineTo(-3, 4);
+            arrow.stroke({ color: COLORS.guide, width: 2, cap: 'round', join: 'round' });
+            guide.addChild(arrow);
+
+            // Use pointertap for reliable click detection
+            guide.on('pointertap', (e) => {
+                e.stopPropagation();
+                const targetId = (guide as any).targetId;
+                if (this.onNavigate && targetId !== undefined) {
+                    this.onNavigate(targetId);
+                }
+            });
+        }
+        guide.visible = true;
+        guide.alpha = 0; // Fade in
+        return guide;
     }
 
     setData(data: GraphData, onHover: (id: string | number | null) => void) {
@@ -212,6 +260,16 @@ export class RenderSystem {
 
     updateSelectionState(selectedId: string | number | null, hoveredId: string | number | null, nodes: NodeData[], edges: any[]) {
         this.connectedNodes.clear();
+        
+        // Return old guides to pool
+        this.activeGuides.forEach(g => {
+            g.visible = false;
+            g.removeAllListeners('pointerover');
+            this.guidePool.push(g);
+        });
+        this.activeGuides = [];
+        this.guidesContainer.removeChildren();
+
         this.selectedNodeSprite = null;
         this.hoveredNodeSprite = null;
 
@@ -223,6 +281,27 @@ export class RenderSystem {
                 edges.forEach(edge => {
                     if (edge.source === index) this.connectedNodes.add(edge.target);
                     else if (edge.target === index) this.connectedNodes.add(edge.source);
+                });
+
+                // Create guides for connected nodes
+                edges.forEach(edge => {
+                    let targetIndex = -1;
+                    if (edge.source === index) targetIndex = edge.target;
+                    else if (edge.target === index) targetIndex = edge.source;
+
+                    if (targetIndex !== -1) {
+                        const targetNode = nodes[targetIndex];
+                        const guide = this.getGuideFromPool();
+                        (guide as any).targetIndex = targetIndex;
+                        (guide as any).targetId = targetNode.id;
+                        (guide as any).sourceIndex = index;
+                        
+                        this.guidesContainer.addChild(guide);
+                        this.activeGuides.push(guide);
+
+                        // Fade in animation
+                        gsap.to(guide, { alpha: 1, duration: 0.3, delay: 0.1 });
+                    }
                 });
             }
         }
@@ -243,6 +322,7 @@ export class RenderSystem {
     render(data: GraphData, groupSystem: GroupSystem, cameraSystem: CameraSystem, isGroupingEnabled: boolean) {
         this.drawGroups(groupSystem, cameraSystem, isGroupingEnabled);
         this.drawEdges(data, cameraSystem);
+        this.syncGuides(data.nodes);
         this.updateDetailLevel(cameraSystem);
     }
 
@@ -325,6 +405,25 @@ export class RenderSystem {
             this.edgesGraphics.moveTo(source.x, source.y);
             this.edgesGraphics.lineTo(target.x, target.y);
             this.edgesGraphics.stroke({ color, width, alpha });
+        });
+    }
+
+    private syncGuides(nodes: NodeData[]) {
+        if (this.activeGuides.length === 0) return;
+
+        const offsetDist = 90; // Increased distance from center
+
+        this.activeGuides.forEach(guide => {
+            const source = nodes[(guide as any).sourceIndex];
+            const target = nodes[(guide as any).targetIndex];
+
+            if (!source || !target) return;
+
+            const angle = Math.atan2(target.y - source.y, target.x - source.x);
+            
+            guide.x = source.x + Math.cos(angle) * offsetDist;
+            guide.y = source.y + Math.sin(angle) * offsetDist;
+            guide.rotation = angle;
         });
     }
 

@@ -39,6 +39,7 @@ export class InputSystem {
     private lastTapPos = { x: 0, y: 0 };
     private tapCount = 0;
     private tapTimer: any = null;
+    private shouldIgnoreNextTap = false;
 
     constructor(app: PIXI.Application, camera: CameraSystem, hitTestNode: HitTestCallback) {
         this.app = app;
@@ -179,7 +180,21 @@ export class InputSystem {
         }
     }
 
+    cancelTap() {
+        this.tapCount = 0;
+        this.shouldIgnoreNextTap = true;
+        if (this.tapTimer) {
+            clearTimeout(this.tapTimer);
+            this.tapTimer = null;
+        }
+    }
+
     handleTap(x: number, y: number) {
+        if (this.shouldIgnoreNextTap) {
+            this.shouldIgnoreNextTap = false;
+            return;
+        }
+
         const now = Date.now();
         if (now - this.lastTapTime > 400 || Math.hypot(x - this.lastTapPos.x, y - this.lastTapPos.y) > 40) {
             this.tapCount = 0;

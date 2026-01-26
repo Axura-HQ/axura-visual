@@ -12,6 +12,7 @@ export const COLORS = {
   // UI colors
   edge: 0x2a3441,
   edgeActive: 0x38bdba,
+  guide: 0xffffff,
   text: 0xe8f4f3,
   textMuted: 0x6b7280,
   

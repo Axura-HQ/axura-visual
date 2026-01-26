@@ -2,7 +2,17 @@ single tap/click at focused node on full card detail(react/pixi) LOD, should ope
 
 ===
 
-add feature like clickable/tapable edge arrow guide to go to related node, this feature only show on focused node. so user no need to manually panning just to see the related node 
+UI and UX of UI control is so bad and ugly at desktop view, but its almost fine on mobile view. improve
+
+=== DONE
+
+add feature like clickable/tapable edge arrow guide to go to related node as new focused node, this feature only show on focused node. so user no need to manually panning just to see the related node 
+
+---
+
+1. click/tap the arrow not working to change the focused node, 
+2. make sure the camera auto center for next focused node
+3. I want the arrow not too near the node, also reduce the size
 
 ===
 
@@ -10,9 +20,14 @@ lets make the project as bun monorepo in packages/ and apps/web as the consumer 
 
 ===
 
+centerIconButton in zoom control UI should act as camera center on focused node active, or camera data center on canvas on focused node inactive  
+
+===
+
 1. hide zoom control UI on mobile view
 2. fix minimap feature on mobile view because often not working at initial, map show but content is blank
 3. when vignette funnel is active, hovering on another node should not highlight it and its edges. just ignore
+4. ring circle should behind the mini card and full detail card (pixi card)
 
 === DONE
 
