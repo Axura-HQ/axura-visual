@@ -14,6 +14,7 @@ export interface NodeData {
   progress: number;
   assignees: number;
   heat: number;
+  groupId?: string;
   [key: string]: any;
 }
 
@@ -23,10 +24,36 @@ export interface EdgeData {
   strength: number;
 }
 
+export interface GroupStats {
+  totalNodes: number;
+  avgProgress: number;
+  avgHeat: number;
+}
+
+export interface GroupData {
+  id: string;
+  name: string;
+  color: number; // Hex color
+  stats?: GroupStats;
+  [key: string]: any;
+}
+
 export interface GraphData {
   nodes: NodeData[];
   edges: EdgeData[];
+  groups: GroupData[];
 }
+
+export interface PhysicsConfig {
+  gravity: number;
+  friction: number;
+  repulsion: number;
+  stiffness: number;
+  collisionRadius: number;
+  groupingForce: number;
+}
+
+export type GroupingField = 'type' | 'status' | 'priority' | 'groupId';
 
 export interface ZoomLevelDef {
   min: number;

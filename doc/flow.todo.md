@@ -1,3 +1,37 @@
+LOD zooming should not only on node detail, but also about relationship level depth. why not combine with filter feature?
+
+===
+
+the panning should aware of the user effort, so like having velocity
+
+===
+
+comnine with gsap so can produce something amazing right?
+
+=== DONE
+
+---
+create amazing grouping feature
+
+---
+grouping feature
+
+1. visualization should circle/round not abstract shapes
+2. fix the positioning indefinitely, 
+3. even on grouping , the nodes should maintain distance between
+4. even on grouping, the ring circle, the node pixi vs react should not glitching, all in always sync position especially while focused node state
+5. group control UI should not simple on off, should be super heavy data granularity and so much customization 
+
+---
+
+granural data control should also be about dynamic field/variable selections, but I also want gravity, repulsion, stiffness, friction, Node Spacing (Collision Radius), Group Compactness (Radial Force), and Damping (Stability) etc
+
+===
+
+cursor on edge should auto pan the camera
+
+===
+
 can you improve the performance because when load the react, the pixi feel lag.
 
 === DONE

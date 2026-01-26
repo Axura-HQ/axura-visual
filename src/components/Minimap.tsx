@@ -15,12 +15,12 @@ export const Minimap: React.FC = () => {
     
     // Draggable minimap position state
     const [position, setPosition] = useState({ x: 0, y: 0 });
-    const [isDraggingMinimap, setIsDraggingMinimap] = useState(false);
+    const [, setIsDraggingMinimap] = useState(false);
     const minimapDragStart = useRef({ x: 0, y: 0 });
     const positionStart = useRef({ x: 0, y: 0 });
     
     // Panning the main view from minimap
-    const [isPanning, setIsPanning] = useState(false);
+    const [, setIsPanning] = useState(false);
     const panStart = useRef({ x: 0, y: 0 });
     const worldStart = useRef({ x: 0, y: 0 });
     

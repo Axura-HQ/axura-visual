@@ -3,6 +3,7 @@
 src/
   components/
     GraphCard.tsx
+    GraphControls.tsx
     MiniCard.tsx
     Minimap.tsx
     WorkforceGraph.tsx
@@ -25,10 +26,77 @@ postcss.config.js
 tailwind.config.js
 tsconfig.json
 tsconfig.node.json
+vite.config.d.ts
+vite.config.js
 vite.config.ts
 ```
 
 # Files
+
+## File: src/components/GraphControls.tsx
+```typescript
+import React from 'react';
+import { useGraphStore } from '../store/graphStore';
+import { Layers, Cuboid } from 'lucide-react';
+
+export const GraphControls: React.FC = () => {
+    const isGroupingEnabled = useGraphStore(state => state.isGroupingEnabled);
+    const toggleGrouping = useGraphStore(state => state.toggleGrouping);
+
+    return (
+        <div className="fixed top-4 left-4 z-50 flex gap-2">
+            <button
+                onClick={toggleGrouping}
+                className={`flex items-center gap-2 px-3 py-2 rounded-lg border backdrop-blur-md transition-all shadow-lg text-xs font-bold tracking-wider uppercase ${
+                    isGroupingEnabled 
+                    ? 'bg-graph-teal/10 border-graph-teal text-graph-teal shadow-[0_0_15px_rgba(56,189,186,0.2)]' 
+                    : 'bg-graph-panel border-white/10 text-graph-muted hover:border-white/30'
+                }`}
+            >
+                {isGroupingEnabled ? <Layers size={14} /> : <Cuboid size={14} />}
+                <span>{isGroupingEnabled ? 'Groups On' : 'Groups Off'}</span>
+            </button>
+        </div>
+    );
+};
+```
+
+## File: vite.config.d.ts
+```typescript
+declare const _default: import("vite").UserConfig;
+export default _default;
+```
+
+## File: vite.config.js
+```javascript
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react-swc';
+import path from 'path';
+export default defineConfig({
+    plugins: [react()],
+    resolve: {
+        alias: {
+            '@': path.resolve(__dirname, './src'),
+        },
+    },
+    build: {
+        lib: {
+            entry: path.resolve(__dirname, 'src/index.ts'),
+            name: 'WorkforceGraph',
+            fileName: function (format) { return "workforce-graph.".concat(format, ".js"); }
+        },
+        rollupOptions: {
+            external: ['react', 'react-dom'],
+            output: {
+                globals: {
+                    react: 'React',
+                    'react-dom': 'ReactDOM'
+                }
+            }
+        }
+    }
+});
+```
 
 ## File: src/components/GraphCard.tsx
 ```typescript
@@ -241,6 +309,36 @@ export function lerpColor(c1: number, c2: number, t: number): number {
     const b = Math.round(b1 + (b2 - b1) * t);
     return (r << 16) | (g << 8) | b;
 }
+
+// Monotone Chain Convex Hull Algorithm
+export function getConvexHull(points: {x: number, y: number}[]): {x: number, y: number}[] {
+    points.sort((a, b) => a.x === b.x ? a.y - b.y : a.x - b.x);
+
+    const cross = (o: {x: number, y: number}, a: {x: number, y: number}, b: {x: number, y: number}) => {
+        return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    };
+
+    const lower: {x: number, y: number}[] = [];
+    for (const p of points) {
+        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
+            lower.pop();
+        }
+        lower.push(p);
+    }
+
+    const upper: {x: number, y: number}[] = [];
+    for (let i = points.length - 1; i >= 0; i--) {
+        const p = points[i];
+        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
+            upper.pop();
+        }
+        upper.push(p);
+    }
+
+    upper.pop();
+    lower.pop();
+    return lower.concat(upper);
+}
 ```
 
 ## File: src/index.css
@@ -270,6 +368,7 @@ export { ZoomControls } from './components/ZoomControls';
 export { GraphCard } from './components/GraphCard';
 export { MiniCard } from './components/MiniCard';
 export { Minimap } from './components/Minimap';
+export { GraphControls } from './components/GraphControls';
 export { useGraphStore } from './store/graphStore';
 export * from './types';
 ```
@@ -280,12 +379,14 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { WorkforceGraph } from './components/WorkforceGraph';
 import './index.css';
-import { GraphData, NodeData, EdgeData } from './types';
+import { GraphData, NodeData, EdgeData, GroupData } from './types';
+import { COLORS } from './utils/constants';
 
 // Mock Data Generator (moved from original script for testing)
 const generateGraphData = (): GraphData => {
     const nodes: NodeData[] = [];
     const edges: EdgeData[] = [];
+    const groups: GroupData[] = [];
     const types = ['project', 'task', 'person', 'milestone', 'blocker'] as const;
     const statuses = ['active', 'pending', 'completed', 'blocked'] as const;
     const names = [
@@ -295,30 +396,35 @@ const generateGraphData = (): GraphData => {
         'Performance Fix', 'Bug Triage', 'Code Review', 'Deploy Pipeline'
     ];
     
-    const clusterCenters = [
-        { x: 0, y: 0 },
-        { x: 800, y: -400 },
-        { x: -600, y: 400 },
-        { x: 400, y: 600 },
-        { x: -800, y: -300 }
+    const groupDefinitions = [
+        { id: 'g1', name: 'Core Platform', color: COLORS.project, x: 0, y: 0 },
+        { id: 'g2', name: 'Mobile App', color: COLORS.person, x: 800, y: -400 },
+        { id: 'g3', name: 'Analytics', color: COLORS.task, x: -600, y: 400 },
+        { id: 'g4', name: 'Security', color: COLORS.blocker, x: 400, y: 600 },
+        { id: 'g5', name: 'Design Sys', color: COLORS.milestone, x: -800, y: -300 }
     ];
     
-    for (let i = 0; i < 60; i++) {
-        const cluster = clusterCenters[Math.floor(Math.random() * clusterCenters.length)];
+    groups.push(...groupDefinitions.map(({id, name, color}) => ({ id, name, color })));
+    
+    for (let i = 0; i < 80; i++) {
+        const groupIndex = Math.floor(Math.random() * groupDefinitions.length);
+        const group = groupDefinitions[groupIndex];
+        
         const angle = Math.random() * Math.PI * 2;
         const dist = Math.random() * 300 + 50;
         
         nodes.push({
-            id: i,
-            x: cluster.x + Math.cos(angle) * dist,
-            y: cluster.y + Math.sin(angle) * dist,
+            id: `n-${i}`,
+            x: group.x + Math.cos(angle) * dist,
+            y: group.y + Math.sin(angle) * dist,
             type: types[Math.floor(Math.random() * types.length)],
             status: statuses[Math.floor(Math.random() * statuses.length)],
             name: names[Math.floor(Math.random() * names.length)],
             priority: Math.floor(Math.random() * 5) + 1,
             progress: Math.floor(Math.random() * 100),
             assignees: Math.floor(Math.random() * 4) + 1,
-            heat: Math.random()
+            heat: Math.random(),
+            groupId: group.id
         });
     }
     
@@ -336,7 +442,7 @@ const generateGraphData = (): GraphData => {
         }
     }
     
-    return { nodes, edges };
+    return { nodes, edges, groups };
 };
 
 const data = generateGraphData();
@@ -366,6 +472,7 @@ export interface NodeData {
   progress: number;
   assignees: number;
   heat: number;
+  groupId?: string;
   [key: string]: any;
 }
 
@@ -375,9 +482,24 @@ export interface EdgeData {
   strength: number;
 }
 
+export interface GroupStats {
+  totalNodes: number;
+  avgProgress: number;
+  avgHeat: number;
+}
+
+export interface GroupData {
+  id: string;
+  name: string;
+  color: number; // Hex color
+  stats?: GroupStats;
+  [key: string]: any;
+}
+
 export interface GraphData {
   nodes: NodeData[];
   edges: EdgeData[];
+  groups: GroupData[];
 }
 
 export interface ZoomLevelDef {
@@ -703,12 +825,12 @@ export const Minimap: React.FC = () => {
     
     // Draggable minimap position state
     const [position, setPosition] = useState({ x: 0, y: 0 });
-    const [isDraggingMinimap, setIsDraggingMinimap] = useState(false);
+    const [, setIsDraggingMinimap] = useState(false);
     const minimapDragStart = useRef({ x: 0, y: 0 });
     const positionStart = useRef({ x: 0, y: 0 });
     
     // Panning the main view from minimap
-    const [isPanning, setIsPanning] = useState(false);
+    const [, setIsPanning] = useState(false);
     const panStart = useRef({ x: 0, y: 0 });
     const worldStart = useRef({ x: 0, y: 0 });
     
@@ -965,6 +1087,7 @@ export const Minimap: React.FC = () => {
 import React, { useEffect, useRef } from 'react';
 import { GraphEngine } from '../engine/GraphEngine';
 import { ZoomControls } from './ZoomControls';
+import { GraphControls } from './GraphControls';
 import { GraphData } from '../types';
 import { GraphCard } from './GraphCard';
 import { MiniCard } from './MiniCard';
@@ -998,6 +1121,7 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
         
         const engine = new GraphEngine(containerRef.current);
         engine.init(data);
+        engine.setGroupingEnabled(useGraphStore.getState().isGroupingEnabled);
         engineRef.current = engine;
         setEngine(engine);
 
@@ -1097,7 +1221,12 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
                 </div>
             </div>
 
-            {showUI && <ZoomControls />}
+            {showUI && (
+                <>
+                    <GraphControls />
+                    <ZoomControls />
+                </>
+            )}
             <Minimap />
         </div>
     );
@@ -1159,19 +1288,23 @@ export const ZoomControls: React.FC = () => {
 import * as PIXI from 'pixi.js';
 import { GraphData, NodeData, ZoomLevelDef } from '../types';
 import { COLORS, ZOOM_LEVELS } from '../utils/constants';
-import { lerpColor, getTypeIcon } from '../utils/helpers';
+import { lerpColor, getTypeIcon, getConvexHull } from '../utils/helpers';
 import { useGraphStore } from '../store/graphStore';
 
 export class GraphEngine {
     app: PIXI.Application;
     container: HTMLElement;
     worldContainer: PIXI.Container;
+    groupsContainer: PIXI.Container;
     nodesContainer: PIXI.Container;
     edgesContainer: PIXI.Container;
     edgesGraphics: PIXI.Graphics;
+    groupsGraphics: PIXI.Graphics;
+    groupLabels: PIXI.Container;
     
     graphData: GraphData;
     nodeSprites: PIXI.Container[] = [];
+    groupTextMap: Map<string, PIXI.Text> = new Map();
     
     currentZoom: number = 0.5;
     targetZoom: number = 0.5;
@@ -1213,21 +1346,32 @@ export class GraphEngine {
     private selectedNodeSprite: PIXI.Container | null = null;
     private hoveredNodeSprite: PIXI.Container | null = null;
     
+    // Feature Flags
+    public isGroupingEnabled: boolean = true;
+
     private isInitialized = false;
     private isDestroyed = false;
     
     constructor(container: HTMLElement) {
         this.container = container;
         this.app = new PIXI.Application(); 
-        this.graphData = { nodes: [], edges: [] };
+        this.graphData = { nodes: [], edges: [], groups: [] };
         
         this.worldContainer = new PIXI.Container();
+        this.groupsContainer = new PIXI.Container();
         this.edgesContainer = new PIXI.Container();
         this.nodesContainer = new PIXI.Container();
+        this.groupLabels = new PIXI.Container();
         this.edgesGraphics = new PIXI.Graphics();
+        this.groupsGraphics = new PIXI.Graphics();
         
+        // Layer Order
+        this.worldContainer.addChild(this.groupsContainer);
         this.worldContainer.addChild(this.edgesContainer);
         this.worldContainer.addChild(this.nodesContainer);
+        this.worldContainer.addChild(this.groupLabels);
+        
+        this.groupsContainer.addChild(this.groupsGraphics);
         this.edgesContainer.addChild(this.edgesGraphics);
     }
     
@@ -1267,6 +1411,7 @@ export class GraphEngine {
             if (this.isDestroyed) return;
             this.resolveCollisions();
             this.applyPhysics();
+            this.drawGroups();
             this.drawEdges();
             this.updateDetailLevel();
             this.updateZoom();
@@ -1284,7 +1429,9 @@ export class GraphEngine {
         this.graphData = data;
         
         this.nodesContainer.removeChildren();
+        this.groupLabels.removeChildren();
         this.nodeSprites = [];
+        this.groupTextMap.clear();
         this.connectedNodes.clear();
         this.selectedNodeSprite = null;
         this.hoveredNodeSprite = null;
@@ -1294,6 +1441,16 @@ export class GraphEngine {
             this.nodeSprites.push(sprite);
             this.nodesContainer.addChild(sprite);
         });
+    }
+
+    setGroupingEnabled(enabled: boolean) {
+        this.isGroupingEnabled = enabled;
+        if (!enabled) {
+            this.groupsGraphics.clear();
+            this.groupLabels.visible = false;
+        } else {
+            this.groupLabels.visible = true;
+        }
     }
     
     createNodeSprite(node: NodeData, index: number) {
@@ -1577,6 +1734,47 @@ export class GraphEngine {
     }
 
     handleSingleTap(x: number, y: number) {
+        const foundNodeId = this.hitTestNode(x, y);
+        const currentSelected = useGraphStore.getState().selectedNodeId;
+
+        if (foundNodeId !== null) {
+            if (currentSelected !== foundNodeId) {
+                useGraphStore.getState().setSelectedNode(foundNodeId);
+            } else {
+                useGraphStore.getState().setSelectedNode(null);
+            }
+            return;
+        }
+
+        // Background click: Deselect if something is active
+        if (currentSelected !== null) {
+            useGraphStore.getState().setSelectedNode(null);
+        }
+    }
+
+    handleDoubleTap(x: number, y: number) {
+        const foundNodeId = this.hitTestNode(x, y);
+        
+        if (foundNodeId !== null) {
+            const node = this.graphData.nodes.find(n => n.id === foundNodeId);
+            if (node) {
+                // Center zoom on the node itself to prevent visual drift
+                const t = this.getWorldTransform();
+                const screenX = t.x + node.x * t.scale;
+                const screenY = t.y + node.y * t.scale;
+                
+                this.zoomInLevel(screenX, screenY);
+                
+                // Ensure node is selected
+                useGraphStore.getState().setSelectedNode(foundNodeId);
+                return;
+            }
+        }
+        
+        this.zoomInLevel(x, y);
+    }
+
+    hitTestNode(x: number, y: number): string | number | null {
         // Manual Hit Test for reliability across LOD states (Desktop & Mobile)
         const t = this.getWorldTransform();
         const wx = (x - t.x) / t.scale;
@@ -1584,8 +1782,6 @@ export class GraphEngine {
         
         const level = this.getCurrentZoomLevelDef();
         const detail = level.detail;
-        
-        let foundNodeId: string | number | null = null;
         
         // Iterate nodes in reverse to match render order (last on top)
         for (let i = this.graphData.nodes.length - 1; i >= 0; i--) {
@@ -1607,36 +1803,9 @@ export class GraphEngine {
                 if (dx >= -100 && dx <= 100 && dy >= -50 && dy <= 70) isHit = true;
             }
             
-            if (isHit) {
-                foundNodeId = node.id;
-                break;
-            }
+            if (isHit) return node.id;
         }
-
-        const currentSelected = useGraphStore.getState().selectedNodeId;
-
-        if (foundNodeId !== null) {
-            if (currentSelected !== foundNodeId) {
-                useGraphStore.getState().setSelectedNode(foundNodeId);
-            } else {
-                useGraphStore.getState().setSelectedNode(null);
-            }
-            return;
-        }
-
-        // Hit Test for Edges in world coordinates
-        if (this.hitTestEdge(wx, wy)) {
-            return;
-        }
-
-        // Background click: Deselect if something is active
-        if (currentSelected !== null) {
-            useGraphStore.getState().setSelectedNode(null);
-        }
-    }
-
-    handleDoubleTap(x: number, y: number) {
-        this.zoomInLevel(x, y);
+        return null;
     }
 
     handleTripleTap(x: number, y: number) {
@@ -1891,6 +2060,92 @@ export class GraphEngine {
         });
     }
     
+    drawGroups() {
+        if (!this.isGroupingEnabled) return;
+        
+        this.groupsGraphics.clear();
+        const groupNodesMap = new Map<string, NodeData[]>();
+
+        // 1. Group nodes
+        this.graphData.nodes.forEach(node => {
+            if (node.groupId) {
+                if (!groupNodesMap.has(node.groupId)) groupNodesMap.set(node.groupId, []);
+                groupNodesMap.get(node.groupId)!.push(node);
+            }
+        });
+
+        // 2. Process each group
+        this.graphData.groups.forEach(group => {
+            const nodes = groupNodesMap.get(group.id);
+            if (!nodes || nodes.length < 3) return; // Need at least 3 points for a hull
+
+            // Calculate Aggregates
+            const totalProgress = nodes.reduce((sum, n) => sum + n.progress, 0);
+            const avgProgress = Math.round(totalProgress / nodes.length);
+            
+            // Convex Hull
+            const points = nodes.map(n => ({x: n.x, y: n.y}));
+            const hull = getConvexHull(points);
+            
+            if (hull.length < 3) return;
+
+            // Draw Hull
+            this.groupsGraphics.beginPath();
+            this.groupsGraphics.moveTo(hull[0].x, hull[0].y);
+            for (let i = 1; i < hull.length; i++) {
+                this.groupsGraphics.lineTo(hull[i].x, hull[i].y);
+            }
+            this.groupsGraphics.closePath();
+            
+            // Dynamic Style based on "Health/Progress"
+            // Tint the group color slightly based on progress (Greener if high progress)
+            const baseColor = group.color;
+            const alpha = 0.15 + (avgProgress / 200); // 0.15 to 0.65 opacity
+            
+            this.groupsGraphics.fill({ color: baseColor, alpha: 0.1 }); // Keep fill subtle
+            this.groupsGraphics.stroke({ color: baseColor, width: 40, alpha: 0.05, join: 'round', cap: 'round' }); // Soft glow
+            this.groupsGraphics.stroke({ color: baseColor, width: 2, alpha: alpha }); // Border
+
+            // Handle Labels
+            let label = this.groupTextMap.get(group.id);
+            if (!label) {
+                label = new PIXI.Text({
+                    text: '',
+                    style: {
+                        fontFamily: 'SF Mono, monospace',
+                        fontSize: 12,
+                        fill: group.color,
+                        fontWeight: 'bold',
+                        letterSpacing: 1,
+                        align: 'center'
+                    },
+                    resolution: window.devicePixelRatio * 2
+                });
+                label.anchor.set(0.5);
+                this.groupLabels.addChild(label);
+                this.groupTextMap.set(group.id, label);
+            }
+
+            // Centroid for label
+            let cx = 0, cy = 0;
+            hull.forEach(p => { cx += p.x; cy += p.y; });
+            cx /= hull.length;
+            cy /= hull.length;
+            
+            label.x = cx;
+            label.y = cy;
+            label.text = `${group.name.toUpperCase()}\n${nodes.length} NODES • ${avgProgress}%`;
+            
+            // Fade labels based on zoom
+            const zoomLevel = this.getCurrentZoomLevelDef();
+            if (zoomLevel.detail >= 4) {
+                label.alpha = 0.2; // Fade out when zoomed in to cards
+            } else {
+                label.alpha = 1;
+            }
+        });
+    }
+
     resolveCollisions() {
         const level = this.getCurrentZoomLevelDef();
         const currentDetail = level.detail;
@@ -1948,14 +2203,46 @@ export class GraphEngine {
     applyPhysics() {
         const time = Date.now() * 0.001;
         const selectedId = useGraphStore.getState().selectedNodeId;
+        
+        // Calculate Group Centroids for Cohesion
+        const groupCentroids = new Map<string, {x: number, y: number, count: number}>();
+        if (this.isGroupingEnabled) {
+            this.graphData.nodes.forEach(node => {
+                if (node.groupId) {
+                    if (!groupCentroids.has(node.groupId)) {
+                        groupCentroids.set(node.groupId, {x: 0, y: 0, count: 0});
+                    }
+                    const c = groupCentroids.get(node.groupId)!;
+                    c.x += node.x;
+                    c.y += node.y;
+                    c.count++;
+                }
+            });
+        }
 
         this.graphData.nodes.forEach((node, i) => {
             // If node is selected, dampen physics so it doesn't drift while camera is focused on it
             if (node.id === selectedId) return;
 
             const offset = i * 0.5;
-            node.x += Math.sin(time + offset) * 0.02;
-            node.y += Math.cos(time * 0.7 + offset) * 0.02;
+            let dx = Math.sin(time + offset) * 0.02;
+            let dy = Math.cos(time * 0.7 + offset) * 0.02;
+
+            // Group Cohesion Force
+            if (this.isGroupingEnabled && node.groupId) {
+                const c = groupCentroids.get(node.groupId);
+                if (c && c.count > 0) {
+                    const centerX = c.x / c.count;
+                    const centerY = c.y / c.count;
+                    
+                    // Pull towards center
+                    dx += (centerX - node.x) * 0.002;
+                    dy += (centerY - node.y) * 0.002;
+                }
+            }
+
+            node.x += dx;
+            node.y += dy;
             
             if (this.nodeSprites[i]) {
                 this.nodeSprites[i].x = node.x;
@@ -2000,6 +2287,10 @@ interface GraphState {
   setSelectedNode: (id: string | number | null) => void;
   setHoveredNode: (id: string | number | null) => void;
 
+  // Controls
+  isGroupingEnabled: boolean;
+  toggleGrouping: () => void;
+
   // Engine Actions (Proxies)
   zoomIn: () => void;
   zoomOut: () => void;
@@ -2007,7 +2298,7 @@ interface GraphState {
 }
 
 export const useGraphStore = create<GraphState>((set, get) => ({
-  data: { nodes: [], edges: [] },
+  data: { nodes: [], edges: [], groups: [] },
   
   setData: (data) => {
     set({ data });
@@ -2054,6 +2345,16 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     const engine = get().engine;
     if (engine) {
         engine.handleStoreHoverChange(id);
+    }
+  },
+
+  isGroupingEnabled: true,
+  toggleGrouping: () => {
+    const newState = !get().isGroupingEnabled;
+    set({ isGroupingEnabled: newState });
+    const engine = get().engine;
+    if (engine) {
+        engine.setGroupingEnabled(newState);
     }
   },
 

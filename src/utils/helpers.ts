@@ -25,3 +25,33 @@ export function lerpColor(c1: number, c2: number, t: number): number {
     const b = Math.round(b1 + (b2 - b1) * t);
     return (r << 16) | (g << 8) | b;
 }
+
+// Monotone Chain Convex Hull Algorithm
+export function getConvexHull(points: {x: number, y: number}[]): {x: number, y: number}[] {
+    points.sort((a, b) => a.x === b.x ? a.y - b.y : a.x - b.x);
+
+    const cross = (o: {x: number, y: number}, a: {x: number, y: number}, b: {x: number, y: number}) => {
+        return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    };
+
+    const lower: {x: number, y: number}[] = [];
+    for (const p of points) {
+        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
+            lower.pop();
+        }
+        lower.push(p);
+    }
+
+    const upper: {x: number, y: number}[] = [];
+    for (let i = points.length - 1; i >= 0; i--) {
+        const p = points[i];
+        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
+            upper.pop();
+        }
+        upper.push(p);
+    }
+
+    upper.pop();
+    lower.pop();
+    return lower.concat(upper);
+}

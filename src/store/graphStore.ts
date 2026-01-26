@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { GraphData, ZoomLevelDef } from '../types';
+import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField } from '../types';
 import { ZOOM_LEVELS } from '../utils/constants';
 import type { GraphEngine } from '../engine/GraphEngine';
 
@@ -23,6 +23,16 @@ interface GraphState {
   setSelectedNode: (id: string | number | null) => void;
   setHoveredNode: (id: string | number | null) => void;
 
+  // Controls
+  isGroupingEnabled: boolean;
+  toggleGrouping: () => void;
+
+  // Physics & Advanced Controls
+  physicsConfig: PhysicsConfig;
+  groupingField: GroupingField;
+  setPhysicsConfig: (config: Partial<PhysicsConfig>) => void;
+  setGroupingField: (field: GroupingField) => void;
+
   // Engine Actions (Proxies)
   zoomIn: () => void;
   zoomOut: () => void;
@@ -30,7 +40,7 @@ interface GraphState {
 }
 
 export const useGraphStore = create<GraphState>((set, get) => ({
-  data: { nodes: [], edges: [] },
+  data: { nodes: [], edges: [], groups: [] },
   
   setData: (data) => {
     set({ data });
@@ -77,6 +87,43 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     const engine = get().engine;
     if (engine) {
         engine.handleStoreHoverChange(id);
+    }
+  },
+
+  isGroupingEnabled: true,
+  toggleGrouping: () => {
+    const newState = !get().isGroupingEnabled;
+    set({ isGroupingEnabled: newState });
+    const engine = get().engine;
+    if (engine) {
+        engine.setGroupingEnabled(newState);
+    }
+  },
+
+  physicsConfig: {
+    gravity: 0.3,
+    friction: 0.85,
+    repulsion: 0.4,
+    stiffness: 0.05,
+    collisionRadius: 15,
+    groupingForce: 0.5
+  },
+
+  groupingField: 'groupId',
+
+  setPhysicsConfig: (config) => {
+    set((state) => ({ physicsConfig: { ...state.physicsConfig, ...config } }));
+    const engine = get().engine;
+    if (engine) {
+      engine.updatePhysicsConfig(get().physicsConfig);
+    }
+  },
+
+  setGroupingField: (field) => {
+    set({ groupingField: field });
+    const engine = get().engine;
+    if (engine) {
+      engine.setGroupingField(field);
     }
   },
 

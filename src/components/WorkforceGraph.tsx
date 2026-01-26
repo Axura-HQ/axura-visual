@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { GraphEngine } from '../engine/GraphEngine';
 import { ZoomControls } from './ZoomControls';
+import { GraphControls } from './GraphControls';
 import { GraphData } from '../types';
 import { GraphCard } from './GraphCard';
 import { MiniCard } from './MiniCard';
@@ -34,6 +35,7 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
         
         const engine = new GraphEngine(containerRef.current);
         engine.init(data);
+        engine.setGroupingEnabled(useGraphStore.getState().isGroupingEnabled);
         engineRef.current = engine;
         setEngine(engine);
 
@@ -133,7 +135,12 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
                 </div>
             </div>
 
-            {showUI && <ZoomControls />}
+            {showUI && (
+                <>
+                    <GraphControls />
+                    <ZoomControls />
+                </>
+            )}
             <Minimap />
         </div>
     );

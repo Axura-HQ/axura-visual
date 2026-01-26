@@ -1,22 +1,43 @@
 import * as PIXI from 'pixi.js';
-import { GraphData, NodeData, ZoomLevelDef } from '../types';
+import { GraphData, NodeData, ZoomLevelDef, PhysicsConfig, GroupingField } from '../types';
 import { COLORS, ZOOM_LEVELS } from '../utils/constants';
 import { lerpColor, getTypeIcon } from '../utils/helpers';
 import { useGraphStore } from '../store/graphStore';
+
+interface ComputedGroup {
+    id: string;
+    label: string;
+    color: number;
+    x: number;
+    y: number;
+    radius: number;
+    nodes: NodeData[];
+}
 
 export class GraphEngine {
     app: PIXI.Application;
     container: HTMLElement;
     worldContainer: PIXI.Container;
+    groupsContainer: PIXI.Container;
     nodesContainer: PIXI.Container;
     edgesContainer: PIXI.Container;
     edgesGraphics: PIXI.Graphics;
+    groupsGraphics: PIXI.Graphics;
+    groupLabels: PIXI.Container;
     
     graphData: GraphData;
     nodeSprites: PIXI.Container[] = [];
-    
+    groupTextMap: Map<string, PIXI.Text> = new Map();
+
+    // Computed Groups State
+    computedGroups: Map<string, ComputedGroup> = new Map();
+    groupingField: GroupingField = 'groupId';
+
     currentZoom: number = 0.5;
     targetZoom: number = 0.5;
+
+    // Physics Configuration
+    physicsConfig: PhysicsConfig;
     
     // Interaction State
     private isDragging: boolean = false;
@@ -42,8 +63,6 @@ export class GraphEngine {
     private zoomCenter = { x: 0, y: 0 };
     private panAnimationId: number = 0;
     private lastLevelName = '';
-    private lastDetailLevel = 0;
-    private lodTransitionFrames = 0;
 
     // External Tick Callback for React Sync
     public onTick: (() => void) | null = null;
@@ -55,21 +74,33 @@ export class GraphEngine {
     private selectedNodeSprite: PIXI.Container | null = null;
     private hoveredNodeSprite: PIXI.Container | null = null;
     
+    // Feature Flags
+    public isGroupingEnabled: boolean = true;
+
     private isInitialized = false;
     private isDestroyed = false;
     
     constructor(container: HTMLElement) {
         this.container = container;
-        this.app = new PIXI.Application(); 
-        this.graphData = { nodes: [], edges: [] };
+        this.app = new PIXI.Application();
+        this.graphData = { nodes: [], edges: [], groups: [] };
+        this.physicsConfig = useGraphStore.getState().physicsConfig;
         
         this.worldContainer = new PIXI.Container();
+        this.groupsContainer = new PIXI.Container();
         this.edgesContainer = new PIXI.Container();
         this.nodesContainer = new PIXI.Container();
+        this.groupLabels = new PIXI.Container();
         this.edgesGraphics = new PIXI.Graphics();
+        this.groupsGraphics = new PIXI.Graphics();
         
+        // Layer Order
+        this.worldContainer.addChild(this.groupsContainer);
         this.worldContainer.addChild(this.edgesContainer);
         this.worldContainer.addChild(this.nodesContainer);
+        this.worldContainer.addChild(this.groupLabels);
+        
+        this.groupsContainer.addChild(this.groupsGraphics);
         this.edgesContainer.addChild(this.edgesGraphics);
     }
     
@@ -102,13 +133,20 @@ export class GraphEngine {
         this.worldContainer.eventMode = 'static'; // Make world interactable
         
         this.zoomCenter = { x: this.app.screen.width / 2, y: this.app.screen.height / 2 };
+
+        // Initialize with default store values
+        const state = useGraphStore.getState();
+        this.groupingField = state.groupingField;
+        this.physicsConfig = state.physicsConfig;
+
         this.setData(data);
         this.bindEvents();
-        
+
         this.app.ticker.add(() => {
             if (this.isDestroyed) return;
-            this.resolveCollisions();
-            this.applyPhysics();
+            this.applyPhysics(); // Apply forces
+            this.resolveCollisions(); // Enforce hard constraints
+            this.drawGroups();
             this.drawEdges();
             this.updateDetailLevel();
             this.updateZoom();
@@ -124,20 +162,124 @@ export class GraphEngine {
     
     setData(data: GraphData) {
         this.graphData = data;
-        
+
+        // Initialize node physics properties if missing
+        this.graphData.nodes.forEach(node => {
+            if (typeof node.vx === 'undefined') node.vx = 0;
+            if (typeof node.vy === 'undefined') node.vy = 0;
+            // Wake up nodes on new data
+            (node as any).isSleeping = false;
+        });
+
         this.nodesContainer.removeChildren();
+        this.groupLabels.removeChildren();
         this.nodeSprites = [];
+        this.groupTextMap.clear();
         this.connectedNodes.clear();
         this.selectedNodeSprite = null;
         this.hoveredNodeSprite = null;
-        
+
         data.nodes.forEach((node, index) => {
             const sprite = this.createNodeSprite(node, index);
             this.nodeSprites.push(sprite);
             this.nodesContainer.addChild(sprite);
         });
+
+        this.recomputeGroups();
     }
-    
+
+    setGroupingEnabled(enabled: boolean) {
+        this.isGroupingEnabled = enabled;
+        if (!enabled) {
+            this.groupsGraphics.clear();
+            this.groupLabels.visible = false;
+            // Wake up all nodes to drift freely
+            this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+        } else {
+            this.groupLabels.visible = true;
+            this.recomputeGroups();
+            // Wake up all nodes to find their new groups
+            this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+        }
+    }
+
+    setGroupingField(field: GroupingField) {
+        if (this.groupingField === field) return;
+        this.groupingField = field;
+        this.recomputeGroups();
+        // Wake up nodes so they move to new positions
+        this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+    }
+
+    updatePhysicsConfig(config: PhysicsConfig) {
+        this.physicsConfig = config;
+        // Wake up nodes when physics change
+        this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+    }
+
+    recomputeGroups() {
+        this.computedGroups.clear();
+        if (!this.isGroupingEnabled) return;
+
+        // 1. Group nodes by the selected field
+        const tempGroups = new Map<string, NodeData[]>();
+
+        this.graphData.nodes.forEach(node => {
+            let key = String(node[this.groupingField]);
+            if (!key || key === 'undefined') key = 'Unassigned';
+
+            if (!tempGroups.has(key)) tempGroups.set(key, []);
+            tempGroups.get(key)!.push(node);
+        });
+
+        // 2. Calculate Group Centers
+        // We arrange groups in a circle around (0,0) or grid depending on count
+        const groupKeys = Array.from(tempGroups.keys()).sort();
+        const groupCount = groupKeys.length;
+        const layoutRadius = groupCount > 1 ? Math.max(400, groupCount * 150) : 0;
+
+        groupKeys.forEach((key, i) => {
+            const nodes = tempGroups.get(key)!;
+
+            // Determine Color
+            let color = COLORS.project;
+            if (this.groupingField === 'groupId') {
+                // Use defined group color if available
+                const def = this.graphData.groups.find(g => g.id === key);
+                if (def) color = def.color;
+            } else if (this.groupingField === 'type') {
+                color = (COLORS as any)[key] || COLORS.task;
+            } else {
+                // Deterministic random color based on string hash
+                let hash = 0;
+                for (let j = 0; j < key.length; j++) hash = key.charCodeAt(j) + ((hash << 5) - hash);
+                const colors = [COLORS.project, COLORS.task, COLORS.person, COLORS.milestone, COLORS.blocker];
+                color = colors[Math.abs(hash) % colors.length];
+            }
+
+            // Calculate Group Position (Circular Layout)
+            const angle = (i / groupCount) * Math.PI * 2;
+            const cx = groupCount === 1 ? 0 : Math.cos(angle) * layoutRadius;
+            const cy = groupCount === 1 ? 0 : Math.sin(angle) * layoutRadius;
+
+            // Calculate Required Radius for this group based on node count
+            // Area = N * NodeArea -> PI*r^2 = N * (PI*nodeR^2) * spacingFactor
+            // r = sqrt(N) * nodeR * spacing
+            const nodeRadius = 30; // approx
+            const requiredRadius = Math.max(150, Math.sqrt(nodes.length) * nodeRadius * 1.5);
+
+            this.computedGroups.set(key, {
+                id: key,
+                label: key,
+                color,
+                x: cx,
+                y: cy,
+                radius: requiredRadius,
+                nodes
+            });
+        });
+    }
+
     createNodeSprite(node: NodeData, index: number) {
         const container = new PIXI.Container();
         container.x = node.x;
@@ -745,54 +887,119 @@ export class GraphEngine {
         });
     }
     
-    resolveCollisions() {
-        const level = this.getCurrentZoomLevelDef();
-        const currentDetail = level.detail;
-        
-        if (currentDetail !== this.lastDetailLevel) {
-            if (currentDetail > this.lastDetailLevel) {
-                this.lodTransitionFrames = 60;
-            }
-            this.lastDetailLevel = currentDetail;
-        }
-        
-        if (this.lodTransitionFrames > 0) this.lodTransitionFrames--;
-        
-        let halfWidth = 10;
-        let halfHeight = 10;
-        let baseForce = 0.05;
-        
-        switch (currentDetail) {
-            case 1: halfWidth = 15; halfHeight = 15; break;
-            case 2: halfWidth = 25; halfHeight = 25; break;
-            case 3: halfWidth = 35; halfHeight = 35; baseForce = 0.1; break;
-            case 4: halfWidth = 100; halfHeight = 50; baseForce = 0.3; break;
-            case 5: halfWidth = 130; halfHeight = 75; baseForce = 0.4; break;
-        }
-        
-        const transitionMultiplier = this.lodTransitionFrames > 0 ? 3.0 : 1.0;
-        const force = baseForce * transitionMultiplier;
+    drawGroups() {
+        if (!this.isGroupingEnabled) return;
+        this.groupsGraphics.clear();
 
-        for (let i = 0; i < this.graphData.nodes.length; i++) {
-            for (let j = i + 1; j < this.graphData.nodes.length; j++) {
-                const n1 = this.graphData.nodes[i];
-                const n2 = this.graphData.nodes[j];
-                
-                const dx = n1.x - n2.x;
-                const dy = n1.y - n2.y;
-                
-                const overlapX = (halfWidth * 2) - Math.abs(dx);
-                const overlapY = (halfHeight * 2) - Math.abs(dy);
-                
-                if (overlapX > 0 && overlapY > 0) {
-                    if (overlapX < overlapY) {
-                        const pushX = overlapX * force * (dx > 0 ? 1 : -1);
-                        n1.x += pushX;
-                        n2.x -= pushX;
-                    } else {
-                        const pushY = overlapY * force * (dy > 0 ? 1 : -1);
-                        n1.y += pushY;
-                        n2.y -= pushY;
+        const zoomLevel = this.getCurrentZoomLevelDef();
+
+        this.computedGroups.forEach(group => {
+            if (group.nodes.length === 0) return;
+
+            // Dynamic Opacity based on zoom
+            const alpha = zoomLevel.detail >= 4 ? 0.05 : 0.1;
+            const borderAlpha = zoomLevel.detail >= 4 ? 0.1 : 0.3;
+
+            // Draw Circle
+            this.groupsGraphics.beginPath();
+            this.groupsGraphics.circle(group.x, group.y, group.radius);
+            this.groupsGraphics.fill({ color: group.color, alpha: alpha });
+            this.groupsGraphics.stroke({ color: group.color, width: 2, alpha: borderAlpha });
+            this.groupsGraphics.stroke({ color: group.color, width: 20, alpha: 0.05 }); // Glow
+            this.groupsGraphics.closePath();
+
+            // Handle Labels
+            let label = this.groupTextMap.get(group.id);
+            if (!label) {
+                label = new PIXI.Text({
+                    text: '',
+                    style: {
+                        fontFamily: 'SF Mono, monospace',
+                        fontSize: 14,
+                        fill: group.color,
+                        fontWeight: 'bold',
+                        letterSpacing: 1,
+                        align: 'center'
+                    },
+                    resolution: window.devicePixelRatio * 2
+                });
+                label.anchor.set(0.5);
+                this.groupLabels.addChild(label);
+                this.groupTextMap.set(group.id, label);
+            }
+
+            // Position label at top of group or center? Center is cleaner.
+            label.x = group.x;
+            label.y = group.y - group.radius - 20; // Above the circle
+            label.text = `${group.label.toUpperCase()}\n${group.nodes.length}`;
+
+            // Fade labels when zoomed out too far or in too close
+            if (zoomLevel.detail === 5) {
+                label.alpha = 0.1;
+            } else {
+                label.alpha = 1;
+            }
+        });
+    }
+
+    resolveCollisions() {
+        const r = this.physicsConfig.collisionRadius;
+        const nodes = this.graphData.nodes;
+        const gridSize = r * 2;
+        const grid = new Map<string, number[]>();
+
+        // Spatial Hash Grid
+        for (let i = 0; i < nodes.length; i++) {
+            const node = nodes[i];
+            if ((node as any).isSleeping) continue; // Skip sleeping nodes for performance
+
+            const key = `${Math.floor(node.x / gridSize)},${Math.floor(node.y / gridSize)}`;
+            if (!grid.has(key)) grid.set(key, []);
+            grid.get(key)!.push(i);
+        }
+
+        const repulsionForce = this.physicsConfig.repulsion;
+
+        for (let i = 0; i < nodes.length; i++) {
+            const n1 = nodes[i];
+            if ((n1 as any).isSleeping) continue;
+
+            // Check neighboring grid cells
+            const gx = Math.floor(n1.x / gridSize);
+            const gy = Math.floor(n1.y / gridSize);
+
+            for (let x = -1; x <= 1; x++) {
+                for (let y = -1; y <= 1; y++) {
+                    const key = `${gx + x},${gy + y}`;
+                    const cell = grid.get(key);
+                    if (!cell) continue;
+
+                    for (const j of cell) {
+                        if (i === j) continue;
+                        const n2 = nodes[j];
+
+                        const dx = n1.x - n2.x;
+                        const dy = n1.y - n2.y;
+                        const distSq = dx * dx + dy * dy;
+                        const minDist = r * 2; // Diameter collision
+
+                        if (distSq > 0 && distSq < minDist * minDist) {
+                            const dist = Math.sqrt(distSq);
+                            const overlap = minDist - dist;
+                            const nx = dx / dist;
+                            const ny = dy / dist;
+
+                            // Separate
+                            const move = overlap * 0.5 * repulsionForce;
+                            n1.x += nx * move;
+                            n1.y += ny * move;
+                            n2.x -= nx * move;
+                            n2.y -= ny * move;
+
+                            // Wake them up
+                            n1.vx = (n1.vx || 0) + nx * move * 0.1;
+                            n1.vy = (n1.vy || 0) + ny * move * 0.1;
+                        }
                     }
                 }
             }
@@ -800,22 +1007,92 @@ export class GraphEngine {
     }
 
     applyPhysics() {
-        const time = Date.now() * 0.001;
+        const { gravity, friction, groupingForce } = this.physicsConfig;
         const selectedId = useGraphStore.getState().selectedNodeId;
 
-        this.graphData.nodes.forEach((node, i) => {
-            // If node is selected, dampen physics so it doesn't drift while camera is focused on it
-            if (node.id === selectedId) return;
+        let totalKineticEnergy = 0;
 
-            const offset = i * 0.5;
-            node.x += Math.sin(time + offset) * 0.02;
-            node.y += Math.cos(time * 0.7 + offset) * 0.02;
-            
+        this.graphData.nodes.forEach((node, i) => {
+            // Selected node is static
+            if (node.id === selectedId) {
+                node.vx = 0;
+                node.vy = 0;
+                return;
+            }
+
+            // Energy Threshold (Sleep)
+            const speedSq = (node.vx || 0) ** 2 + (node.vy || 0) ** 2;
+            if ((node as any).isSleeping) {
+                // Check if we should wake up (e.g., heavily displaced from group target)
+                // For now, only external interactions wake nodes
+                if (this.nodeSprites[i]) {
+                    this.nodeSprites[i].x = node.x;
+                    this.nodeSprites[i].y = node.y;
+                }
+                return;
+            }
+
+            if (speedSq < 0.001 && speedSq > 0) {
+                (node as any).isSleeping = true;
+                node.vx = 0;
+                node.vy = 0;
+                return;
+            }
+
+            let fx = 0;
+            let fy = 0;
+
+            // 1. Group Attraction (Centripetal)
+            if (this.isGroupingEnabled) {
+                const groupKey = String(node[this.groupingField] || 'Unassigned');
+                const group = this.computedGroups.get(groupKey);
+
+                if (group) {
+                    const dx = group.x - node.x;
+                    const dy = group.y - node.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    // Pull to center
+                    fx += dx * gravity * 0.01;
+                    fy += dy * gravity * 0.01;
+
+                    // Radial Constraint: Keep inside circle or push out if crowded?
+                    // We simply pull harder if outside radius
+                    if (dist > group.radius) {
+                        const excess = dist - group.radius;
+                        fx += (dx / dist) * excess * groupingForce * 0.1;
+                        fy += (dy / dist) * excess * groupingForce * 0.1;
+                    }
+                }
+            } else {
+                // If grouping off, drift to center loosely
+                fx += -node.x * 0.001;
+                fy += -node.y * 0.001;
+            }
+
+            // 2. Edge Springs
+            // Simple iteration - optimized would be to pre-calculate adjacency
+            // Skipping for performance in "Super Heavy" grouping mode unless essential
+            // (Leaving edge physics minimal as requested focus is on Grouping)
+
+            // Integration
+            node.vx = (node.vx || 0) * friction + fx;
+            node.vy = (node.vy || 0) * friction + fy;
+
+            node.x += node.vx;
+            node.y += node.vy;
+
+            totalKineticEnergy += node.vx * node.vx + node.vy * node.vy;
+
+            // Sync Sprite
             if (this.nodeSprites[i]) {
                 this.nodeSprites[i].x = node.x;
                 this.nodeSprites[i].y = node.y;
             }
         });
+
+        // If system is very calm, force sleep on everyone?
+        // Not implemented to allow individual settling.
     }
     
     destroy() {
