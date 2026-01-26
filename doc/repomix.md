@@ -2,10 +2,19 @@
 ```
 src/
   components/
+    controls/
+      GraphInspector.tsx
+      PhysicsSlider.tsx
+    GraphCard.tsx
+    GraphControls.tsx
+    GraphOverlay.tsx
+    MiniCard.tsx
     WorkforceGraph.tsx
+    ZoomControls.tsx
   engine/
     systems/
       CameraSystem.ts
+      GroupSystem.ts
       InputSystem.ts
       PhysicsSystem.ts
       RenderSystem.ts
@@ -15,11 +24,228 @@ src/
     GraphEngine.ts
   store/
     graphStore.ts
+  utils/
+    constants.ts
+    helpers.ts
+    mockData.ts
+  index.css
+  index.ts
+  main.tsx
   types.ts
+index.html
 package.json
+postcss.config.js
+tailwind.config.js
+tsconfig.json
+vite.config.d.ts
+vite.config.js
+vite.config.ts
 ```
 
 # Files
+
+## File: src/components/GraphOverlay.tsx
+```typescript
+import { forwardRef } from 'react';
+import { NodeData } from '../types';
+import { GraphCard } from './GraphCard';
+import { MiniCard } from './MiniCard';
+
+interface GraphOverlayProps {
+    nodes: NodeData[];
+    setNodeRef: (id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => void;
+}
+
+export const GraphOverlay = forwardRef<HTMLDivElement, GraphOverlayProps>(({ nodes, setNodeRef }, ref) => {
+    return (
+        <div
+            ref={ref}
+            className="absolute top-0 left-0 w-full h-full pointer-events-none origin-top-left will-change-transform opacity-0 transition-opacity duration-200"
+        >
+            <div id="mini-overlay" style={{ display: 'none' }}>
+                {nodes.map(node => (
+                    <MiniCard
+                        key={`mini-${node.id}`}
+                        node={node}
+                        ref={(el) => setNodeRef(node.id, 'mini', el)}
+                        style={{ transform: `translate(${node.x}px, ${node.y}px)` }}
+                    />
+                ))}
+            </div>
+            
+            <div id="full-overlay" style={{ display: 'none' }}>
+                {nodes.map(node => (
+                    <GraphCard
+                        key={`full-${node.id}`}
+                        node={node}
+                        ref={(el) => setNodeRef(node.id, 'full', el)}
+                        style={{ transform: `translate(${node.x}px, ${node.y}px)` }}
+                    />
+                ))}
+            </div>
+        </div>
+    );
+});
+GraphOverlay.displayName = 'GraphOverlay';
+```
+
+## File: src/engine/systems/GroupSystem.ts
+```typescript
+import { GraphData, NodeData, PhysicsConfig, GroupingField } from '../../types';
+import { COLORS } from '../../utils/constants';
+
+export interface ComputedGroup {
+    id: string;
+    label: string;
+    color: number;
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    radius: number;
+    nodes: NodeData[];
+}
+
+export class GroupSystem {
+    computedGroups: Map<string, ComputedGroup> = new Map();
+    visualGroupBounds: Map<string, {x: number, y: number, radius: number}> = new Map();
+    
+    recomputeGroups(data: GraphData, groupingField: GroupingField, isGroupingEnabled: boolean, collisionRadius: number) {
+        this.computedGroups.clear();
+        this.visualGroupBounds.clear();
+        
+        if (!isGroupingEnabled) return;
+
+        // 1. Group nodes by the selected field
+        const tempGroups = new Map<string, NodeData[]>();
+
+        data.nodes.forEach(node => {
+            let key = String(node[groupingField]);
+            if (!key || key === 'undefined') key = 'Unassigned';
+
+            if (!tempGroups.has(key)) tempGroups.set(key, []);
+            tempGroups.get(key)!.push(node);
+        });
+
+        // 2. Calculate Group Centers
+        const groupKeys = Array.from(tempGroups.keys()).sort();
+        const groupCount = groupKeys.length;
+        // Increased layout radius to ensure non-overlapping groups with large cards
+        const layoutRadius = groupCount > 1 ? Math.max(1200, groupCount * 500) : 0;
+
+        groupKeys.forEach((key, i) => {
+            const nodes = tempGroups.get(key)!;
+
+            // Determine Color
+            let color = COLORS.project;
+            if (groupingField === 'groupId') {
+                const def = data.groups.find(g => g.id === key);
+                if (def) color = def.color;
+            } else if (groupingField === 'type') {
+                color = (COLORS as any)[key] || COLORS.task;
+            } else {
+                // Deterministic random color based on string hash
+                let hash = 0;
+                for (let j = 0; j < key.length; j++) hash = key.charCodeAt(j) + ((hash << 5) - hash);
+                const colors = [COLORS.project, COLORS.task, COLORS.person, COLORS.milestone, COLORS.blocker];
+                color = colors[Math.abs(hash) % colors.length];
+            }
+
+            // Calculate Group Position (Circular Layout)
+            const angle = (i / groupCount) * Math.PI * 2;
+            const cx = groupCount === 1 ? 0 : Math.cos(angle) * layoutRadius;
+            const cy = groupCount === 1 ? 0 : Math.sin(angle) * layoutRadius;
+
+            // Use current collision radius to determine group size
+            const nodeRadius = collisionRadius || 80; 
+            const requiredRadius = Math.max(250, Math.sqrt(nodes.length) * nodeRadius * 1.1);
+
+            this.computedGroups.set(key, {
+                id: key,
+                label: key,
+                color,
+                x: cx,
+                y: cy,
+                vx: 0,
+                vy: 0,
+                radius: requiredRadius,
+                nodes
+            });
+        });
+    }
+
+    applyGroupForces(physicsConfig: PhysicsConfig) {
+        const groups = Array.from(this.computedGroups.values());
+        const centerStrength = 0.0002;
+        const spacingPadding = 100;
+
+        // 1. Apply Forces
+        groups.forEach(g1 => {
+            let fx = 0;
+            let fy = 0;
+
+            // Solar Gravity (Attract to World Center 0,0)
+            fx -= g1.x * centerStrength;
+            fy -= g1.y * centerStrength;
+
+            // Gentle Orbital Motion
+            const distFromCenter = Math.hypot(g1.x, g1.y);
+            if (distFromCenter > 50) {
+                const orbitSpeed = 0.0005 * (physicsConfig.gravity || 0.5) * (physicsConfig.orbitSpeed ?? 1);
+                fx += -g1.y * orbitSpeed;
+                fy += g1.x * orbitSpeed;
+            }
+
+            g1.vx = (g1.vx * 0.85) + fx;
+            g1.vy = (g1.vy * 0.85) + fy;
+
+            g1.x += g1.vx;
+            g1.y += g1.vy;
+        });
+
+        // 2. Resolve Hard Collisions (Groups never overlap)
+        const iterations = 3;
+        for (let k = 0; k < iterations; k++) {
+            for (let i = 0; i < groups.length; i++) {
+                const g1 = groups[i];
+                for (let j = i + 1; j < groups.length; j++) {
+                    const g2 = groups[j];
+
+                    const dx = g1.x - g2.x;
+                    const dy = g1.y - g2.y;
+                    const distSq = dx * dx + dy * dy;
+                    const dist = Math.sqrt(distSq);
+
+                    const r1 = this.visualGroupBounds.get(g1.id)?.radius || g1.radius;
+                    const r2 = this.visualGroupBounds.get(g2.id)?.radius || g2.radius;
+                    
+                    const minDist = r1 + r2 + spacingPadding;
+
+                    if (dist < minDist) {
+                        const penetration = minDist - dist;
+                        const nx = dist > 0 ? dx / dist : 1;
+                        const ny = dist > 0 ? dy / dist : 0;
+
+                        const moveFactor = 0.5 * 0.8;
+                        const tx = nx * penetration * moveFactor;
+                        const ty = ny * penetration * moveFactor;
+
+                        g1.x += tx;
+                        g1.y += ty;
+                        g2.x -= tx;
+                        g2.y -= ty;
+                        
+                        g1.vx *= 0.9;
+                        g1.vy *= 0.9;
+                        g2.vx *= 0.9;
+                        g2.vy *= 0.9;
+                    }
+                }
+            }
+        }
+    }
+}
+```
 
 ## File: src/engine/systems/PhysicsSystem.ts
 ```typescript
@@ -228,53 +454,405 @@ export class PhysicsSystem {
 }
 ```
 
-## File: package.json
+## File: src/utils/mockData.ts
+```typescript
+import { GraphData, NodeData, EdgeData, GroupData } from '../types';
+import { COLORS } from './constants';
+
+export const generateGraphData = (): GraphData => {
+    const nodes: NodeData[] = [];
+    const edges: EdgeData[] = [];
+    const groups: GroupData[] = [];
+    const types = ['project', 'task', 'person', 'milestone', 'blocker'] as const;
+    const statuses = ['active', 'pending', 'completed', 'blocked'] as const;
+    const names = [
+        'API Integration', 'UI Redesign', 'Database Migration', 'Auth System',
+        'Sarah Chen', 'Mike Ross', 'Alex Kim', 'Jordan Lee', 'Casey Brown',
+        'Sprint Review', 'Launch v2.0', 'Q4 Goals', 'Security Audit',
+        'Performance Fix', 'Bug Triage', 'Code Review', 'Deploy Pipeline'
+    ];
+    
+    const groupDefinitions = [
+        { id: 'g1', name: 'Core Platform', color: COLORS.project, x: 0, y: 0 },
+        { id: 'g2', name: 'Mobile App', color: COLORS.person, x: 800, y: -400 },
+        { id: 'g3', name: 'Analytics', color: COLORS.task, x: -600, y: 400 },
+        { id: 'g4', name: 'Security', color: COLORS.blocker, x: 400, y: 600 },
+        { id: 'g5', name: 'Design Sys', color: COLORS.milestone, x: -800, y: -300 }
+    ];
+    
+    groups.push(...groupDefinitions.map(({id, name, color}) => ({ id, name, color })));
+    
+    for (let i = 0; i < 80; i++) {
+        const groupIndex = Math.floor(Math.random() * groupDefinitions.length);
+        const group = groupDefinitions[groupIndex];
+        
+        const angle = Math.random() * Math.PI * 2;
+        const dist = Math.random() * 300 + 50;
+        
+        nodes.push({
+            id: `n-${i}`,
+            x: group.x + Math.cos(angle) * dist,
+            y: group.y + Math.sin(angle) * dist,
+            type: types[Math.floor(Math.random() * types.length)],
+            status: statuses[Math.floor(Math.random() * statuses.length)],
+            name: names[Math.floor(Math.random() * names.length)],
+            priority: Math.floor(Math.random() * 5) + 1,
+            progress: Math.floor(Math.random() * 100),
+            assignees: Math.floor(Math.random() * 4) + 1,
+            heat: Math.random(),
+            groupId: group.id
+        });
+    }
+    
+    for (let i = 0; i < nodes.length; i++) {
+        const numConnections = Math.floor(Math.random() * 3) + 1;
+        for (let j = 0; j < numConnections; j++) {
+            const target = Math.floor(Math.random() * nodes.length);
+            if (target !== i) {
+                edges.push({
+                    source: i,
+                    target: target,
+                    strength: Math.random() * 0.5 + 0.5
+                });
+            }
+        }
+    }
+    
+    return { nodes, edges, groups };
+};
+```
+
+## File: index.html
+```html
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Workforce Graph Dev</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+```
+
+## File: postcss.config.js
+```javascript
+export default {
+  plugins: {
+    tailwindcss: {},
+    autoprefixer: {},
+  },
+}
+```
+
+## File: tailwind.config.js
+```javascript
+/** @type {import('tailwindcss').Config} */
+export default {
+  content: [
+    "./index.html",
+    "./src/**/*.{js,ts,jsx,tsx}",
+  ],
+  theme: {
+    extend: {
+      fontFamily: {
+        mono: ['SF Mono', 'Fira Code', 'Consolas', 'monospace'],
+      },
+      colors: {
+        graph: {
+          bg: '#0a0c0f',
+          panel: 'rgba(15, 18, 23, 0.9)',
+          teal: '#38bdba',
+          amber: '#f59e42',
+          text: '#e8f4f3',
+          muted: '#6b7280'
+        }
+      }
+    },
+  },
+  plugins: [],
+}
+```
+
+## File: tsconfig.json
 ```json
 {
-  "name": "workforce-graph-visual",
-  "version": "1.0.0",
-  "type": "module",
-  "files": ["dist"],
-  "main": "./dist/workforce-graph.umd.js",
-  "module": "./dist/workforce-graph.es.js",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "import": "./dist/workforce-graph.es.js",
-      "require": "./dist/workforce-graph.umd.js"
+  "compilerOptions": {
+    "target": "ES2020",
+    "useDefineForClassFields": true,
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"]
     }
   },
-  "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
-    "preview": "vite preview"
-  },
-  "peerDependencies": {
-    "react": "18.3.1",
-    "react-dom": "18.3.1"
-  },
-  "dependencies": {
-    "clsx": "2.1.1",
-    "gsap": "^3.12.5",
-    "lucide-react": "^0.563.0",
-    "pixi.js": "8.15.0",
-    "tailwind-merge": "2.6.0",
-    "zustand": "4.5.7"
-  },
-  "devDependencies": {
-    "@types/react": "18.3.27",
-    "@types/react-dom": "18.3.7",
-    "@types/node": "20.19.30",
-    "@vitejs/plugin-react-swc": "3.11.0",
-    "autoprefixer": "10.4.23",
-    "postcss": "8.5.6",
-    "tailwindcss": "3.4.19",
-    "typescript": "5.9.3",
-    "vite": "5.4.21",
-    "react": "18.3.1",
-    "react-dom": "18.3.1"
-  }
+  "include": ["src"],
+  "references": [{ "path": "./tsconfig.node.json" }]
 }
+```
+
+## File: vite.config.d.ts
+```typescript
+declare const _default: import("vite").UserConfig;
+export default _default;
+```
+
+## File: vite.config.js
+```javascript
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react-swc';
+import path from 'path';
+export default defineConfig({
+    plugins: [react()],
+    resolve: {
+        alias: {
+            '@': path.resolve(__dirname, './src'),
+        },
+    },
+    build: {
+        lib: {
+            entry: path.resolve(__dirname, 'src/index.ts'),
+            name: 'WorkforceGraph',
+            fileName: function (format) { return "workforce-graph.".concat(format, ".js"); }
+        },
+        rollupOptions: {
+            external: ['react', 'react-dom'],
+            output: {
+                globals: {
+                    react: 'React',
+                    'react-dom': 'ReactDOM'
+                }
+            }
+        }
+    }
+});
+```
+
+## File: vite.config.ts
+```typescript
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react-swc';
+import path from 'path';
+
+export default defineConfig({
+  plugins: [react()],
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, './src'),
+    },
+  },
+  build: {
+    lib: {
+      entry: path.resolve(__dirname, 'src/index.ts'),
+      name: 'WorkforceGraph',
+      fileName: (format) => `workforce-graph.${format}.js`
+    },
+    rollupOptions: {
+      external: ['react', 'react-dom'],
+      output: {
+        globals: {
+          react: 'React',
+          'react-dom': 'ReactDOM'
+        }
+      }
+    }
+  }
+});
+```
+
+## File: src/components/controls/PhysicsSlider.tsx
+```typescript
+import React from 'react';
+
+interface PhysicsSliderProps {
+    label: string;
+    value: number;
+    min: number;
+    max: number;
+    step: number;
+    onChange: (val: number) => void;
+}
+
+export const PhysicsSlider: React.FC<PhysicsSliderProps> = ({ label, value, min, max, step, onChange }) => (
+    <div className="space-y-1">
+        <div className="flex justify-between text-[10px] text-gray-400 font-medium">
+            <span>{label}</span>
+            <span className="font-mono text-white">{value.toFixed(2)}</span>
+        </div>
+        <input
+            type="range"
+            min={min}
+            max={max}
+            step={step}
+            value={value}
+            onChange={(e) => onChange(parseFloat(e.target.value))}
+            className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:bg-graph-teal [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:transition-transform [&::-webkit-slider-thumb]:hover:scale-125 touch-action-none"
+        />
+    </div>
+);
+```
+
+## File: src/components/GraphCard.tsx
+```typescript
+import React from 'react';
+import { NodeData } from '../types';
+import { COLORS } from '../utils/constants';
+
+interface GraphCardProps {
+    node: NodeData;
+    style?: React.CSSProperties;
+    scale?: number;
+}
+
+export const GraphCard = React.forwardRef<HTMLDivElement, GraphCardProps>(({ node, style }, ref) => {
+    const colorHex = (COLORS as any)[node.type];
+    const colorString = `#${colorHex.toString(16).padStart(6, '0')}`;
+
+    return (
+        <div
+            ref={ref}
+            className="absolute top-0 left-0 w-[200px] -ml-[100px] -mt-[50px] pointer-events-none select-none transition-opacity duration-200"
+            style={style}
+        >
+            <div className="relative group bg-[#0f1217] rounded-lg border border-white/10 shadow-xl overflow-hidden">
+                {/* Top colored bar */}
+                <div
+                    className="h-1 w-full"
+                    style={{ backgroundColor: colorString }}
+                />
+
+                <div className="p-3">
+                    <div className="flex justify-between items-start mb-2">
+                        <span
+                            className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                            style={{
+                                color: colorString,
+                                backgroundColor: `${colorString}20`
+                            }}
+                        >
+                            {node.type}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                            <span className="text-[8px] text-gray-500 uppercase">{node.status}</span>
+                            <div
+                                className={`w-2 h-2 rounded-full ${node.status === 'active' ? 'animate-pulse' : ''}`}
+                                style={{ backgroundColor: colorString }}
+                            />
+                        </div>
+                    </div>
+
+                    <h3 className="text-white font-semibold text-xs leading-tight mb-2 truncate">
+                        {node.name}
+                    </h3>
+
+                    <div className="flex gap-3 mb-2 text-[9px] text-gray-400">
+                        <div>
+                            <span className="text-gray-500">Assignees: </span>
+                            <span className="text-white font-medium">{node.assignees}</span>
+                        </div>
+                        <div>
+                            <span className="text-gray-500">P</span>
+                            <span className="text-white font-medium">{node.priority}</span>
+                        </div>
+                        <div>
+                            <span className="text-white font-medium">{node.progress}%</span>
+                        </div>
+                    </div>
+
+                    <div className="relative h-1 w-full bg-gray-800/50 rounded-full overflow-hidden">
+                        <div
+                            className="absolute top-0 left-0 h-full rounded-full"
+                            style={{
+                                width: `${node.progress}%`,
+                                backgroundColor: colorString
+                            }}
+                        />
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+});
+GraphCard.displayName = 'GraphCard';
+```
+
+## File: src/components/MiniCard.tsx
+```typescript
+import React from 'react';
+import { NodeData } from '../types';
+import { COLORS } from '../utils/constants';
+import { getTypeIcon } from '../utils/helpers';
+
+interface MiniCardProps {
+    node: NodeData;
+    style?: React.CSSProperties;
+}
+
+export const MiniCard = React.forwardRef<HTMLDivElement, MiniCardProps>(({ node, style }, ref) => {
+    const colorHex = (COLORS as any)[node.type];
+    const colorString = `#${colorHex.toString(16).padStart(6, '0')}`;
+
+    return (
+        <div
+            ref={ref}
+            className="absolute top-0 left-0 w-[140px] -ml-[70px] -mt-[24px] pointer-events-none select-none transition-opacity duration-200"
+            style={style}
+        >
+            <div className="relative group bg-[#0f1217] rounded-lg border border-white/10 shadow-lg overflow-hidden">
+                {/* Colored left edge */}
+                <div 
+                    className="absolute left-0 top-0 bottom-0 w-1" 
+                    style={{ backgroundColor: colorString }} 
+                />
+                
+                <div className="px-3 py-2 pl-4 flex items-center gap-2">
+                    {/* Icon */}
+                    <div 
+                        className="text-lg leading-none"
+                        style={{ color: colorString }}
+                    >
+                        {getTypeIcon(node.type)}
+                    </div>
+                    
+                    {/* Content */}
+                    <div className="flex-1 min-w-0">
+                        <div className="text-white text-xs font-medium truncate leading-tight">
+                            {node.name}
+                        </div>
+                        <div 
+                            className="text-[9px] font-mono uppercase tracking-wider mt-0.5"
+                            style={{ color: colorString }}
+                        >
+                            {node.type}
+                        </div>
+                    </div>
+                    
+                    {/* Status dot */}
+                    <div 
+                        className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${node.status === 'active' ? 'animate-pulse' : ''}`}
+                        style={{ backgroundColor: colorString }}
+                    />
+                </div>
+            </div>
+        </div>
+    );
+});
+MiniCard.displayName = 'MiniCard';
 ```
 
 ## File: src/engine/visuals/PixiFullCard.ts
@@ -472,6 +1050,480 @@ export function createPixiMiniCard(node: NodeData): PIXI.Container {
     c.addChild(dot);
     
     return c;
+}
+```
+
+## File: src/utils/constants.ts
+```typescript
+export const COLORS = {
+  bg: 0x0a0c0f,
+  bgLight: 0x0f1217,
+  
+  // Node type colors
+  project: 0x38bdba,    // Teal
+  task: 0xf59e42,       // Amber
+  person: 0xa78bfa,     // Purple
+  milestone: 0x34d399,  // Green
+  blocker: 0xef4444,    // Red
+  
+  // UI colors
+  edge: 0x2a3441,
+  edgeActive: 0x38bdba,
+  text: 0xe8f4f3,
+  textMuted: 0x6b7280,
+  
+  // Heat map gradient
+  heatLow: 0x1e3a5f,
+  heatMid: 0x38bdba,
+  heatHigh: 0xf59e42
+};
+
+export const ZOOM_LEVELS: Record<string, import('../types').ZoomLevelDef> = {
+  // Adjusted zoom thresholds to allow seeing stable clusters before details pop in
+  HEAT: { min: 0.05, max: 0.2, name: 'HEAT MAP', detail: 1 },
+  DOTS: { min: 0.2, max: 0.4, name: 'CLUSTERS', detail: 2 },
+  BADGES: { min: 0.4, max: 0.8, name: 'BADGES', detail: 3 },
+  CARDS_MINI: { min: 0.8, max: 1.5, name: 'MINI CARDS', detail: 4 },
+  CARDS_FULL: { min: 1.5, max: 5.0, name: 'FULL DETAILS', detail: 5 }
+};
+```
+
+## File: src/utils/helpers.ts
+```typescript
+export function getTypeIcon(type: string): string {
+    const icons: Record<string, string> = {
+        project: '◆',
+        task: '▣',
+        person: '●',
+        milestone: '★',
+        blocker: '⚠'
+    };
+    return icons[type] || '●';
+}
+
+export function truncate(str: string, len: number): string {
+    return str.length > len ? str.slice(0, len) + '…' : str;
+}
+
+export function lerpColor(c1: number, c2: number, t: number): number {
+    const r1 = (c1 >> 16) & 0xff;
+    const g1 = (c1 >> 8) & 0xff;
+    const b1 = c1 & 0xff;
+    const r2 = (c2 >> 16) & 0xff;
+    const g2 = (c2 >> 8) & 0xff;
+    const b2 = c2 & 0xff;
+    const r = Math.round(r1 + (r2 - r1) * t);
+    const g = Math.round(g1 + (g2 - g1) * t);
+    const b = Math.round(b1 + (b2 - b1) * t);
+    return (r << 16) | (g << 8) | b;
+}
+
+// Monotone Chain Convex Hull Algorithm
+export function getConvexHull(points: {x: number, y: number}[]): {x: number, y: number}[] {
+    points.sort((a, b) => a.x === b.x ? a.y - b.y : a.x - b.x);
+
+    const cross = (o: {x: number, y: number}, a: {x: number, y: number}, b: {x: number, y: number}) => {
+        return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    };
+
+    const lower: {x: number, y: number}[] = [];
+    for (const p of points) {
+        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
+            lower.pop();
+        }
+        lower.push(p);
+    }
+
+    const upper: {x: number, y: number}[] = [];
+    for (let i = points.length - 1; i >= 0; i--) {
+        const p = points[i];
+        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
+            upper.pop();
+        }
+        upper.push(p);
+    }
+
+    upper.pop();
+    lower.pop();
+    return lower.concat(upper);
+}
+```
+
+## File: package.json
+```json
+{
+  "name": "workforce-graph-visual",
+  "version": "1.0.0",
+  "type": "module",
+  "files": ["dist"],
+  "main": "./dist/workforce-graph.umd.js",
+  "module": "./dist/workforce-graph.es.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/workforce-graph.es.js",
+      "require": "./dist/workforce-graph.umd.js"
+    }
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "peerDependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "dependencies": {
+    "clsx": "2.1.1",
+    "gsap": "^3.12.5",
+    "lucide-react": "^0.563.0",
+    "pixi.js": "8.15.0",
+    "tailwind-merge": "2.6.0",
+    "zustand": "4.5.7"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.27",
+    "@types/react-dom": "18.3.7",
+    "@types/node": "20.19.30",
+    "@vitejs/plugin-react-swc": "3.11.0",
+    "autoprefixer": "10.4.23",
+    "postcss": "8.5.6",
+    "tailwindcss": "3.4.19",
+    "typescript": "5.9.3",
+    "vite": "5.4.21",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}
+```
+
+## File: src/index.ts
+```typescript
+export { WorkforceGraph } from './components/WorkforceGraph';
+export { ZoomControls } from './components/ZoomControls';
+export { GraphCard } from './components/GraphCard';
+export { MiniCard } from './components/MiniCard';
+export { Minimap } from './components/Minimap';
+export { GraphControls } from './components/GraphControls';
+export { DevTools } from './components/DevTools';
+export { useGraphStore } from './store/graphStore';
+export * from './types';
+```
+
+## File: src/main.tsx
+```typescript
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import { WorkforceGraph } from './components/WorkforceGraph';
+import { generateGraphData } from './utils/mockData';
+import './index.css';
+
+const data = generateGraphData();
+
+ReactDOM.createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <WorkforceGraph data={data} />
+  </React.StrictMode>,
+);
+```
+
+## File: src/components/controls/GraphInspector.tsx
+```typescript
+import React from 'react';
+import { Sliders, X, RotateCcw, ChevronRight, Zap, Cpu } from 'lucide-react';
+import { PhysicsConfig, GroupingField, RenderMode } from '../../types';
+import { PhysicsSlider } from './PhysicsSlider';
+
+interface GraphInspectorProps {
+    isOpen: boolean;
+    onClose: () => void;
+    isGroupingEnabled: boolean;
+    toggleGrouping: () => void;
+    isTunnelVisionEnabled: boolean;
+    toggleTunnelVision: () => void;
+    groupingField: GroupingField;
+    setGroupingField: (field: GroupingField) => void;
+    renderMode: RenderMode;
+    setRenderMode: (mode: RenderMode) => void;
+    physics: PhysicsConfig;
+    handlePhysicsChange: (key: keyof PhysicsConfig, value: number) => void;
+    resetPhysics: () => void;
+}
+
+export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
+    return (
+        <div
+            className={`fixed z-40 bg-[#0f1217]/95 backdrop-blur-xl border-white/10 transition-transform duration-300 ease-out flex flex-col
+                /* Mobile: Bottom Sheet logic */
+                bottom-0 left-0 w-full h-[75vh] rounded-t-2xl border-t border-r-0
+                ${props.isOpen ? 'translate-y-0 shadow-[0_-8px_30px_rgba(0,0,0,0.5)]' : 'translate-y-full'}
+                
+                /* Desktop: Left Sidebar logic (overrides mobile) */
+                md:top-0 md:bottom-auto md:h-full md:w-[320px] md:rounded-none md:border-r md:border-t-0
+                md:translate-y-0
+                ${props.isOpen ? 'md:translate-x-0' : 'md:-translate-x-full'}
+            `}
+        >
+            {/* Mobile Drag Handle (Click to close) */}
+            <div className="md:hidden w-full flex justify-center pt-3 pb-1 cursor-pointer active:opacity-70" onClick={props.onClose}>
+                <div className="w-12 h-1.5 rounded-full bg-white/20" />
+            </div>
+
+            <div className="p-4 border-b border-white/10 flex justify-between items-center bg-black/20">
+                <h2 className="text-white font-bold text-sm tracking-wider uppercase flex items-center gap-2">
+                    <Sliders size={14} className="text-graph-teal" />
+                    Graph Inspector
+                </h2>
+                <button onClick={props.onClose} className="text-white/30 hover:text-white transition-colors">
+                    <X size={16} />
+                </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar">
+                {/* Visual Settings */}
+                <div className="space-y-3">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Visuals</label>
+                    </div>
+                    <div className="flex items-center justify-between bg-white/5 p-2 rounded-lg border border-white/5">
+                        <div className="flex flex-col">
+                            <span className="text-[11px] font-medium text-white">Tunnel Vision</span>
+                            <span className="text-[9px] text-gray-500">Focus mode (ADHD friendly)</span>
+                        </div>
+                        <div
+                            className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isTunnelVisionEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`}
+                            onClick={props.toggleTunnelVision}
+                        >
+                            <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isTunnelVisionEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                        </div>
+                    </div>
+                </div>
+
+                <div className="h-px bg-white/10" />
+
+                {/* Render Mode Section */}
+                <div className="space-y-3">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Rendering Engine</label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 bg-white/5 p-1 rounded-lg">
+                        <button
+                            onClick={() => props.setRenderMode('react')}
+                            className={`flex items-center justify-center gap-2 py-2 rounded text-[10px] font-bold transition-all ${
+                                props.renderMode === 'react'
+                                    ? 'bg-graph-teal text-black shadow-lg'
+                                    : 'text-gray-400 hover:text-white'
+                            }`}
+                        >
+                            <Cpu size={12} /> REACT
+                        </button>
+                        <button
+                            onClick={() => props.setRenderMode('pixi')}
+                            className={`flex items-center justify-center gap-2 py-2 rounded text-[10px] font-bold transition-all ${
+                                props.renderMode === 'pixi'
+                                    ? 'bg-graph-amber text-black shadow-lg'
+                                    : 'text-gray-400 hover:text-white'
+                            }`}
+                        >
+                            <Zap size={12} /> GPU / PIXI
+                        </button>
+                    </div>
+                </div>
+
+                <div className="h-px bg-white/10" />
+
+                {/* Grouping Section */}
+                <div className="space-y-3">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Grouping</label>
+                        <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isGroupingEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`} onClick={props.toggleGrouping}>
+                            <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isGroupingEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                        </div>
+                    </div>
+
+                    {props.isGroupingEnabled && (
+                        <div className="grid grid-cols-2 gap-2">
+                            {(['groupId', 'type', 'status', 'priority'] as GroupingField[]).map(field => (
+                                <button
+                                    key={field}
+                                    onClick={() => props.setGroupingField(field)}
+                                    className={`px-3 py-2 rounded border text-[11px] font-mono transition-all text-left flex items-center justify-between ${
+                                        props.groupingField === field
+                                            ? 'bg-graph-teal/20 border-graph-teal text-graph-teal'
+                                            : 'bg-white/5 border-white/5 text-gray-400 hover:border-white/20'
+                                    }`}
+                                >
+                                    <span className="capitalize">{field === 'groupId' ? 'Default' : field}</span>
+                                    {props.groupingField === field && <ChevronRight size={12} />}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </div>
+
+                <div className="h-px bg-white/10" />
+
+                {/* Physics Section */}
+                <div className="space-y-5">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-graph-amber tracking-widest">Physics Engine</label>
+                        <button
+                            onClick={props.resetPhysics}
+                            className="text-[9px] text-white/30 hover:text-white flex items-center gap-1 uppercase tracking-wider"
+                        >
+                            <RotateCcw size={10} /> Reset
+                        </button>
+                    </div>
+
+                    <PhysicsSlider
+                        label="Gravity"
+                        value={props.physics.gravity}
+                        min={0} max={2} step={0.1}
+                        onChange={(v) => props.handlePhysicsChange('gravity', v)}
+                    />
+                    <PhysicsSlider
+                        label="Repulsion"
+                        value={props.physics.repulsion}
+                        min={0} max={2} step={0.1}
+                        onChange={(v) => props.handlePhysicsChange('repulsion', v)}
+                    />
+                    <PhysicsSlider
+                        label="Collision Radius"
+                        value={props.physics.collisionRadius}
+                        min={20} max={250} step={5}
+                        onChange={(v) => props.handlePhysicsChange('collisionRadius', v)}
+                    />
+                    <PhysicsSlider
+                        label="Friction (Decay)"
+                        value={props.physics.friction}
+                        min={0.5} max={0.99} step={0.01}
+                        onChange={(v) => props.handlePhysicsChange('friction', v)}
+                    />
+                    <PhysicsSlider
+                        label="Group Force"
+                        value={props.physics.groupingForce}
+                        min={0} max={1} step={0.05}
+                        onChange={(v) => props.handlePhysicsChange('groupingForce', v)}
+                    />
+                    <PhysicsSlider
+                        label="Group Distance"
+                        value={props.physics.groupDistance}
+                        min={50} max={1000} step={50}
+                        onChange={(v) => props.handlePhysicsChange('groupDistance', v)}
+                    />
+                    <PhysicsSlider
+                        label="Orbit Speed"
+                        value={props.physics.orbitSpeed ?? 1.0}
+                        min={0} max={5} step={0.1}
+                        onChange={(v) => props.handlePhysicsChange('orbitSpeed', v)}
+                    />
+                </div>
+            </div>
+
+            <div className="p-3 border-t border-white/10 bg-black/20 text-[10px] text-gray-500 font-mono text-center">
+                Workforce Graph v2.0 • WebGL + PixiJS
+            </div>
+        </div>
+    );
+};
+```
+
+## File: src/components/ZoomControls.tsx
+```typescript
+import React from 'react';
+import { useGraphStore } from '../store/graphStore';
+
+export const ZoomControls: React.FC = () => {
+    const currentLevelDef = useGraphStore(state => state.currentLevelDef);
+    const zoomIn = useGraphStore(state => state.zoomIn);
+    const zoomOut = useGraphStore(state => state.zoomOut);
+    const fitView = useGraphStore(state => state.fitView);
+
+    return (
+        <>
+            {/* Info Box: Top-Center on Mobile, Bottom-Left on Desktop */}
+            <div className="fixed top-4 left-1/2 -translate-x-1/2 md:translate-x-0 md:top-auto md:bottom-6 md:left-6 md:right-auto bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg transition-all whitespace-nowrap">
+                <div className="text-sm font-bold text-graph-text mb-1 text-center md:text-left">{currentLevelDef.name}</div>
+                <div className="text-[10px] text-graph-muted text-center md:text-left">Detail Level</div>
+            </div>
+
+            {/* Zoom Buttons: Bottom-Right on Mobile (larger), Center-Right on Desktop */}
+            <div className="fixed bottom-8 right-4 md:bottom-auto md:top-1/2 md:right-6 md:-translate-y-1/2 bg-graph-panel border border-graph-teal/20 rounded-lg p-2 z-50 backdrop-blur-sm flex flex-col gap-2 shadow-lg transition-all">
+                <button 
+                    onClick={zoomIn}
+                    className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    aria-label="Zoom In"
+                >
+                    +
+                </button>
+                <button 
+                    onClick={zoomOut}
+                    className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    aria-label="Zoom Out"
+                >
+                    −
+                </button>
+                <button 
+                    onClick={fitView}
+                    className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    aria-label="Fit View"
+                >
+                    ◎
+                </button>
+            </div>
+            
+            <div id="focus-hint" className="fixed top-20 left-1/2 -translate-x-1/2 md:top-6 bg-graph-panel border border-graph-amber/30 rounded-lg px-5 py-2.5 text-graph-amber text-[11px] tracking-wider backdrop-blur-sm z-50 opacity-0 transition-opacity duration-300 pointer-events-none whitespace-nowrap">
+                <span className="md:hidden">Pinch to zoom • Drag to pan</span>
+                <span className="hidden md:inline">Scroll to zoom • Drag to pan • Click node to focus</span>
+            </div>
+        </>
+    );
+};
+```
+
+## File: src/index.css
+```css
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background-color: #0a0c0f;
+}
+
+canvas {
+  display: block;
+}
+
+.blinders-vignette {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 30; /* Above canvas/overlay (0-10), below UI (40-50) */
+  opacity: 0;
+  transition: opacity 0.4s ease-out;
+  /* Stronger black gradient for clear visibility */
+  background: radial-gradient(
+      circle at var(--focus-x, 50%) var(--focus-y, 50%),
+      transparent 150px,
+      rgba(0, 0, 0, 0.6) 300px,
+      rgba(5, 5, 10, 0.98) 100%
+  );
+  will-change: background-position; /* Optimize repaint */
+}
+
+.blinders-vignette.active {
+  opacity: 1;
 }
 ```
 
@@ -715,7 +1767,7 @@ export class InputSystem {
             const x = e.clientX - rect.left;
             const y = e.clientY - rect.top;
             const delta = e.deltaY > 0 ? 0.9 : 1.1;
-            this.camera.setZoom(this.camera.targetZoom * delta, x, y);
+            this.camera.setZoom(this.camera.currentZoom * delta, x, y);
         }, { passive: false });
         
         canvas.addEventListener('pointerdown', (e) => {
@@ -975,7 +2027,6 @@ import { GroupSystem } from './GroupSystem';
 import { CameraSystem } from './CameraSystem';
 import { createPixiMiniCard } from '../visuals/PixiMiniCard';
 import { createPixiFullCard } from '../visuals/PixiFullCard';
-import { useGraphStore } from '../../store/graphStore';
 
 export class RenderSystem {
     // Containers & Graphics
@@ -1003,7 +2054,6 @@ export class RenderSystem {
     private lastDetailLevel: number = -1;
     private lastRenderMode: RenderMode = 'react';
     private lastCameraSystem: CameraSystem | null = null;
-    private cachedFocusState: boolean[] = [];
 
     constructor(app: PIXI.Application, worldContainer: PIXI.Container, overlayContainer: PIXI.Container) {
         this.app = app;
@@ -1034,7 +2084,6 @@ export class RenderSystem {
         this.groupTextMap.clear();
         this.selectedNodeSprite = null;
         this.hoveredNodeSprite = null;
-        this.cachedFocusState = new Array(data.nodes.length).fill(true);
 
         data.nodes.forEach((node, index) => {
             const sprite = this.createNodeSprite(node, index, onHover);
@@ -1485,6 +2534,85 @@ export interface ZoomLevelDef {
   name: string;
   detail: number;
 }
+```
+
+## File: src/components/GraphControls.tsx
+```typescript
+import React, { useState } from 'react';
+import { useGraphStore } from '../store/graphStore';
+import { Settings } from 'lucide-react';
+import { PhysicsConfig } from '../types';
+import { GraphInspector } from './controls/GraphInspector';
+
+export const GraphControls: React.FC = () => {
+    const [isOpen, setIsOpen] = useState(false);
+
+    const isGroupingEnabled = useGraphStore(state => state.isGroupingEnabled);
+    const toggleGrouping = useGraphStore(state => state.toggleGrouping);
+
+    const isTunnelVisionEnabled = useGraphStore(state => state.isTunnelVisionEnabled);
+    const toggleTunnelVision = useGraphStore(state => state.toggleTunnelVision);
+
+    const renderMode = useGraphStore(state => state.renderMode);
+    const setRenderMode = useGraphStore(state => state.setRenderMode);
+
+    const physics = useGraphStore(state => state.physicsConfig);
+    const setPhysics = useGraphStore(state => state.setPhysicsConfig);
+
+    const groupingField = useGraphStore(state => state.groupingField);
+    const setGroupingField = useGraphStore(state => state.setGroupingField);
+
+    const handlePhysicsChange = (key: keyof PhysicsConfig, value: number) => {
+        setPhysics({ [key]: value });
+    };
+
+    const resetPhysics = () => {
+        setPhysics({
+            gravity: 0.3,
+            friction: 0.75,
+            repulsion: 0.4,
+            stiffness: 0.05,
+            collisionRadius: 80,
+            groupingForce: 0.5,
+            groupDistance: 100,
+            orbitSpeed: 1.0
+        });
+    };
+
+    return (
+        <>
+            <div className="fixed top-4 left-4 z-50 flex gap-2">
+                <button
+                    onClick={() => setIsOpen(!isOpen)}
+                    className={`flex items-center gap-2 px-3 py-3 md:py-2 rounded-lg border backdrop-blur-md transition-all shadow-lg text-xs font-bold tracking-wider uppercase ${
+                        isOpen
+                        ? 'bg-graph-teal/10 border-graph-teal text-graph-teal shadow-[0_0_15px_rgba(56,189,186,0.2)]'
+                        : 'bg-graph-panel border-white/10 text-graph-muted hover:border-white/30'
+                    }`}
+                >
+                    <Settings size={14} />
+                    <span className="hidden md:inline">Controls</span>
+                </button>
+            </div>
+
+            <GraphInspector
+                isOpen={isOpen}
+                onClose={() => setIsOpen(false)}
+                isGroupingEnabled={isGroupingEnabled}
+                toggleGrouping={toggleGrouping}
+                isTunnelVisionEnabled={isTunnelVisionEnabled}
+                toggleTunnelVision={toggleTunnelVision}
+                groupingField={groupingField}
+                setGroupingField={setGroupingField}
+                renderMode={renderMode}
+                setRenderMode={setRenderMode}
+                physics={physics}
+                handlePhysicsChange={handlePhysicsChange}
+                resetPhysics={resetPhysics}
+            />
+        </>
+    );
+};
 ```
 
 ## File: src/store/graphStore.ts
@@ -2019,9 +3147,8 @@ export class GraphEngine {
                 const blend = 0.2;
                 this.cameraSystem.velocity.x += (edgePan.x - this.cameraSystem.velocity.x) * blend;
                 this.cameraSystem.velocity.y += (edgePan.y - this.cameraSystem.velocity.y) * blend;
-                
+
                 this.cameraSystem.trackingNodeId = null;
-                this.cameraSystem.isPanningToTarget = false;
             }
 
             // 2. Camera

@@ -228,7 +228,7 @@ export class GraphEngine {
             
             let isHit = false;
             if (detail <= 3) {
-                const radius = detail === 1 ? 15 : (detail === 2 ? 25 : 40);
+                const radius = detail === 1 ? 15 : (detail === 2 ? 25 : 28);
                 if (dx * dx + dy * dy <= radius * radius) isHit = true;
             } else if (detail === 4) {
                 if (dx >= -70 && dx <= 70 && dy >= -24 && dy <= 24) isHit = true;

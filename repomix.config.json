@@ -30,21 +30,6 @@
   "include": 
     
 [
-  "package.json",
-  "src/engine/GraphEngine.ts",
-  "src/engine/systems/CameraSystem.ts",
-  "src/engine/systems/RenderSystem.ts",
-  "src/engine/systems/PhysicsSystem.ts",
-  "src/engine/visuals/PixiFullCard.ts",
-  "src/engine/visuals/PixiMiniCard.ts",
-  "src/components/WorkforceGraph.tsx",
-  "src/store/graphStore.ts",
-  "src/types.ts",
-        
-  "src/engine/GraphEngine.ts",
-  "src/engine/systems/CameraSystem.ts",
-  "src/engine/systems/InputSystem.ts",
-  "src/engine/systems/RenderSystem.ts"
 
 
 ]

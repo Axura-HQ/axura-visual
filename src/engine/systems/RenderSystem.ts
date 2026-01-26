@@ -105,23 +105,40 @@ export class RenderSystem {
 
         // Level 3: Badge
         const badge = new PIXI.Container();
-        const badgeBg = new PIXI.Graphics();
-        badgeBg.roundRect(-20, -20, 40, 40, 8);
-        badgeBg.fill({ color: COLORS.bgLight });
-        badgeBg.stroke({ color: (COLORS as any)[node.type], width: 2 });
-        badge.addChild(badgeBg);
+        const badgeGfx = new PIXI.Graphics();
+        const badgeRadius = 24;
+        const badgeColor = (COLORS as any)[node.type];
+
+        // Background Circle
+        badgeGfx.circle(0, 0, badgeRadius);
+        badgeGfx.fill({ color: COLORS.bgLight });
+        
+        // Progress Track (Dimmed) & Value (Active)
+        badgeGfx.stroke({ color: badgeColor, width: 3, alpha: 0.2 }); // Track
+        
+        const startAngle = -Math.PI / 2;
+        const endAngle = startAngle + ((Math.PI * 2) * (node.progress / 100));
+        
+        if (node.progress > 0) {
+            badgeGfx.beginPath();
+            badgeGfx.arc(0, 0, badgeRadius, startAngle, endAngle);
+            badgeGfx.stroke({ color: badgeColor, width: 3, cap: 'round' });
+        }
+
+        badge.addChild(badgeGfx);
 
         const badgeIcon = new PIXI.Text({
             text: getTypeIcon(node.type),
             style: {
                 fontFamily: 'Inter, system-ui, sans-serif',
-                fontSize: 20,
-                fill: (COLORS as any)[node.type],
+                fontSize: 22,
+                fill: badgeColor,
             },
             resolution: window.devicePixelRatio * 2
         });
         badgeIcon.anchor.set(0.5);
-        badge.addChild(badgeIcon);
+        badge.addChild(badgeIcon); // Add text on top of graphics
+        
         badge.label = 'badge';
         badge.visible = false;
         container.addChild(badge);
@@ -335,7 +352,7 @@ export class RenderSystem {
         // Determine Hit Area once per level
         let currentHitArea: PIXI.Circle | PIXI.Rectangle;
         if (detail <= 3) {
-            const radius = detail === 1 ? 15 : (detail === 2 ? 25 : 40);
+            const radius = detail === 1 ? 15 : (detail === 2 ? 25 : 28); // Level 3 radius matched to new circle size + padding
             currentHitArea = new PIXI.Circle(0, 0, radius);
         } else if (detail === 4) {
             currentHitArea = new PIXI.Rectangle(-70, -24, 140, 48);
