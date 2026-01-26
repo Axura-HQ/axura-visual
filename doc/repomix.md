@@ -19,84 +19,17 @@ src/
   index.ts
   main.tsx
   types.ts
-.gitignore
 index.html
 package.json
 postcss.config.js
 tailwind.config.js
 tsconfig.json
-tsconfig.node.json
 vite.config.d.ts
 vite.config.js
 vite.config.ts
 ```
 
 # Files
-
-## File: src/components/GraphControls.tsx
-```typescript
-import React from 'react';
-import { useGraphStore } from '../store/graphStore';
-import { Layers, Cuboid } from 'lucide-react';
-
-export const GraphControls: React.FC = () => {
-    const isGroupingEnabled = useGraphStore(state => state.isGroupingEnabled);
-    const toggleGrouping = useGraphStore(state => state.toggleGrouping);
-
-    return (
-        <div className="fixed top-4 left-4 z-50 flex gap-2">
-            <button
-                onClick={toggleGrouping}
-                className={`flex items-center gap-2 px-3 py-2 rounded-lg border backdrop-blur-md transition-all shadow-lg text-xs font-bold tracking-wider uppercase ${
-                    isGroupingEnabled 
-                    ? 'bg-graph-teal/10 border-graph-teal text-graph-teal shadow-[0_0_15px_rgba(56,189,186,0.2)]' 
-                    : 'bg-graph-panel border-white/10 text-graph-muted hover:border-white/30'
-                }`}
-            >
-                {isGroupingEnabled ? <Layers size={14} /> : <Cuboid size={14} />}
-                <span>{isGroupingEnabled ? 'Groups On' : 'Groups Off'}</span>
-            </button>
-        </div>
-    );
-};
-```
-
-## File: vite.config.d.ts
-```typescript
-declare const _default: import("vite").UserConfig;
-export default _default;
-```
-
-## File: vite.config.js
-```javascript
-import { defineConfig } from 'vite';
-import react from '@vitejs/plugin-react-swc';
-import path from 'path';
-export default defineConfig({
-    plugins: [react()],
-    resolve: {
-        alias: {
-            '@': path.resolve(__dirname, './src'),
-        },
-    },
-    build: {
-        lib: {
-            entry: path.resolve(__dirname, 'src/index.ts'),
-            name: 'WorkforceGraph',
-            fileName: function (format) { return "workforce-graph.".concat(format, ".js"); }
-        },
-        rollupOptions: {
-            external: ['react', 'react-dom'],
-            output: {
-                globals: {
-                    react: 'React',
-                    'react-dom': 'ReactDOM'
-                }
-            }
-        }
-    }
-});
-```
 
 ## File: src/components/GraphCard.tsx
 ```typescript
@@ -180,6 +113,184 @@ export const GraphCard = React.forwardRef<HTMLDivElement, GraphCardProps>(({ nod
     );
 });
 GraphCard.displayName = 'GraphCard';
+```
+
+## File: src/components/GraphControls.tsx
+```typescript
+import React, { useState } from 'react';
+import { useGraphStore } from '../store/graphStore';
+import { Sliders, X, RotateCcw, ChevronRight, Settings } from 'lucide-react';
+import { PhysicsConfig, GroupingField } from '../types';
+
+export const GraphControls: React.FC = () => {
+    const [isOpen, setIsOpen] = useState(false);
+
+    const isGroupingEnabled = useGraphStore(state => state.isGroupingEnabled);
+    const toggleGrouping = useGraphStore(state => state.toggleGrouping);
+
+    const physics = useGraphStore(state => state.physicsConfig);
+    const setPhysics = useGraphStore(state => state.setPhysicsConfig);
+
+    const groupingField = useGraphStore(state => state.groupingField);
+    const setGroupingField = useGraphStore(state => state.setGroupingField);
+
+    const handlePhysicsChange = (key: keyof PhysicsConfig, value: number) => {
+        setPhysics({ [key]: value });
+    };
+
+    const resetPhysics = () => {
+        setPhysics({
+            gravity: 0.3,
+            friction: 0.85,
+            repulsion: 0.4,
+            stiffness: 0.05,
+            collisionRadius: 15,
+            groupingForce: 0.5
+        });
+    };
+
+    return (
+        <>
+            {/* Toggle Button */}
+            <div className="fixed top-4 left-4 z-50 flex gap-2">
+                <button
+                    onClick={() => setIsOpen(!isOpen)}
+                    className={`flex items-center gap-2 px-3 py-2 rounded-lg border backdrop-blur-md transition-all shadow-lg text-xs font-bold tracking-wider uppercase ${
+                        isOpen
+                        ? 'bg-graph-teal/10 border-graph-teal text-graph-teal shadow-[0_0_15px_rgba(56,189,186,0.2)]'
+                        : 'bg-graph-panel border-white/10 text-graph-muted hover:border-white/30'
+                    }`}
+                >
+                    <Settings size={14} />
+                    <span className="hidden md:inline">Controls</span>
+                </button>
+            </div>
+
+            {/* Panel */}
+            <div
+                className={`fixed top-0 left-0 h-full w-[320px] bg-[#0f1217]/95 backdrop-blur-xl border-r border-white/10 z-40 transition-transform duration-300 ease-out flex flex-col ${
+                    isOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
+                }`}
+            >
+                <div className="p-4 border-b border-white/10 flex justify-between items-center bg-black/20">
+                    <h2 className="text-white font-bold text-sm tracking-wider uppercase flex items-center gap-2">
+                        <Sliders size={14} className="text-graph-teal" />
+                        Graph Inspector
+                    </h2>
+                    <button onClick={() => setIsOpen(false)} className="text-white/30 hover:text-white transition-colors">
+                        <X size={16} />
+                    </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar">
+                    {/* Grouping Section */}
+                    <div className="space-y-3">
+                        <div className="flex justify-between items-center">
+                            <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Grouping</label>
+                            <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${isGroupingEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`} onClick={toggleGrouping}>
+                                <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${isGroupingEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                            </div>
+                        </div>
+
+                        {isGroupingEnabled && (
+                            <div className="grid grid-cols-2 gap-2">
+                                {(['groupId', 'type', 'status', 'priority'] as GroupingField[]).map(field => (
+                                    <button
+                                        key={field}
+                                        onClick={() => setGroupingField(field)}
+                                        className={`px-3 py-2 rounded border text-[11px] font-mono transition-all text-left flex items-center justify-between ${
+                                            groupingField === field
+                                                ? 'bg-graph-teal/20 border-graph-teal text-graph-teal'
+                                                : 'bg-white/5 border-white/5 text-gray-400 hover:border-white/20'
+                                        }`}
+                                    >
+                                        <span className="capitalize">{field === 'groupId' ? 'Default' : field}</span>
+                                        {groupingField === field && <ChevronRight size={12} />}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="h-px bg-white/10" />
+
+                    {/* Physics Section */}
+                    <div className="space-y-5">
+                        <div className="flex justify-between items-center">
+                            <label className="text-[10px] uppercase font-bold text-graph-amber tracking-widest">Physics Engine</label>
+                            <button
+                                onClick={resetPhysics}
+                                className="text-[9px] text-white/30 hover:text-white flex items-center gap-1 uppercase tracking-wider"
+                            >
+                                <RotateCcw size={10} /> Reset
+                            </button>
+                        </div>
+
+                        <PhysicsSlider
+                            label="Gravity"
+                            value={physics.gravity}
+                            min={0} max={2} step={0.1}
+                            onChange={(v) => handlePhysicsChange('gravity', v)}
+                        />
+                        <PhysicsSlider
+                            label="Repulsion"
+                            value={physics.repulsion}
+                            min={0} max={2} step={0.1}
+                            onChange={(v) => handlePhysicsChange('repulsion', v)}
+                        />
+                        <PhysicsSlider
+                            label="Collision Radius"
+                            value={physics.collisionRadius}
+                            min={20} max={250} step={5}
+                            onChange={(v) => handlePhysicsChange('collisionRadius', v)}
+                        />
+                        <PhysicsSlider
+                            label="Friction (Decay)"
+                            value={physics.friction}
+                            min={0.5} max={0.99} step={0.01}
+                            onChange={(v) => handlePhysicsChange('friction', v)}
+                        />
+                        <PhysicsSlider
+                            label="Group Force"
+                            value={physics.groupingForce}
+                            min={0} max={1} step={0.05}
+                            onChange={(v) => handlePhysicsChange('groupingForce', v)}
+                        />
+                    </div>
+                </div>
+
+                <div className="p-3 border-t border-white/10 bg-black/20 text-[10px] text-gray-500 font-mono text-center">
+                    Workforce Graph v2.0 • WebGL + PixiJS
+                </div>
+            </div>
+        </>
+    );
+};
+
+const PhysicsSlider: React.FC<{
+    label: string;
+    value: number;
+    min: number;
+    max: number;
+    step: number;
+    onChange: (val: number) => void;
+}> = ({ label, value, min, max, step, onChange }) => (
+    <div className="space-y-1">
+        <div className="flex justify-between text-[10px] text-gray-400 font-medium">
+            <span>{label}</span>
+            <span className="font-mono text-white">{value.toFixed(2)}</span>
+        </div>
+        <input
+            type="range"
+            min={min}
+            max={max}
+            step={step}
+            value={value}
+            onChange={(e) => onChange(parseFloat(e.target.value))}
+            className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:bg-graph-teal [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:transition-transform [&::-webkit-slider-thumb]:hover:scale-125"
+        />
+    </div>
+);
 ```
 
 ## File: src/components/MiniCard.tsx
@@ -280,6 +391,227 @@ export const ZOOM_LEVELS: Record<string, import('../types').ZoomLevelDef> = {
 };
 ```
 
+## File: src/index.css
+```css
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: #0a0c0f;
+}
+
+canvas {
+  display: block;
+}
+```
+
+## File: index.html
+```html
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Workforce Graph Dev</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+```
+
+## File: package.json
+```json
+{
+  "name": "workforce-graph-visual",
+  "version": "1.0.0",
+  "type": "module",
+  "files": ["dist"],
+  "main": "./dist/workforce-graph.umd.js",
+  "module": "./dist/workforce-graph.es.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/workforce-graph.es.js",
+      "require": "./dist/workforce-graph.umd.js"
+    }
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "peerDependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "dependencies": {
+    "clsx": "2.1.1",
+    "lucide-react": "^0.563.0",
+    "pixi.js": "8.15.0",
+    "tailwind-merge": "2.6.0",
+    "zustand": "4.5.7"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.27",
+    "@types/react-dom": "18.3.7",
+    "@types/node": "20.19.30",
+    "@vitejs/plugin-react-swc": "3.11.0",
+    "autoprefixer": "10.4.23",
+    "postcss": "8.5.6",
+    "tailwindcss": "3.4.19",
+    "typescript": "5.9.3",
+    "vite": "5.4.21",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}
+```
+
+## File: postcss.config.js
+```javascript
+export default {
+  plugins: {
+    tailwindcss: {},
+    autoprefixer: {},
+  },
+}
+```
+
+## File: tailwind.config.js
+```javascript
+/** @type {import('tailwindcss').Config} */
+export default {
+  content: [
+    "./index.html",
+    "./src/**/*.{js,ts,jsx,tsx}",
+  ],
+  theme: {
+    extend: {
+      fontFamily: {
+        mono: ['SF Mono', 'Fira Code', 'Consolas', 'monospace'],
+      },
+      colors: {
+        graph: {
+          bg: '#0a0c0f',
+          panel: 'rgba(15, 18, 23, 0.9)',
+          teal: '#38bdba',
+          amber: '#f59e42',
+          text: '#e8f4f3',
+          muted: '#6b7280'
+        }
+      }
+    },
+  },
+  plugins: [],
+}
+```
+
+## File: tsconfig.json
+```json
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "useDefineForClassFields": true,
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"]
+    }
+  },
+  "include": ["src"],
+  "references": [{ "path": "./tsconfig.node.json" }]
+}
+```
+
+## File: vite.config.d.ts
+```typescript
+declare const _default: import("vite").UserConfig;
+export default _default;
+```
+
+## File: vite.config.js
+```javascript
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react-swc';
+import path from 'path';
+export default defineConfig({
+    plugins: [react()],
+    resolve: {
+        alias: {
+            '@': path.resolve(__dirname, './src'),
+        },
+    },
+    build: {
+        lib: {
+            entry: path.resolve(__dirname, 'src/index.ts'),
+            name: 'WorkforceGraph',
+            fileName: function (format) { return "workforce-graph.".concat(format, ".js"); }
+        },
+        rollupOptions: {
+            external: ['react', 'react-dom'],
+            output: {
+                globals: {
+                    react: 'React',
+                    'react-dom': 'ReactDOM'
+                }
+            }
+        }
+    }
+});
+```
+
+## File: vite.config.ts
+```typescript
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react-swc';
+import path from 'path';
+
+export default defineConfig({
+  plugins: [react()],
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, './src'),
+    },
+  },
+  build: {
+    lib: {
+      entry: path.resolve(__dirname, 'src/index.ts'),
+      name: 'WorkforceGraph',
+      fileName: (format) => `workforce-graph.${format}.js`
+    },
+    rollupOptions: {
+      external: ['react', 'react-dom'],
+      output: {
+        globals: {
+          react: 'React',
+          'react-dom': 'ReactDOM'
+        }
+      }
+    }
+  }
+});
+```
+
 ## File: src/utils/helpers.ts
 ```typescript
 export function getTypeIcon(type: string): string {
@@ -338,26 +670,6 @@ export function getConvexHull(points: {x: number, y: number}[]): {x: number, y: 
     upper.pop();
     lower.pop();
     return lower.concat(upper);
-}
-```
-
-## File: src/index.css
-```css
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
-
-html, body, #root {
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  background-color: #0a0c0f;
-}
-
-canvas {
-  display: block;
 }
 ```
 
@@ -502,6 +814,17 @@ export interface GraphData {
   groups: GroupData[];
 }
 
+export interface PhysicsConfig {
+  gravity: number;
+  friction: number;
+  repulsion: number;
+  stiffness: number;
+  collisionRadius: number;
+  groupingForce: number;
+}
+
+export type GroupingField = 'type' | 'status' | 'priority' | 'groupId';
+
 export interface ZoomLevelDef {
   min: number;
   max: number;
@@ -510,300 +833,54 @@ export interface ZoomLevelDef {
 }
 ```
 
-## File: .gitignore
-```
-# Logs
-logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-
-# Runtime data
-pids
-*.pid
-*.seed
-*.pid.lock
-
-# Directory for instrumented libs generated by jscoverage/JSCover
-lib-cov
-
-# Coverage directory used by tools like istanbul
-coverage
-*.lcov
-
-# nyc test coverage
-.nyc_output
-
-# Grunt intermediate storage (https://gruntjs.com/creating-plugins#storing-task-files)
-.grunt
-
-# Bower dependency directory (https://bower.io/)
-bower_components
-
-# node-waf configuration
-.lock-wscript
-
-# Compiled binary addons (https://nodejs.org/api/addons.html)
-build/Release
-
-# Dependency directories
-node_modules/
-jspm_packages/
-
-# TypeScript v1 declaration files
-typings/
-
-# TypeScript cache
-*.tsbuildinfo
-
-# Optional npm cache directory
-.npm
-
-# Optional eslint cache
-.eslintcache
-
-# Microbundle cache
-.rpt2_cache/
-.rts2_cache_cjs/
-.rts2_cache_es/
-.rts2_cache_umd/
-
-# Optional REPL history
-.node_repl_history
-
-# Output of 'npm pack'
-*.tgz
-
-# Yarn Integrity file
-.yarn-integrity
-
-# dotenv environment variables file
-.env
-.env.test
-
-# parcel-bundler cache (https://parceljs.org/)
-.cache
-.parcel-cache
-
-# Next.js build output
-.next
-out
-
-# Nuxt.js build / generate output
-.nuxt
-dist
-
-# Gatsby files
-.cache/
-# Comment in the public line in if your project uses Gatsby and not Next.js
-# public
-
-# vuepress build output
-.vuepress/dist
-
-# Serverless directories
-.serverless/
-
-# FuseBox cache
-.fusebox/
-
-# DynamoDB Local files
-.dynamodb/
-
-# TernJS port file
-.tern-port
-
-# Stores VSCode versions used for testing VSCode extensions
-.vscode-test
-
-# yarn v2
-.yarn/cache
-.yarn/unplugged
-.yarn/build-state.yml
-.yarn/install-state.gz
-.pnp.*
-
-# Vite
-dist
-```
-
-## File: index.html
-```html
-<!DOCTYPE html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Workforce Graph Dev</title>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
-</html>
-```
-
-## File: package.json
-```json
-{
-  "name": "workforce-graph-visual",
-  "version": "1.0.0",
-  "type": "module",
-  "files": ["dist"],
-  "main": "./dist/workforce-graph.umd.js",
-  "module": "./dist/workforce-graph.es.js",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "import": "./dist/workforce-graph.es.js",
-      "require": "./dist/workforce-graph.umd.js"
-    }
-  },
-  "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
-    "preview": "vite preview"
-  },
-  "peerDependencies": {
-    "react": "18.3.1",
-    "react-dom": "18.3.1"
-  },
-  "dependencies": {
-    "clsx": "2.1.1",
-    "lucide-react": "^0.563.0",
-    "pixi.js": "8.15.0",
-    "tailwind-merge": "2.6.0",
-    "zustand": "4.5.7"
-  },
-  "devDependencies": {
-    "@types/react": "18.3.27",
-    "@types/react-dom": "18.3.7",
-    "@types/node": "20.19.30",
-    "@vitejs/plugin-react-swc": "3.11.0",
-    "autoprefixer": "10.4.23",
-    "postcss": "8.5.6",
-    "tailwindcss": "3.4.19",
-    "typescript": "5.9.3",
-    "vite": "5.4.21",
-    "react": "18.3.1",
-    "react-dom": "18.3.1"
-  }
-}
-```
-
-## File: postcss.config.js
-```javascript
-export default {
-  plugins: {
-    tailwindcss: {},
-    autoprefixer: {},
-  },
-}
-```
-
-## File: tailwind.config.js
-```javascript
-/** @type {import('tailwindcss').Config} */
-export default {
-  content: [
-    "./index.html",
-    "./src/**/*.{js,ts,jsx,tsx}",
-  ],
-  theme: {
-    extend: {
-      fontFamily: {
-        mono: ['SF Mono', 'Fira Code', 'Consolas', 'monospace'],
-      },
-      colors: {
-        graph: {
-          bg: '#0a0c0f',
-          panel: 'rgba(15, 18, 23, 0.9)',
-          teal: '#38bdba',
-          amber: '#f59e42',
-          text: '#e8f4f3',
-          muted: '#6b7280'
-        }
-      }
-    },
-  },
-  plugins: [],
-}
-```
-
-## File: tsconfig.json
-```json
-{
-  "compilerOptions": {
-    "target": "ES2020",
-    "useDefineForClassFields": true,
-    "lib": ["ES2020", "DOM", "DOM.Iterable"],
-    "module": "ESNext",
-    "skipLibCheck": true,
-    "moduleResolution": "bundler",
-    "allowImportingTsExtensions": true,
-    "resolveJsonModule": true,
-    "isolatedModules": true,
-    "noEmit": true,
-    "jsx": "react-jsx",
-    "strict": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true,
-    "baseUrl": ".",
-    "paths": {
-      "@/*": ["src/*"]
-    }
-  },
-  "include": ["src"],
-  "references": [{ "path": "./tsconfig.node.json" }]
-}
-```
-
-## File: tsconfig.node.json
-```json
-{
-  "compilerOptions": {
-    "composite": true,
-    "skipLibCheck": true,
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "allowSyntheticDefaultImports": true
-  },
-  "include": ["vite.config.ts"]
-}
-```
-
-## File: vite.config.ts
+## File: src/components/ZoomControls.tsx
 ```typescript
-import { defineConfig } from 'vite';
-import react from '@vitejs/plugin-react-swc';
-import path from 'path';
+import React from 'react';
+import { useGraphStore } from '../store/graphStore';
 
-export default defineConfig({
-  plugins: [react()],
-  resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
-    },
-  },
-  build: {
-    lib: {
-      entry: path.resolve(__dirname, 'src/index.ts'),
-      name: 'WorkforceGraph',
-      fileName: (format) => `workforce-graph.${format}.js`
-    },
-    rollupOptions: {
-      external: ['react', 'react-dom'],
-      output: {
-        globals: {
-          react: 'React',
-          'react-dom': 'ReactDOM'
-        }
-      }
-    }
-  }
-});
+export const ZoomControls: React.FC = () => {
+    const currentLevelDef = useGraphStore(state => state.currentLevelDef);
+    const zoomIn = useGraphStore(state => state.zoomIn);
+    const zoomOut = useGraphStore(state => state.zoomOut);
+    const fitView = useGraphStore(state => state.fitView);
+
+    return (
+        <>
+            <div className="fixed top-4 left-4 md:top-auto md:bottom-6 md:left-6 bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg transition-all">
+                <div className="text-sm font-bold text-graph-text mb-1">{currentLevelDef.name}</div>
+                <div className="text-[10px] text-graph-muted">Detail Level</div>
+            </div>
+
+            <div className="fixed bottom-12 right-4 md:bottom-auto md:top-1/2 md:right-6 md:-translate-y-1/2 bg-graph-panel border border-graph-teal/20 rounded-lg p-2 z-50 backdrop-blur-sm flex flex-col gap-1 shadow-lg transition-all">
+                <button 
+                    onClick={zoomIn}
+                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    aria-label="Zoom In"
+                >
+                    +
+                </button>
+                <button 
+                    onClick={zoomOut}
+                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    aria-label="Zoom Out"
+                >
+                    −
+                </button>
+                <button 
+                    onClick={fitView}
+                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                    aria-label="Fit View"
+                >
+                    ◎
+                </button>
+            </div>
+            
+            <div id="focus-hint" className="fixed top-6 left-1/2 -translate-x-1/2 bg-graph-panel border border-graph-amber/30 rounded-lg px-5 py-2.5 text-graph-amber text-[11px] tracking-wider backdrop-blur-sm z-50 opacity-0 transition-opacity duration-300 pointer-events-none">
+                Scroll to zoom • Drag to pan • Click node to focus
+            </div>
+        </>
+    );
+};
 ```
 
 ## File: src/components/Minimap.tsx
@@ -1233,63 +1310,23 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
 };
 ```
 
-## File: src/components/ZoomControls.tsx
-```typescript
-import React from 'react';
-import { useGraphStore } from '../store/graphStore';
-
-export const ZoomControls: React.FC = () => {
-    const currentLevelDef = useGraphStore(state => state.currentLevelDef);
-    const zoomIn = useGraphStore(state => state.zoomIn);
-    const zoomOut = useGraphStore(state => state.zoomOut);
-    const fitView = useGraphStore(state => state.fitView);
-
-    return (
-        <>
-            <div className="fixed top-4 left-4 md:top-auto md:bottom-6 md:left-6 bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg transition-all">
-                <div className="text-sm font-bold text-graph-text mb-1">{currentLevelDef.name}</div>
-                <div className="text-[10px] text-graph-muted">Detail Level</div>
-            </div>
-
-            <div className="fixed bottom-12 right-4 md:bottom-auto md:top-1/2 md:right-6 md:-translate-y-1/2 bg-graph-panel border border-graph-teal/20 rounded-lg p-2 z-50 backdrop-blur-sm flex flex-col gap-1 shadow-lg transition-all">
-                <button 
-                    onClick={zoomIn}
-                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
-                    aria-label="Zoom In"
-                >
-                    +
-                </button>
-                <button 
-                    onClick={zoomOut}
-                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
-                    aria-label="Zoom Out"
-                >
-                    −
-                </button>
-                <button 
-                    onClick={fitView}
-                    className="w-9 h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
-                    aria-label="Fit View"
-                >
-                    ◎
-                </button>
-            </div>
-            
-            <div id="focus-hint" className="fixed top-6 left-1/2 -translate-x-1/2 bg-graph-panel border border-graph-amber/30 rounded-lg px-5 py-2.5 text-graph-amber text-[11px] tracking-wider backdrop-blur-sm z-50 opacity-0 transition-opacity duration-300 pointer-events-none">
-                Scroll to zoom • Drag to pan • Click node to focus
-            </div>
-        </>
-    );
-};
-```
-
 ## File: src/engine/GraphEngine.ts
 ```typescript
 import * as PIXI from 'pixi.js';
-import { GraphData, NodeData, ZoomLevelDef } from '../types';
+import { GraphData, NodeData, ZoomLevelDef, PhysicsConfig, GroupingField } from '../types';
 import { COLORS, ZOOM_LEVELS } from '../utils/constants';
-import { lerpColor, getTypeIcon, getConvexHull } from '../utils/helpers';
+import { lerpColor, getTypeIcon } from '../utils/helpers';
 import { useGraphStore } from '../store/graphStore';
+
+interface ComputedGroup {
+    id: string;
+    label: string;
+    color: number;
+    x: number;
+    y: number;
+    radius: number;
+    nodes: NodeData[];
+}
 
 export class GraphEngine {
     app: PIXI.Application;
@@ -1305,9 +1342,17 @@ export class GraphEngine {
     graphData: GraphData;
     nodeSprites: PIXI.Container[] = [];
     groupTextMap: Map<string, PIXI.Text> = new Map();
-    
+
+    // Computed Groups State
+    computedGroups: Map<string, ComputedGroup> = new Map();
+    visualGroupBounds: Map<string, {x: number, y: number, radius: number}> = new Map();
+    groupingField: GroupingField = 'groupId';
+
     currentZoom: number = 0.5;
     targetZoom: number = 0.5;
+
+    // Physics Configuration
+    physicsConfig: PhysicsConfig;
     
     // Interaction State
     private isDragging: boolean = false;
@@ -1331,10 +1376,10 @@ export class GraphEngine {
     
     // Animation
     private zoomCenter = { x: 0, y: 0 };
-    private panAnimationId: number = 0;
     private lastLevelName = '';
-    private lastDetailLevel = 0;
-    private lodTransitionFrames = 0;
+    private isPanningToTarget = false;
+    private targetPosition = { x: 0, y: 0 };
+    private trackingNodeId: string | number | null = null;
 
     // External Tick Callback for React Sync
     public onTick: (() => void) | null = null;
@@ -1354,8 +1399,9 @@ export class GraphEngine {
     
     constructor(container: HTMLElement) {
         this.container = container;
-        this.app = new PIXI.Application(); 
+        this.app = new PIXI.Application();
         this.graphData = { nodes: [], edges: [], groups: [] };
+        this.physicsConfig = useGraphStore.getState().physicsConfig;
         
         this.worldContainer = new PIXI.Container();
         this.groupsContainer = new PIXI.Container();
@@ -1404,17 +1450,25 @@ export class GraphEngine {
         this.worldContainer.eventMode = 'static'; // Make world interactable
         
         this.zoomCenter = { x: this.app.screen.width / 2, y: this.app.screen.height / 2 };
+
+        // Initialize with default store values
+        const state = useGraphStore.getState();
+        this.groupingField = state.groupingField;
+        this.physicsConfig = state.physicsConfig;
+
         this.setData(data);
         this.bindEvents();
-        
+
         this.app.ticker.add(() => {
             if (this.isDestroyed) return;
-            this.resolveCollisions();
-            this.applyPhysics();
+            this.applyPhysics(); // Apply forces
+            this.resolveCollisions(); // Enforce hard constraints
+            this.syncSprites();
+            this.updateZoom();
+            this.updateCamera();
             this.drawGroups();
             this.drawEdges();
             this.updateDetailLevel();
-            this.updateZoom();
             this.onTick?.();
         });
         
@@ -1427,7 +1481,15 @@ export class GraphEngine {
     
     setData(data: GraphData) {
         this.graphData = data;
-        
+
+        // Initialize node physics properties if missing
+        this.graphData.nodes.forEach(node => {
+            if (typeof node.vx === 'undefined') node.vx = 0;
+            if (typeof node.vy === 'undefined') node.vy = 0;
+            // Wake up nodes on new data
+            (node as any).isSleeping = false;
+        });
+
         this.nodesContainer.removeChildren();
         this.groupLabels.removeChildren();
         this.nodeSprites = [];
@@ -1435,12 +1497,14 @@ export class GraphEngine {
         this.connectedNodes.clear();
         this.selectedNodeSprite = null;
         this.hoveredNodeSprite = null;
-        
+
         data.nodes.forEach((node, index) => {
             const sprite = this.createNodeSprite(node, index);
             this.nodeSprites.push(sprite);
             this.nodesContainer.addChild(sprite);
         });
+
+        this.recomputeGroups();
     }
 
     setGroupingEnabled(enabled: boolean) {
@@ -1448,11 +1512,93 @@ export class GraphEngine {
         if (!enabled) {
             this.groupsGraphics.clear();
             this.groupLabels.visible = false;
+            // Wake up all nodes to drift freely
+            this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
         } else {
             this.groupLabels.visible = true;
+            this.recomputeGroups();
+            // Wake up all nodes to find their new groups
+            this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
         }
     }
-    
+
+    setGroupingField(field: GroupingField) {
+        if (this.groupingField === field) return;
+        this.groupingField = field;
+        this.recomputeGroups();
+        // Wake up nodes so they move to new positions
+        this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+    }
+
+    updatePhysicsConfig(config: PhysicsConfig) {
+        this.physicsConfig = config;
+        // Wake up nodes when physics change
+        this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+    }
+
+    recomputeGroups() {
+        this.computedGroups.clear();
+        this.visualGroupBounds.clear();
+        if (!this.isGroupingEnabled) return;
+
+        // 1. Group nodes by the selected field
+        const tempGroups = new Map<string, NodeData[]>();
+
+        this.graphData.nodes.forEach(node => {
+            let key = String(node[this.groupingField]);
+            if (!key || key === 'undefined') key = 'Unassigned';
+
+            if (!tempGroups.has(key)) tempGroups.set(key, []);
+            tempGroups.get(key)!.push(node);
+        });
+
+        // 2. Calculate Group Centers
+        // We arrange groups in a circle around (0,0) or grid depending on count
+        const groupKeys = Array.from(tempGroups.keys()).sort();
+        const groupCount = groupKeys.length;
+        // Increased layout radius to ensure non-overlapping groups with large cards
+        const layoutRadius = groupCount > 1 ? Math.max(1200, groupCount * 500) : 0;
+
+        groupKeys.forEach((key, i) => {
+            const nodes = tempGroups.get(key)!;
+
+            // Determine Color
+            let color = COLORS.project;
+            if (this.groupingField === 'groupId') {
+                // Use defined group color if available
+                const def = this.graphData.groups.find(g => g.id === key);
+                if (def) color = def.color;
+            } else if (this.groupingField === 'type') {
+                color = (COLORS as any)[key] || COLORS.task;
+            } else {
+                // Deterministic random color based on string hash
+                let hash = 0;
+                for (let j = 0; j < key.length; j++) hash = key.charCodeAt(j) + ((hash << 5) - hash);
+                const colors = [COLORS.project, COLORS.task, COLORS.person, COLORS.milestone, COLORS.blocker];
+                color = colors[Math.abs(hash) % colors.length];
+            }
+
+            // Calculate Group Position (Circular Layout)
+            const angle = (i / groupCount) * Math.PI * 2;
+            const cx = groupCount === 1 ? 0 : Math.cos(angle) * layoutRadius;
+            const cy = groupCount === 1 ? 0 : Math.sin(angle) * layoutRadius;
+
+            // Radius is less important for physics now, but kept for initialization
+            const nodeRadius = 100; // approx for cards
+            const requiredRadius = Math.max(300, Math.sqrt(nodes.length) * nodeRadius * 1.5);
+
+            this.computedGroups.set(key, {
+                id: key,
+                label: key,
+                color,
+                x: cx,
+                y: cy,
+                radius: requiredRadius,
+                nodes
+            });
+        });
+    }
+
     createNodeSprite(node: NodeData, index: number) {
         const container = new PIXI.Container();
         container.x = node.x;
@@ -1530,15 +1676,16 @@ export class GraphEngine {
         if (nodeId === null) {
             this.selectedNodeSprite = null;
             this.connectedNodes.clear();
+            this.trackingNodeId = null;
         } else {
             const index = this.graphData.nodes.findIndex(n => n.id === nodeId);
             if (index !== -1) {
-                const node = this.graphData.nodes[index];
                 this.selectedNodeSprite = this.nodeSprites[index];
                 this.updateConnectedNodes(index);
-                
-                // Auto-center on focus
-                this.panTo(node.x, node.y);
+
+                // Start tracking
+                this.trackingNodeId = nodeId;
+                this.isPanningToTarget = false;
             }
         }
     }
@@ -1560,9 +1707,7 @@ export class GraphEngine {
         // Wheel Zoom
         canvas.addEventListener('wheel', (e) => {
             e.preventDefault();
-            // Cancel any auto-pan animation on user interaction
-            this.panAnimationId++;
-            
+
             const rect = canvas.getBoundingClientRect();
             const x = e.clientX - rect.left;
             const y = e.clientY - rect.top;
@@ -1573,9 +1718,6 @@ export class GraphEngine {
         
         // Pointer Down
         canvas.addEventListener('pointerdown', (e) => {
-            // Cancel any auto-pan animation on user interaction
-            this.panAnimationId++;
-
             canvas.setPointerCapture(e.pointerId);
             const rect = canvas.getBoundingClientRect();
             const x = e.clientX - rect.left;
@@ -1643,8 +1785,10 @@ export class GraphEngine {
 
     handlePointerDown() {
         if (this.activePointers.size === 0) return;
-        
+
         this.isDragging = true;
+        this.trackingNodeId = null;
+        this.isPanningToTarget = false;
         this.app.canvas.style.cursor = 'grabbing';
         this.lastCentroid = this.getCentroid();
         
@@ -1895,38 +2039,54 @@ export class GraphEngine {
         if (Math.abs(this.currentZoom - this.targetZoom) > 0.001) {
             const lerpFactor = 0.15;
             const newZoom = this.currentZoom + (this.targetZoom - this.currentZoom) * lerpFactor;
-            
-            const wx = (this.zoomCenter.x - this.worldContainer.x) / this.currentZoom;
-            const wy = (this.zoomCenter.y - this.worldContainer.y) / this.currentZoom;
-            
-            this.worldContainer.x = this.zoomCenter.x - wx * newZoom;
-            this.worldContainer.y = this.zoomCenter.y - wy * newZoom;
-            
+
+            if (!this.trackingNodeId) {
+                const wx = (this.zoomCenter.x - this.worldContainer.x) / this.currentZoom;
+                const wy = (this.zoomCenter.y - this.worldContainer.y) / this.currentZoom;
+
+                this.worldContainer.x = this.zoomCenter.x - wx * newZoom;
+                this.worldContainer.y = this.zoomCenter.y - wy * newZoom;
+            }
+
             this.currentZoom = newZoom;
             this.worldContainer.scale.set(this.currentZoom);
-            
+
             this.syncZoomLevel();
         }
     }
-    
-    panTo(x: number, y: number) {
-        this.panAnimationId++;
-        const currentAnimId = this.panAnimationId;
-        
-        const animate = () => {
-            if (this.isDestroyed || this.panAnimationId !== currentAnimId || this.isDragging) return;
-            
-            const targetX = this.app.screen.width / 2 - x * this.currentZoom;
-            const targetY = this.app.screen.height / 2 - y * this.currentZoom;
-            
+
+    updateCamera() {
+        if (this.isDragging) return;
+
+        if (this.trackingNodeId !== null) {
+            const node = this.graphData.nodes.find(n => n.id === this.trackingNodeId);
+            if (node) {
+                const screenW = this.app.screen.width;
+                const screenH = this.app.screen.height;
+
+                const targetWCX = (screenW / 2) - node.x * this.currentZoom;
+                const targetWCY = (screenH / 2) - node.y * this.currentZoom;
+
+                this.worldContainer.x = targetWCX;
+                this.worldContainer.y = targetWCY;
+            }
+        } else if (this.isPanningToTarget) {
+            const targetX = this.app.screen.width / 2 - this.targetPosition.x * this.currentZoom;
+            const targetY = this.app.screen.height / 2 - this.targetPosition.y * this.currentZoom;
+
             this.worldContainer.x += (targetX - this.worldContainer.x) * 0.12;
             this.worldContainer.y += (targetY - this.worldContainer.y) * 0.12;
-            
-            if (Math.abs(targetX - this.worldContainer.x) > 0.5 || Math.abs(targetY - this.worldContainer.y) > 0.5) {
-                requestAnimationFrame(animate);
+
+            if (Math.abs(targetX - this.worldContainer.x) < 0.5 && Math.abs(targetY - this.worldContainer.y) < 0.5) {
+                this.isPanningToTarget = false;
             }
-        };
-        animate();
+        }
+    }
+
+    panTo(x: number, y: number) {
+        this.targetPosition = { x, y };
+        this.isPanningToTarget = true;
+        this.trackingNodeId = null;
     }
     
     getCurrentZoomLevelDef(): ZoomLevelDef {
@@ -2062,49 +2222,64 @@ export class GraphEngine {
     
     drawGroups() {
         if (!this.isGroupingEnabled) return;
-        
         this.groupsGraphics.clear();
-        const groupNodesMap = new Map<string, NodeData[]>();
 
-        // 1. Group nodes
-        this.graphData.nodes.forEach(node => {
-            if (node.groupId) {
-                if (!groupNodesMap.has(node.groupId)) groupNodesMap.set(node.groupId, []);
-                groupNodesMap.get(node.groupId)!.push(node);
+        const zoomLevel = this.getCurrentZoomLevelDef();
+
+        this.computedGroups.forEach(group => {
+            if (group.nodes.length === 0) return;
+
+            // Calculate dynamic bounds based on current node positions
+            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+            let sumX = 0, sumY = 0;
+
+            group.nodes.forEach(n => {
+                minX = Math.min(minX, n.x);
+                maxX = Math.max(maxX, n.x);
+                minY = Math.min(minY, n.y);
+                maxY = Math.max(maxY, n.y);
+                sumX += n.x;
+                sumY += n.y;
+            });
+
+            // Target Center
+            const centerX = sumX / group.nodes.length;
+            const centerY = sumY / group.nodes.length;
+
+            // Radius covering all nodes + padding
+            let maxDistSq = 0;
+            group.nodes.forEach(n => {
+                const dx = n.x - centerX;
+                const dy = n.y - centerY;
+                maxDistSq = Math.max(maxDistSq, dx*dx + dy*dy);
+            });
+            // 85 is approx collision radius, adding buffer for card corners
+            const targetRadius = Math.sqrt(maxDistSq) + 120;
+
+            // Lerp visual bounds for smooth animation
+            let visual = this.visualGroupBounds.get(group.id);
+            if (!visual) {
+                visual = { x: centerX, y: centerY, radius: targetRadius };
+                this.visualGroupBounds.set(group.id, visual);
+            } else {
+                const t = 0.1; // Damping factor
+                visual.x += (centerX - visual.x) * t;
+                visual.y += (centerY - visual.y) * t;
+                visual.radius += (targetRadius - visual.radius) * t;
             }
-        });
 
-        // 2. Process each group
-        this.graphData.groups.forEach(group => {
-            const nodes = groupNodesMap.get(group.id);
-            if (!nodes || nodes.length < 3) return; // Need at least 3 points for a hull
+            // Dynamic Opacity based on zoom
+            const alpha = zoomLevel.detail >= 4 ? 0.03 : 0.08;
+            const borderAlpha = zoomLevel.detail >= 4 ? 0.08 : 0.2;
 
-            // Calculate Aggregates
-            const totalProgress = nodes.reduce((sum, n) => sum + n.progress, 0);
-            const avgProgress = Math.round(totalProgress / nodes.length);
-            
-            // Convex Hull
-            const points = nodes.map(n => ({x: n.x, y: n.y}));
-            const hull = getConvexHull(points);
-            
-            if (hull.length < 3) return;
-
-            // Draw Hull
+            // Draw Circle
             this.groupsGraphics.beginPath();
-            this.groupsGraphics.moveTo(hull[0].x, hull[0].y);
-            for (let i = 1; i < hull.length; i++) {
-                this.groupsGraphics.lineTo(hull[i].x, hull[i].y);
-            }
+            this.groupsGraphics.circle(visual.x, visual.y, visual.radius);
+            this.groupsGraphics.fill({ color: group.color, alpha: alpha });
+            this.groupsGraphics.stroke({ color: group.color, width: 2, alpha: borderAlpha });
+            // Glow effect
+            this.groupsGraphics.stroke({ color: group.color, width: visual.radius * 0.1, alpha: 0.03 });
             this.groupsGraphics.closePath();
-            
-            // Dynamic Style based on "Health/Progress"
-            // Tint the group color slightly based on progress (Greener if high progress)
-            const baseColor = group.color;
-            const alpha = 0.15 + (avgProgress / 200); // 0.15 to 0.65 opacity
-            
-            this.groupsGraphics.fill({ color: baseColor, alpha: 0.1 }); // Keep fill subtle
-            this.groupsGraphics.stroke({ color: baseColor, width: 40, alpha: 0.05, join: 'round', cap: 'round' }); // Soft glow
-            this.groupsGraphics.stroke({ color: baseColor, width: 2, alpha: alpha }); // Border
 
             // Handle Labels
             let label = this.groupTextMap.get(group.id);
@@ -2113,7 +2288,7 @@ export class GraphEngine {
                     text: '',
                     style: {
                         fontFamily: 'SF Mono, monospace',
-                        fontSize: 12,
+                        fontSize: 14,
                         fill: group.color,
                         fontWeight: 'bold',
                         letterSpacing: 1,
@@ -2126,74 +2301,83 @@ export class GraphEngine {
                 this.groupTextMap.set(group.id, label);
             }
 
-            // Centroid for label
-            let cx = 0, cy = 0;
-            hull.forEach(p => { cx += p.x; cy += p.y; });
-            cx /= hull.length;
-            cy /= hull.length;
-            
-            label.x = cx;
-            label.y = cy;
-            label.text = `${group.name.toUpperCase()}\n${nodes.length} NODES • ${avgProgress}%`;
-            
-            // Fade labels based on zoom
-            const zoomLevel = this.getCurrentZoomLevelDef();
-            if (zoomLevel.detail >= 4) {
-                label.alpha = 0.2; // Fade out when zoomed in to cards
+            label.x = visual.x;
+            label.y = visual.y - visual.radius - 20; // Above the circle
+            label.text = `${group.label.toUpperCase()}\n${group.nodes.length}`;
+
+            // Fade labels when zoomed out too far or in too close
+            if (zoomLevel.detail === 5) {
+                label.alpha = 0.15;
             } else {
-                label.alpha = 1;
+                label.alpha = 0.9;
             }
         });
     }
 
     resolveCollisions() {
-        const level = this.getCurrentZoomLevelDef();
-        const currentDetail = level.detail;
-        
-        if (currentDetail !== this.lastDetailLevel) {
-            if (currentDetail > this.lastDetailLevel) {
-                this.lodTransitionFrames = 60;
-            }
-            this.lastDetailLevel = currentDetail;
-        }
-        
-        if (this.lodTransitionFrames > 0) this.lodTransitionFrames--;
-        
-        let halfWidth = 10;
-        let halfHeight = 10;
-        let baseForce = 0.05;
-        
-        switch (currentDetail) {
-            case 1: halfWidth = 15; halfHeight = 15; break;
-            case 2: halfWidth = 25; halfHeight = 25; break;
-            case 3: halfWidth = 35; halfHeight = 35; baseForce = 0.1; break;
-            case 4: halfWidth = 100; halfHeight = 50; baseForce = 0.3; break;
-            case 5: halfWidth = 130; halfHeight = 75; baseForce = 0.4; break;
-        }
-        
-        const transitionMultiplier = this.lodTransitionFrames > 0 ? 3.0 : 1.0;
-        const force = baseForce * transitionMultiplier;
+        const r = this.physicsConfig.collisionRadius;
+        const nodes = this.graphData.nodes;
+        // Optimization: Use a larger grid to catch more neighbors if moving fast,
+        // but r*2 is standard.
+        const gridSize = r * 2;
+        const iterations = 3; // Multi-pass for stability
 
-        for (let i = 0; i < this.graphData.nodes.length; i++) {
-            for (let j = i + 1; j < this.graphData.nodes.length; j++) {
-                const n1 = this.graphData.nodes[i];
-                const n2 = this.graphData.nodes[j];
-                
-                const dx = n1.x - n2.x;
-                const dy = n1.y - n2.y;
-                
-                const overlapX = (halfWidth * 2) - Math.abs(dx);
-                const overlapY = (halfHeight * 2) - Math.abs(dy);
-                
-                if (overlapX > 0 && overlapY > 0) {
-                    if (overlapX < overlapY) {
-                        const pushX = overlapX * force * (dx > 0 ? 1 : -1);
-                        n1.x += pushX;
-                        n2.x -= pushX;
-                    } else {
-                        const pushY = overlapY * force * (dy > 0 ? 1 : -1);
-                        n1.y += pushY;
-                        n2.y -= pushY;
+        for (let iter = 0; iter < iterations; iter++) {
+            const grid = new Map<string, number[]>();
+
+            // Rebuild Grid
+            for (let i = 0; i < nodes.length; i++) {
+                const node = nodes[i];
+                if ((node as any).isSleeping) continue;
+
+                const key = `${Math.floor(node.x / gridSize)},${Math.floor(node.y / gridSize)}`;
+                if (!grid.has(key)) grid.set(key, []);
+                grid.get(key)!.push(i);
+            }
+
+            const repulsionForce = this.physicsConfig.repulsion; // Typically 0.5 - 0.8
+
+            for (let i = 0; i < nodes.length; i++) {
+                const n1 = nodes[i];
+                if ((n1 as any).isSleeping) continue;
+
+                const gx = Math.floor(n1.x / gridSize);
+                const gy = Math.floor(n1.y / gridSize);
+
+                for (let x = -1; x <= 1; x++) {
+                    for (let y = -1; y <= 1; y++) {
+                        const key = `${gx + x},${gy + y}`;
+                        const cell = grid.get(key);
+                        if (!cell) continue;
+
+                        for (const j of cell) {
+                            if (i === j) continue;
+                            const n2 = nodes[j];
+
+                            const dx = n1.x - n2.x;
+                            const dy = n1.y - n2.y;
+                            const distSq = dx * dx + dy * dy;
+                            // Diameter collision: 2 * radius
+                            const minDist = r * 2;
+
+                            if (distSq > 0 && distSq < minDist * minDist) {
+                                const dist = Math.sqrt(distSq);
+                                const overlap = minDist - dist;
+                                const nx = dx / dist;
+                                const ny = dy / dist;
+
+                                // Hard separation
+                                const move = overlap * 0.5 * repulsionForce;
+                                n1.x += nx * move;
+                                n1.y += ny * move;
+                                n2.x -= nx * move;
+                                n2.y -= ny * move;
+
+                                // Wake them up
+                                n1.vx = (n1.vx || 0) + nx * move * 0.1;
+                                n1.vy = (n1.vy || 0) + ny * move * 0.1;
+                            }
+                        }
                     }
                 }
             }
@@ -2201,56 +2385,80 @@ export class GraphEngine {
     }
 
     applyPhysics() {
-        const time = Date.now() * 0.001;
+        const { gravity, friction } = this.physicsConfig;
         const selectedId = useGraphStore.getState().selectedNodeId;
-        
-        // Calculate Group Centroids for Cohesion
-        const groupCentroids = new Map<string, {x: number, y: number, count: number}>();
-        if (this.isGroupingEnabled) {
-            this.graphData.nodes.forEach(node => {
-                if (node.groupId) {
-                    if (!groupCentroids.has(node.groupId)) {
-                        groupCentroids.set(node.groupId, {x: 0, y: 0, count: 0});
-                    }
-                    const c = groupCentroids.get(node.groupId)!;
-                    c.x += node.x;
-                    c.y += node.y;
-                    c.count++;
-                }
-            });
-        }
+
+        let totalKineticEnergy = 0;
 
         this.graphData.nodes.forEach((node, i) => {
-            // If node is selected, dampen physics so it doesn't drift while camera is focused on it
-            if (node.id === selectedId) return;
-
-            const offset = i * 0.5;
-            let dx = Math.sin(time + offset) * 0.02;
-            let dy = Math.cos(time * 0.7 + offset) * 0.02;
-
-            // Group Cohesion Force
-            if (this.isGroupingEnabled && node.groupId) {
-                const c = groupCentroids.get(node.groupId);
-                if (c && c.count > 0) {
-                    const centerX = c.x / c.count;
-                    const centerY = c.y / c.count;
-                    
-                    // Pull towards center
-                    dx += (centerX - node.x) * 0.002;
-                    dy += (centerY - node.y) * 0.002;
-                }
+            // Selected node is static
+            if (node.id === selectedId) {
+                node.vx = 0;
+                node.vy = 0;
+                return;
             }
 
-            node.x += dx;
-            node.y += dy;
-            
+            // Energy Threshold (Sleep)
+            const speedSq = (node.vx || 0) ** 2 + (node.vy || 0) ** 2;
+            if ((node as any).isSleeping) {
+                if (this.nodeSprites[i]) {
+                    this.nodeSprites[i].x = node.x;
+                    this.nodeSprites[i].y = node.y;
+                }
+                return;
+            }
+
+            if (speedSq < 0.001 && speedSq > 0) {
+                (node as any).isSleeping = true;
+                node.vx = 0;
+                node.vy = 0;
+                return;
+            }
+
+            let fx = 0;
+            let fy = 0;
+
+            // 1. Group Attraction (Centripetal)
+            if (this.isGroupingEnabled) {
+                const groupKey = String(node[this.groupingField] || 'Unassigned');
+                const group = this.computedGroups.get(groupKey);
+
+                if (group) {
+                    const dx = group.x - node.x;
+                    const dy = group.y - node.y;
+
+                    // Gentle Pull to group anchor point
+                    // Distance doesn't matter for force magnitude (constant pull) or linear
+                    // Using linear for rubber-band effect
+                    fx += dx * gravity * 0.05;
+                    fy += dy * gravity * 0.05;
+                }
+            } else {
+                // If grouping off, drift to center loosely
+                fx += -node.x * 0.001;
+                fy += -node.y * 0.001;
+            }
+
+            // Integration
+            node.vx = (node.vx || 0) * friction + fx;
+            node.vy = (node.vy || 0) * friction + fy;
+
+            node.x += node.vx;
+            node.y += node.vy;
+
+            totalKineticEnergy += node.vx * node.vx + node.vy * node.vy;
+        });
+    }
+
+    syncSprites() {
+        this.graphData.nodes.forEach((node, i) => {
             if (this.nodeSprites[i]) {
                 this.nodeSprites[i].x = node.x;
                 this.nodeSprites[i].y = node.y;
             }
         });
     }
-    
+
     destroy() {
         this.isDestroyed = true;
         if (this.isInitialized) {
@@ -2263,7 +2471,7 @@ export class GraphEngine {
 ## File: src/store/graphStore.ts
 ```typescript
 import { create } from 'zustand';
-import { GraphData, ZoomLevelDef } from '../types';
+import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField } from '../types';
 import { ZOOM_LEVELS } from '../utils/constants';
 import type { GraphEngine } from '../engine/GraphEngine';
 
@@ -2290,6 +2498,12 @@ interface GraphState {
   // Controls
   isGroupingEnabled: boolean;
   toggleGrouping: () => void;
+
+  // Physics & Advanced Controls
+  physicsConfig: PhysicsConfig;
+  groupingField: GroupingField;
+  setPhysicsConfig: (config: Partial<PhysicsConfig>) => void;
+  setGroupingField: (field: GroupingField) => void;
 
   // Engine Actions (Proxies)
   zoomIn: () => void;
@@ -2355,6 +2569,33 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     const engine = get().engine;
     if (engine) {
         engine.setGroupingEnabled(newState);
+    }
+  },
+
+  physicsConfig: {
+    gravity: 0.15,
+    friction: 0.85,
+    repulsion: 0.8,
+    stiffness: 0.05,
+    collisionRadius: 100,
+    groupingForce: 0.3
+  },
+
+  groupingField: 'groupId',
+
+  setPhysicsConfig: (config) => {
+    set((state) => ({ physicsConfig: { ...state.physicsConfig, ...config } }));
+    const engine = get().engine;
+    if (engine) {
+      engine.updatePhysicsConfig(get().physicsConfig);
+    }
+  },
+
+  setGroupingField: (field) => {
+    set({ groupingField: field });
+    const engine = get().engine;
+    if (engine) {
+      engine.setGroupingField(field);
     }
   },
 

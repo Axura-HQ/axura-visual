@@ -51,6 +51,7 @@ export interface PhysicsConfig {
   stiffness: number;
   collisionRadius: number;
   groupingForce: number;
+  groupDistance: number;
 }
 
 export type GroupingField = 'type' | 'status' | 'priority' | 'groupId';

@@ -38,7 +38,7 @@
             "relay.config.json",
             "repomix.config.json",
             ".gitignore",
-            "tsconfig.node.json".
+            "tsconfig.node.json",
             "tsconfig.node.tsbuildinfo",
             "tsconfig.tsbuildinfo"
             

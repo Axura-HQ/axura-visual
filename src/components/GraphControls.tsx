@@ -25,8 +25,9 @@ export const GraphControls: React.FC = () => {
             friction: 0.85,
             repulsion: 0.4,
             stiffness: 0.05,
-            collisionRadius: 15,
-            groupingForce: 0.5
+            collisionRadius: 100,
+            groupingForce: 0.5,
+            groupDistance: 200
         });
     };
 
@@ -122,7 +123,7 @@ export const GraphControls: React.FC = () => {
                         <PhysicsSlider
                             label="Collision Radius"
                             value={physics.collisionRadius}
-                            min={5} max={100} step={5}
+                            min={20} max={250} step={5}
                             onChange={(v) => handlePhysicsChange('collisionRadius', v)}
                         />
                         <PhysicsSlider
@@ -136,6 +137,12 @@ export const GraphControls: React.FC = () => {
                             value={physics.groupingForce}
                             min={0} max={1} step={0.05}
                             onChange={(v) => handlePhysicsChange('groupingForce', v)}
+                        />
+                        <PhysicsSlider
+                            label="Group Distance"
+                            value={physics.groupDistance}
+                            min={50} max={1000} step={50}
+                            onChange={(v) => handlePhysicsChange('groupDistance', v)}
                         />
                     </div>
                 </div>

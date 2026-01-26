@@ -101,12 +101,13 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   },
 
   physicsConfig: {
-    gravity: 0.3,
+    gravity: 0.15,
     friction: 0.85,
-    repulsion: 0.4,
+    repulsion: 0.8,
     stiffness: 0.05,
-    collisionRadius: 15,
-    groupingForce: 0.5
+    collisionRadius: 100,
+    groupingForce: 0.3,
+    groupDistance: 200
   },
 
   groupingField: 'groupId',

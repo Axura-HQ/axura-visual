@@ -2,11 +2,19 @@ LOD zooming should not only on node detail, but also about relationship level de
 
 ===
 
+react (mini card and full detail card) on pixi, should only render at viewport for performance. just like google map did.
+
+===
+
 the panning should aware of the user effort, so like having velocity
 
 ===
 
 comnine with gsap so can produce something amazing right?
+
+===
+
+in badges detail level, replace node outer rectangle with round/circle that also data aware. this is useful want user wants to bind progress data type from ui control 
 
 === DONE
 
@@ -25,6 +33,25 @@ grouping feature
 ---
 
 granural data control should also be about dynamic field/variable selections, but I also want gravity, repulsion, stiffness, friction, Node Spacing (Collision Radius), Group Compactness (Radial Force), and Damping (Stability) etc
+
+---
+
+1. node on all LOD level especially mini card and full detail card should be having distance even not overlapping each. at all cost especially on grouping active. 
+2. on grouping, the group circle size should follows the nodes distance within not the other way
+3. on grouping, should be no ring circle driffting,, 
+
+---
+
+1. grouping: when gravity on, and when node focused, the edge and ring got driffted... I want everything in sync of pixi tick at all condition
+2. so on node focused, the node become center while everything is relative, just like when viewing earth, every else become moving when earth still
+
+3. group circle distance each should also configurable in physic engine ui control 
+4. group circle should also in gravity motion so everything feel solar systemic
+5. collision should has different value on every LOD level, for example : mini card & full card not got overlapped
+
+---
+
+
 
 ===
 

@@ -10,6 +10,8 @@ interface ComputedGroup {
     color: number;
     x: number;
     y: number;
+    vx: number;
+    vy: number;
     radius: number;
     nodes: NodeData[];
 }
@@ -31,6 +33,7 @@ export class GraphEngine {
 
     // Computed Groups State
     computedGroups: Map<string, ComputedGroup> = new Map();
+    visualGroupBounds: Map<string, {x: number, y: number, radius: number}> = new Map();
     groupingField: GroupingField = 'groupId';
 
     currentZoom: number = 0.5;
@@ -61,8 +64,10 @@ export class GraphEngine {
     
     // Animation
     private zoomCenter = { x: 0, y: 0 };
-    private panAnimationId: number = 0;
     private lastLevelName = '';
+    private isPanningToTarget = false;
+    private targetPosition = { x: 0, y: 0 };
+    private trackingNodeId: string | number | null = null;
 
     // External Tick Callback for React Sync
     public onTick: (() => void) | null = null;
@@ -146,10 +151,13 @@ export class GraphEngine {
             if (this.isDestroyed) return;
             this.applyPhysics(); // Apply forces
             this.resolveCollisions(); // Enforce hard constraints
+            this.syncSprites();
+            this.applyGroupPhysics();
+            this.updateZoom();
+            this.updateCamera();
             this.drawGroups();
             this.drawEdges();
             this.updateDetailLevel();
-            this.updateZoom();
             this.onTick?.();
         });
         
@@ -219,6 +227,7 @@ export class GraphEngine {
 
     recomputeGroups() {
         this.computedGroups.clear();
+        this.visualGroupBounds.clear();
         if (!this.isGroupingEnabled) return;
 
         // 1. Group nodes by the selected field
@@ -236,7 +245,8 @@ export class GraphEngine {
         // We arrange groups in a circle around (0,0) or grid depending on count
         const groupKeys = Array.from(tempGroups.keys()).sort();
         const groupCount = groupKeys.length;
-        const layoutRadius = groupCount > 1 ? Math.max(400, groupCount * 150) : 0;
+        // Increased layout radius to ensure non-overlapping groups with large cards
+        const layoutRadius = groupCount > 1 ? Math.max(1200, groupCount * 500) : 0;
 
         groupKeys.forEach((key, i) => {
             const nodes = tempGroups.get(key)!;
@@ -262,11 +272,9 @@ export class GraphEngine {
             const cx = groupCount === 1 ? 0 : Math.cos(angle) * layoutRadius;
             const cy = groupCount === 1 ? 0 : Math.sin(angle) * layoutRadius;
 
-            // Calculate Required Radius for this group based on node count
-            // Area = N * NodeArea -> PI*r^2 = N * (PI*nodeR^2) * spacingFactor
-            // r = sqrt(N) * nodeR * spacing
-            const nodeRadius = 30; // approx
-            const requiredRadius = Math.max(150, Math.sqrt(nodes.length) * nodeRadius * 1.5);
+            // Radius is less important for physics now, but kept for initialization
+            const nodeRadius = 100; // approx for cards
+            const requiredRadius = Math.max(300, Math.sqrt(nodes.length) * nodeRadius * 1.5);
 
             this.computedGroups.set(key, {
                 id: key,
@@ -274,6 +282,8 @@ export class GraphEngine {
                 color,
                 x: cx,
                 y: cy,
+                vx: 0,
+                vy: 0,
                 radius: requiredRadius,
                 nodes
             });
@@ -357,15 +367,16 @@ export class GraphEngine {
         if (nodeId === null) {
             this.selectedNodeSprite = null;
             this.connectedNodes.clear();
+            this.trackingNodeId = null;
         } else {
             const index = this.graphData.nodes.findIndex(n => n.id === nodeId);
             if (index !== -1) {
-                const node = this.graphData.nodes[index];
                 this.selectedNodeSprite = this.nodeSprites[index];
                 this.updateConnectedNodes(index);
-                
-                // Auto-center on focus
-                this.panTo(node.x, node.y);
+
+                // Start tracking
+                this.trackingNodeId = nodeId;
+                this.isPanningToTarget = false;
             }
         }
     }
@@ -387,9 +398,7 @@ export class GraphEngine {
         // Wheel Zoom
         canvas.addEventListener('wheel', (e) => {
             e.preventDefault();
-            // Cancel any auto-pan animation on user interaction
-            this.panAnimationId++;
-            
+
             const rect = canvas.getBoundingClientRect();
             const x = e.clientX - rect.left;
             const y = e.clientY - rect.top;
@@ -400,9 +409,6 @@ export class GraphEngine {
         
         // Pointer Down
         canvas.addEventListener('pointerdown', (e) => {
-            // Cancel any auto-pan animation on user interaction
-            this.panAnimationId++;
-
             canvas.setPointerCapture(e.pointerId);
             const rect = canvas.getBoundingClientRect();
             const x = e.clientX - rect.left;
@@ -470,8 +476,10 @@ export class GraphEngine {
 
     handlePointerDown() {
         if (this.activePointers.size === 0) return;
-        
+
         this.isDragging = true;
+        this.trackingNodeId = null;
+        this.isPanningToTarget = false;
         this.app.canvas.style.cursor = 'grabbing';
         this.lastCentroid = this.getCentroid();
         
@@ -722,38 +730,54 @@ export class GraphEngine {
         if (Math.abs(this.currentZoom - this.targetZoom) > 0.001) {
             const lerpFactor = 0.15;
             const newZoom = this.currentZoom + (this.targetZoom - this.currentZoom) * lerpFactor;
-            
-            const wx = (this.zoomCenter.x - this.worldContainer.x) / this.currentZoom;
-            const wy = (this.zoomCenter.y - this.worldContainer.y) / this.currentZoom;
-            
-            this.worldContainer.x = this.zoomCenter.x - wx * newZoom;
-            this.worldContainer.y = this.zoomCenter.y - wy * newZoom;
-            
+
+            if (!this.trackingNodeId) {
+                const wx = (this.zoomCenter.x - this.worldContainer.x) / this.currentZoom;
+                const wy = (this.zoomCenter.y - this.worldContainer.y) / this.currentZoom;
+
+                this.worldContainer.x = this.zoomCenter.x - wx * newZoom;
+                this.worldContainer.y = this.zoomCenter.y - wy * newZoom;
+            }
+
             this.currentZoom = newZoom;
             this.worldContainer.scale.set(this.currentZoom);
-            
+
             this.syncZoomLevel();
         }
     }
-    
-    panTo(x: number, y: number) {
-        this.panAnimationId++;
-        const currentAnimId = this.panAnimationId;
-        
-        const animate = () => {
-            if (this.isDestroyed || this.panAnimationId !== currentAnimId || this.isDragging) return;
-            
-            const targetX = this.app.screen.width / 2 - x * this.currentZoom;
-            const targetY = this.app.screen.height / 2 - y * this.currentZoom;
-            
+
+    updateCamera() {
+        if (this.isDragging) return;
+
+        if (this.trackingNodeId !== null) {
+            const node = this.graphData.nodes.find(n => n.id === this.trackingNodeId);
+            if (node) {
+                const screenW = this.app.screen.width;
+                const screenH = this.app.screen.height;
+
+                const targetWCX = (screenW / 2) - node.x * this.currentZoom;
+                const targetWCY = (screenH / 2) - node.y * this.currentZoom;
+
+                this.worldContainer.x = targetWCX;
+                this.worldContainer.y = targetWCY;
+            }
+        } else if (this.isPanningToTarget) {
+            const targetX = this.app.screen.width / 2 - this.targetPosition.x * this.currentZoom;
+            const targetY = this.app.screen.height / 2 - this.targetPosition.y * this.currentZoom;
+
             this.worldContainer.x += (targetX - this.worldContainer.x) * 0.12;
             this.worldContainer.y += (targetY - this.worldContainer.y) * 0.12;
-            
-            if (Math.abs(targetX - this.worldContainer.x) > 0.5 || Math.abs(targetY - this.worldContainer.y) > 0.5) {
-                requestAnimationFrame(animate);
+
+            if (Math.abs(targetX - this.worldContainer.x) < 0.5 && Math.abs(targetY - this.worldContainer.y) < 0.5) {
+                this.isPanningToTarget = false;
             }
-        };
-        animate();
+        }
+    }
+
+    panTo(x: number, y: number) {
+        this.targetPosition = { x, y };
+        this.isPanningToTarget = true;
+        this.trackingNodeId = null;
     }
     
     getCurrentZoomLevelDef(): ZoomLevelDef {
@@ -896,16 +920,56 @@ export class GraphEngine {
         this.computedGroups.forEach(group => {
             if (group.nodes.length === 0) return;
 
+            // Calculate dynamic bounds based on current node positions
+            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+            let sumX = 0, sumY = 0;
+
+            group.nodes.forEach(n => {
+                minX = Math.min(minX, n.x);
+                maxX = Math.max(maxX, n.x);
+                minY = Math.min(minY, n.y);
+                maxY = Math.max(maxY, n.y);
+                sumX += n.x;
+                sumY += n.y;
+            });
+
+            // Target Center
+            const centerX = sumX / group.nodes.length;
+            const centerY = sumY / group.nodes.length;
+
+            // Radius covering all nodes + padding
+            let maxDistSq = 0;
+            group.nodes.forEach(n => {
+                const dx = n.x - centerX;
+                const dy = n.y - centerY;
+                maxDistSq = Math.max(maxDistSq, dx*dx + dy*dy);
+            });
+            // 85 is approx collision radius, adding buffer for card corners
+            const targetRadius = Math.sqrt(maxDistSq) + 120;
+
+            // Lerp visual bounds for smooth animation
+            let visual = this.visualGroupBounds.get(group.id);
+            if (!visual) {
+                visual = { x: group.x, y: group.y, radius: targetRadius };
+                this.visualGroupBounds.set(group.id, visual);
+            } else {
+                const t = 0.1; // Damping factor
+                visual.x += (group.x - visual.x) * t;
+                visual.y += (group.y - visual.y) * t;
+                visual.radius += (targetRadius - visual.radius) * t;
+            }
+
             // Dynamic Opacity based on zoom
-            const alpha = zoomLevel.detail >= 4 ? 0.05 : 0.1;
-            const borderAlpha = zoomLevel.detail >= 4 ? 0.1 : 0.3;
+            const alpha = zoomLevel.detail >= 4 ? 0.03 : 0.08;
+            const borderAlpha = zoomLevel.detail >= 4 ? 0.08 : 0.2;
 
             // Draw Circle
             this.groupsGraphics.beginPath();
-            this.groupsGraphics.circle(group.x, group.y, group.radius);
+            this.groupsGraphics.circle(visual.x, visual.y, visual.radius);
             this.groupsGraphics.fill({ color: group.color, alpha: alpha });
             this.groupsGraphics.stroke({ color: group.color, width: 2, alpha: borderAlpha });
-            this.groupsGraphics.stroke({ color: group.color, width: 20, alpha: 0.05 }); // Glow
+            // Glow effect
+            this.groupsGraphics.stroke({ color: group.color, width: visual.radius * 0.1, alpha: 0.03 });
             this.groupsGraphics.closePath();
 
             // Handle Labels
@@ -928,77 +992,90 @@ export class GraphEngine {
                 this.groupTextMap.set(group.id, label);
             }
 
-            // Position label at top of group or center? Center is cleaner.
-            label.x = group.x;
-            label.y = group.y - group.radius - 20; // Above the circle
+            label.x = visual.x;
+            label.y = visual.y - visual.radius - 20; // Above the circle
             label.text = `${group.label.toUpperCase()}\n${group.nodes.length}`;
 
             // Fade labels when zoomed out too far or in too close
             if (zoomLevel.detail === 5) {
-                label.alpha = 0.1;
+                label.alpha = 0.15;
             } else {
-                label.alpha = 1;
+                label.alpha = 0.9;
             }
         });
     }
 
     resolveCollisions() {
-        const r = this.physicsConfig.collisionRadius;
+        const detail = this.getCurrentZoomLevelDef().detail;
+        const baseR = this.physicsConfig.collisionRadius;
+
+        // Dynamic radius multiplier based on LOD
+        // Detail 5 (Full Cards) uses 100% of config radius
+        // Detail 1 (Heat Map) uses 10%
+        const multipliers = [0, 0.1, 0.2, 0.35, 0.7, 1.0];
+        const r = baseR * (multipliers[detail] || 1.0);
+
         const nodes = this.graphData.nodes;
+        // Optimization: Use a larger grid to catch more neighbors if moving fast,
+        // but r*2 is standard.
         const gridSize = r * 2;
-        const grid = new Map<string, number[]>();
+        const iterations = 3; // Multi-pass for stability
 
-        // Spatial Hash Grid
-        for (let i = 0; i < nodes.length; i++) {
-            const node = nodes[i];
-            if ((node as any).isSleeping) continue; // Skip sleeping nodes for performance
+        for (let iter = 0; iter < iterations; iter++) {
+            const grid = new Map<string, number[]>();
 
-            const key = `${Math.floor(node.x / gridSize)},${Math.floor(node.y / gridSize)}`;
-            if (!grid.has(key)) grid.set(key, []);
-            grid.get(key)!.push(i);
-        }
+            // Rebuild Grid
+            for (let i = 0; i < nodes.length; i++) {
+                const node = nodes[i];
+                if ((node as any).isSleeping) continue;
 
-        const repulsionForce = this.physicsConfig.repulsion;
+                const key = `${Math.floor(node.x / gridSize)},${Math.floor(node.y / gridSize)}`;
+                if (!grid.has(key)) grid.set(key, []);
+                grid.get(key)!.push(i);
+            }
 
-        for (let i = 0; i < nodes.length; i++) {
-            const n1 = nodes[i];
-            if ((n1 as any).isSleeping) continue;
+            const repulsionForce = this.physicsConfig.repulsion; // Typically 0.5 - 0.8
 
-            // Check neighboring grid cells
-            const gx = Math.floor(n1.x / gridSize);
-            const gy = Math.floor(n1.y / gridSize);
+            for (let i = 0; i < nodes.length; i++) {
+                const n1 = nodes[i];
+                if ((n1 as any).isSleeping) continue;
 
-            for (let x = -1; x <= 1; x++) {
-                for (let y = -1; y <= 1; y++) {
-                    const key = `${gx + x},${gy + y}`;
-                    const cell = grid.get(key);
-                    if (!cell) continue;
+                const gx = Math.floor(n1.x / gridSize);
+                const gy = Math.floor(n1.y / gridSize);
 
-                    for (const j of cell) {
-                        if (i === j) continue;
-                        const n2 = nodes[j];
+                for (let x = -1; x <= 1; x++) {
+                    for (let y = -1; y <= 1; y++) {
+                        const key = `${gx + x},${gy + y}`;
+                        const cell = grid.get(key);
+                        if (!cell) continue;
 
-                        const dx = n1.x - n2.x;
-                        const dy = n1.y - n2.y;
-                        const distSq = dx * dx + dy * dy;
-                        const minDist = r * 2; // Diameter collision
+                        for (const j of cell) {
+                            if (i === j) continue;
+                            const n2 = nodes[j];
 
-                        if (distSq > 0 && distSq < minDist * minDist) {
-                            const dist = Math.sqrt(distSq);
-                            const overlap = minDist - dist;
-                            const nx = dx / dist;
-                            const ny = dy / dist;
+                            const dx = n1.x - n2.x;
+                            const dy = n1.y - n2.y;
+                            const distSq = dx * dx + dy * dy;
+                            // Diameter collision: 2 * radius
+                            const minDist = r * 2;
 
-                            // Separate
-                            const move = overlap * 0.5 * repulsionForce;
-                            n1.x += nx * move;
-                            n1.y += ny * move;
-                            n2.x -= nx * move;
-                            n2.y -= ny * move;
+                            if (distSq > 0 && distSq < minDist * minDist) {
+                                const dist = Math.sqrt(distSq);
+                                const overlap = minDist - dist;
+                                const nx = dx / dist;
+                                const ny = dy / dist;
 
-                            // Wake them up
-                            n1.vx = (n1.vx || 0) + nx * move * 0.1;
-                            n1.vy = (n1.vy || 0) + ny * move * 0.1;
+                                // Hard separation
+                                const move = overlap * 0.5 * repulsionForce;
+                                n1.x += nx * move;
+                                n1.y += ny * move;
+                                n2.x -= nx * move;
+                                n2.y -= ny * move;
+
+                                // Wake them up
+                                n1.vx = (n1.vx || 0) + nx * move * 0.1;
+                                n1.vy = (n1.vy || 0) + ny * move * 0.1;
+                            }
                         }
                     }
                 }
@@ -1006,25 +1083,57 @@ export class GraphEngine {
         }
     }
 
+    applyGroupPhysics() {
+        if (!this.isGroupingEnabled) return;
+
+        const groups = Array.from(this.computedGroups.values());
+        const centerStrength = 0.0001; // Solar Gravity: Gentle pull to world center
+        const spacing = this.physicsConfig.groupDistance || 200;
+
+        groups.forEach(g1 => {
+            let fx = 0;
+            let fy = 0;
+
+            // 1. Solar Gravity (Attract to World Center 0,0)
+            fx -= g1.x * centerStrength;
+            fy -= g1.y * centerStrength;
+
+            // 2. Inter-Group Repulsion (Planetary Spacing)
+            groups.forEach(g2 => {
+                if (g1 === g2) return;
+
+                const dx = g1.x - g2.x;
+                const dy = g1.y - g2.y;
+                const distSq = dx*dx + dy*dy;
+                // Distance includes the radius of both groups + configured spacing
+                const minDist = spacing + g1.radius + g2.radius;
+
+                if (distSq < minDist * minDist && distSq > 0) {
+                    const dist = Math.sqrt(distSq);
+                    const force = (minDist - dist) * 0.005; // Soft repulsion
+                    fx += (dx / dist) * force;
+                    fy += (dy / dist) * force;
+                }
+            });
+
+            // Integration with damping
+            g1.vx = (g1.vx * 0.9) + fx;
+            g1.vy = (g1.vy * 0.9) + fy;
+
+            g1.x += g1.vx;
+            g1.y += g1.vy;
+        });
+    }
+
     applyPhysics() {
-        const { gravity, friction, groupingForce } = this.physicsConfig;
-        const selectedId = useGraphStore.getState().selectedNodeId;
+        const { gravity, friction } = this.physicsConfig;
 
         let totalKineticEnergy = 0;
 
         this.graphData.nodes.forEach((node, i) => {
-            // Selected node is static
-            if (node.id === selectedId) {
-                node.vx = 0;
-                node.vy = 0;
-                return;
-            }
-
             // Energy Threshold (Sleep)
             const speedSq = (node.vx || 0) ** 2 + (node.vy || 0) ** 2;
             if ((node as any).isSleeping) {
-                // Check if we should wake up (e.g., heavily displaced from group target)
-                // For now, only external interactions wake nodes
                 if (this.nodeSprites[i]) {
                     this.nodeSprites[i].x = node.x;
                     this.nodeSprites[i].y = node.y;
@@ -1050,30 +1159,18 @@ export class GraphEngine {
                 if (group) {
                     const dx = group.x - node.x;
                     const dy = group.y - node.y;
-                    const dist = Math.sqrt(dx * dx + dy * dy);
 
-                    // Pull to center
-                    fx += dx * gravity * 0.01;
-                    fy += dy * gravity * 0.01;
-
-                    // Radial Constraint: Keep inside circle or push out if crowded?
-                    // We simply pull harder if outside radius
-                    if (dist > group.radius) {
-                        const excess = dist - group.radius;
-                        fx += (dx / dist) * excess * groupingForce * 0.1;
-                        fy += (dy / dist) * excess * groupingForce * 0.1;
-                    }
+                    // Gentle Pull to group anchor point
+                    // Distance doesn't matter for force magnitude (constant pull) or linear
+                    // Using linear for rubber-band effect
+                    fx += dx * gravity * 0.05;
+                    fy += dy * gravity * 0.05;
                 }
             } else {
                 // If grouping off, drift to center loosely
                 fx += -node.x * 0.001;
                 fy += -node.y * 0.001;
             }
-
-            // 2. Edge Springs
-            // Simple iteration - optimized would be to pre-calculate adjacency
-            // Skipping for performance in "Super Heavy" grouping mode unless essential
-            // (Leaving edge physics minimal as requested focus is on Grouping)
 
             // Integration
             node.vx = (node.vx || 0) * friction + fx;
@@ -1083,18 +1180,18 @@ export class GraphEngine {
             node.y += node.vy;
 
             totalKineticEnergy += node.vx * node.vx + node.vy * node.vy;
+        });
+    }
 
-            // Sync Sprite
+    syncSprites() {
+        this.graphData.nodes.forEach((node, i) => {
             if (this.nodeSprites[i]) {
                 this.nodeSprites[i].x = node.x;
                 this.nodeSprites[i].y = node.y;
             }
         });
-
-        // If system is very calm, force sleep on everyone?
-        // Not implemented to allow individual settling.
     }
-    
+
     destroy() {
         this.isDestroyed = true;
         if (this.isInitialized) {
