@@ -1,413 +1,342 @@
 # Directory Structure
 ```
 src/
-  components/
-    controls/
-      GraphInspector.tsx
-    GraphCard.tsx
-    GraphOverlay.tsx
-    MiniCard.tsx
-    WorkforceGraph.tsx
   engine/
     systems/
+      GroupSystem.ts
       RenderSystem.ts
     GraphEngine.ts
   store/
+    filterStore.ts
     graphStore.ts
   types.ts
 ```
 
 # Files
 
-## File: src/components/GraphOverlay.tsx
+## File: src/store/filterStore.ts
 ```typescript
-import { forwardRef } from 'react';
-import { NodeData } from '../types';
-import { GraphCard } from './GraphCard';
-import { MiniCard } from './MiniCard';
+import { create } from 'zustand';
+import { FilterState, PropertyFilter } from '../types/filter';
 
-interface GraphOverlayProps {
+interface FilterStoreActions {
+    // Filter Management
+    addNodeFilter: (filter: Omit<PropertyFilter, 'id' | 'enabled'>) => string; // Returns new ID
+    removeNodeFilter: (id: string) => void;
+    toggleNodeFilter: (id: string) => void;
+    updateNodeFilter: (id: string, updates: Partial<PropertyFilter>) => void;
+
+    addEdgeFilter: (filter: Omit<PropertyFilter, 'id' | 'enabled'>) => string;
+    removeEdgeFilter: (id: string) => void;
+    toggleEdgeFilter: (id: string) => void; // Fixed: was toggleNodeFilter in comment reference
+
+    // Depth Management
+    setRelationshipDepth: (depth: number) => void;
+    setDepthOrigin: (nodeId: string | number | null) => void;
+
+    // Global Logic
+    setComposition: (composition: 'AND' | 'OR') => void;
+
+    // Presets
+    loadPreset: (presetId: string) => void;
+    savePreset: (name: string) => void;
+
+    // Reset
+    resetFilters: () => void;
+
+    // Counts (set by engine)
+    setVisibleCount: (visible: number, total: number) => void;
+}
+
+type FilterStore = FilterState & FilterStoreActions;
+
+const generateId = () => Math.random().toString(36).substring(2, 9);
+
+export const useFilterStore = create<FilterStore>((set, get) => ({
+    // Initial State
+    nodeFilters: [],
+    edgeFilters: [],
+    relationshipDepth: -1, // Default to all visible (based on Zoom limits)
+    depthOrigin: null,
+    composition: 'AND',
+    presets: [],
+    visibleCount: 0,
+    totalCount: 0,
+
+    // Node Filters
+    addNodeFilter: (filter) => {
+        const id = generateId();
+        set((state) => ({
+            nodeFilters: [
+                ...state.nodeFilters,
+                { ...filter, id, enabled: true }
+            ]
+        }));
+        return id;
+    },
+
+    removeNodeFilter: (id) => {
+        set((state) => ({
+            nodeFilters: state.nodeFilters.filter(f => f.id !== id)
+        }));
+    },
+
+    toggleNodeFilter: (id) => {
+        set((state) => ({
+            nodeFilters: state.nodeFilters.map(f =>
+                f.id === id ? { ...f, enabled: !f.enabled } : f
+            )
+        }));
+    },
+
+    updateNodeFilter: (id, updates) => {
+        set((state) => ({
+            nodeFilters: state.nodeFilters.map(f =>
+                f.id === id ? { ...f, ...updates } : f
+            )
+        }));
+    },
+
+    // Edge Filters
+    addEdgeFilter: (filter) => {
+        const id = generateId();
+        set((state) => ({
+            edgeFilters: [
+                ...state.edgeFilters,
+                { ...filter, id, enabled: true }
+            ]
+        }));
+        return id;
+    },
+
+    removeEdgeFilter: (id) => {
+        set((state) => ({
+            edgeFilters: state.edgeFilters.filter(f => f.id !== id)
+        }));
+    },
+
+    toggleEdgeFilter: (id) => {
+        set((state) => ({
+            edgeFilters: state.edgeFilters.map(f =>
+                f.id === id ? { ...f, enabled: !f.enabled } : f
+            )
+        }));
+    },
+
+    // Depth
+    setRelationshipDepth: (depth) => set({ relationshipDepth: depth }),
+    setDepthOrigin: (nodeId) => set({ depthOrigin: nodeId }),
+
+    // Logic
+    setComposition: (composition) => set({ composition }),
+
+    // Presets
+    loadPreset: (presetId) => {
+        const preset = get().presets.find(p => p.id === presetId);
+        if (preset) {
+            set({
+                nodeFilters: [...preset.filters], // Clone to avoid ref issues
+                relationshipDepth: preset.relationshipDepth,
+                composition: preset.composition
+            });
+        }
+    },
+
+    savePreset: (name) => {
+        const { nodeFilters, edgeFilters, relationshipDepth, composition } = get();
+        const newPreset = {
+            id: generateId(),
+            name,
+            filters: [...nodeFilters, ...edgeFilters],
+            relationshipDepth,
+            composition
+        };
+        set((state) => ({
+            presets: [...state.presets, newPreset]
+        }));
+    },
+
+    resetFilters: () => set({
+        nodeFilters: [],
+        edgeFilters: [],
+        relationshipDepth: -1,
+        depthOrigin: null
+    }),
+
+    setVisibleCount: (visible, total) => set({ visibleCount: visible, totalCount: total })
+}));
+```
+
+## File: src/engine/systems/GroupSystem.ts
+```typescript
+import { GraphData, NodeData, PhysicsConfig, GroupingField } from '../../types';
+import { COLORS } from '../../utils/constants';
+import { getHashColor } from '../../utils/helpers';
+
+export interface ComputedGroup {
+    id: string;
+    label: string;
+    color: number;
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    radius: number;
+    visible: boolean;
     nodes: NodeData[];
-    setNodeRef: (id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => void;
 }
 
-export const GraphOverlay = forwardRef<HTMLDivElement, GraphOverlayProps>(({ nodes, setNodeRef }, ref) => {
-    return (
-        <div
-            ref={ref}
-            className="absolute top-0 left-0 w-full h-full pointer-events-none origin-top-left will-change-transform opacity-0 transition-opacity duration-200"
-        >
-            <div id="mini-overlay" style={{ display: 'none' }}>
-                {nodes.map(node => (
-                    <MiniCard
-                        key={`mini-${node.id}`}
-                        node={node}
-                        ref={(el) => setNodeRef(node.id, 'mini', el)}
-                        style={{ transform: `translate(${node.x}px, ${node.y}px)` }}
-                    />
-                ))}
-            </div>
+export class GroupSystem {
+    computedGroups: Map<string, ComputedGroup> = new Map();
+    visualGroupBounds: Map<string, { x: number, y: number, radius: number }> = new Map();
+
+    recomputeGroups(data: GraphData, groupingField: GroupingField, isGroupingEnabled: boolean, collisionRadius: number) {
+        this.computedGroups.clear();
+        this.visualGroupBounds.clear();
+
+        if (!isGroupingEnabled) return;
+
+        // 1. Determine all potential groups from the full dataset (ignoring visibility)
+        // This ensures the macro-layout (circle slots) remains stable during filtering
+        const allKeys = new Set<string>();
+        data.nodes.forEach(node => {
+            let key = String(node[groupingField]);
+            if (!key || key === 'undefined') key = 'Unassigned';
+            allKeys.add(key);
+        });
+        const sortedKeys = Array.from(allKeys).sort();
+
+        // 2. Group *visible* nodes by the selected field
+        const tempGroups = new Map<string, NodeData[]>();
+        sortedKeys.forEach(k => tempGroups.set(k, []));
+
+        data.nodes.forEach(node => {
+            if ((node as any)._isHidden) return;
+
+            let key = String(node[groupingField]);
+            if (!key || key === 'undefined') key = 'Unassigned';
             
-            <div id="full-overlay" style={{ display: 'none' }}>
-                {nodes.map(node => (
-                    <GraphCard
-                        key={`full-${node.id}`}
-                        node={node}
-                        ref={(el) => setNodeRef(node.id, 'full', el)}
-                        style={{ transform: `translate(${node.x}px, ${node.y}px)` }}
-                    />
-                ))}
-            </div>
-        </div>
-    );
-});
-GraphOverlay.displayName = 'GraphOverlay';
-```
+            tempGroups.get(key)?.push(node);
+        });
 
-## File: src/components/GraphCard.tsx
-```typescript
-import React from 'react';
-import { NodeData } from '../types';
-import { getColorString } from '../utils/helpers';
+        // 3. Calculate Group Centers based on the stable keys
+        const groupCount = sortedKeys.length;
+        // Increased layout radius to ensure non-overlapping groups with large cards
+        const layoutRadius = groupCount > 1 ? Math.max(1200, groupCount * 500) : 0;
 
-interface GraphCardProps {
-    node: NodeData;
-    style?: React.CSSProperties;
-    scale?: number;
+        sortedKeys.forEach((key, i) => {
+            const nodes = tempGroups.get(key)!;
+
+            // Determine Color
+            let color = COLORS.project;
+            if (groupingField === 'groupId') {
+                const def = data.groups.find(g => g.id === key);
+                if (def) color = def.color;
+            } else if (groupingField === 'type') {
+                color = (COLORS as any)[key] || COLORS.task;
+            } else {
+                color = getHashColor(key);
+            }
+
+            // Calculate Group Position (Circular Layout)
+            const angle = (i / groupCount) * Math.PI * 2;
+            const cx = groupCount === 1 ? 0 : Math.cos(angle) * layoutRadius;
+            const cy = groupCount === 1 ? 0 : Math.sin(angle) * layoutRadius;
+
+            // Use current collision radius to determine group size
+            const nodeRadius = collisionRadius || 80;
+            // Keep a minimal radius for empty groups to maintain the force graph structure
+            // This prevents "collapse" of the slot
+            const requiredRadius = nodes.length > 0 
+                ? Math.max(250, Math.sqrt(nodes.length) * nodeRadius * 1.1) 
+                : 100;
+
+            this.computedGroups.set(key, {
+                id: key,
+                label: key,
+                color,
+                x: cx,
+                y: cy,
+                vx: 0,
+                vy: 0,
+                radius: requiredRadius,
+                visible: nodes.length > 0,
+                nodes
+            });
+        });
+    }
+
+    applyGroupForces(physicsConfig: PhysicsConfig) {
+        const groups = Array.from(this.computedGroups.values());
+        const centerStrength = 0.0002;
+        const spacingPadding = physicsConfig.groupDistance ?? 100;
+
+        // 1. Apply Forces
+        groups.forEach(g1 => {
+            let fx = 0;
+            let fy = 0;
+
+            // Solar Gravity (Attract to World Center 0,0)
+            fx -= g1.x * centerStrength;
+            fy -= g1.y * centerStrength;
+
+            // Gentle Orbital Motion
+            const distFromCenter = Math.hypot(g1.x, g1.y);
+            if (distFromCenter > 50) {
+                const orbitSpeed = 0.0005 * (physicsConfig.gravity || 0.5) * (physicsConfig.orbitSpeed ?? 1);
+                fx += -g1.y * orbitSpeed;
+                fy += g1.x * orbitSpeed;
+            }
+
+            g1.vx = (g1.vx * 0.85) + fx;
+            g1.vy = (g1.vy * 0.85) + fy;
+
+            g1.x += g1.vx;
+            g1.y += g1.vy;
+        });
+
+        // 2. Resolve Hard Collisions (Groups never overlap)
+        const iterations = 3;
+        for (let k = 0; k < iterations; k++) {
+            for (let i = 0; i < groups.length; i++) {
+                const g1 = groups[i];
+                for (let j = i + 1; j < groups.length; j++) {
+                    const g2 = groups[j];
+
+                    const dx = g1.x - g2.x;
+                    const dy = g1.y - g2.y;
+                    const distSq = dx * dx + dy * dy;
+                    const dist = Math.sqrt(distSq);
+
+                    const r1 = this.visualGroupBounds.get(g1.id)?.radius || g1.radius;
+                    const r2 = this.visualGroupBounds.get(g2.id)?.radius || g2.radius;
+
+                    const minDist = r1 + r2 + spacingPadding;
+
+                    if (dist < minDist) {
+                        const penetration = minDist - dist;
+                        const nx = dist > 0 ? dx / dist : 1;
+                        const ny = dist > 0 ? dy / dist : 0;
+
+                        const moveFactor = 0.5 * 0.8;
+                        const tx = nx * penetration * moveFactor;
+                        const ty = ny * penetration * moveFactor;
+
+                        g1.x += tx;
+                        g1.y += ty;
+                        g2.x -= tx;
+                        g2.y -= ty;
+
+                        g1.vx *= 0.9;
+                        g1.vy *= 0.9;
+                        g2.vx *= 0.9;
+                        g2.vy *= 0.9;
+                    }
+                }
+            }
+        }
+    }
 }
-
-export const GraphCard = React.forwardRef<HTMLDivElement, GraphCardProps>(({ node, style }, ref) => {
-    const colorString = getColorString(node.type);
-
-    return (
-        <div
-            ref={ref}
-            className="absolute top-0 left-0 w-[200px] -ml-[100px] -mt-[50px] pointer-events-none select-none transition-opacity duration-200"
-            style={style}
-        >
-            <div className="relative group bg-[#0f1217] rounded-lg border border-white/10 shadow-xl overflow-hidden">
-                {/* Top colored bar */}
-                <div
-                    className="h-1 w-full"
-                    style={{ backgroundColor: colorString }}
-                />
-
-                <div className="p-3">
-                    <div className="flex justify-between items-start mb-2">
-                        <span
-                            className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
-                            style={{
-                                color: colorString,
-                                backgroundColor: `${colorString}20`
-                            }}
-                        >
-                            {node.type}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                            <span className="text-[8px] text-gray-500 uppercase">{node.status}</span>
-                            <div
-                                className={`w-2 h-2 rounded-full ${node.status === 'active' ? 'animate-pulse' : ''}`}
-                                style={{ backgroundColor: colorString }}
-                            />
-                        </div>
-                    </div>
-
-                    <h3 className="text-white font-semibold text-xs leading-tight mb-2 truncate">
-                        {node.name}
-                    </h3>
-
-                    <div className="flex gap-3 mb-2 text-[9px] text-gray-400">
-                        <div>
-                            <span className="text-gray-500">Assignees: </span>
-                            <span className="text-white font-medium">{node.assignees}</span>
-                        </div>
-                        <div>
-                            <span className="text-gray-500">P</span>
-                            <span className="text-white font-medium">{node.priority}</span>
-                        </div>
-                        <div>
-                            <span className="text-white font-medium">{node.progress}%</span>
-                        </div>
-                    </div>
-
-                    <div className="relative h-1 w-full bg-gray-800/50 rounded-full overflow-hidden">
-                        <div
-                            className="absolute top-0 left-0 h-full rounded-full"
-                            style={{
-                                width: `${node.progress}%`,
-                                backgroundColor: colorString
-                            }}
-                        />
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
-});
-GraphCard.displayName = 'GraphCard';
-```
-
-## File: src/components/MiniCard.tsx
-```typescript
-import React from 'react';
-import { NodeData } from '../types';
-import { getTypeIcon, getColorString } from '../utils/helpers';
-
-interface MiniCardProps {
-    node: NodeData;
-    style?: React.CSSProperties;
-}
-
-export const MiniCard = React.forwardRef<HTMLDivElement, MiniCardProps>(({ node, style }, ref) => {
-    const colorString = getColorString(node.type);
-
-    return (
-        <div
-            ref={ref}
-            className="absolute top-0 left-0 w-[140px] -ml-[70px] -mt-[24px] pointer-events-none select-none transition-opacity duration-200"
-            style={style}
-        >
-            <div className="relative group bg-[#0f1217] rounded-lg border border-white/10 shadow-lg overflow-hidden">
-                {/* Colored left edge */}
-                <div 
-                    className="absolute left-0 top-0 bottom-0 w-1" 
-                    style={{ backgroundColor: colorString }} 
-                />
-                
-                <div className="px-3 py-2 pl-4 flex items-center gap-2">
-                    {/* Icon */}
-                    <div 
-                        className="text-lg leading-none"
-                        style={{ color: colorString }}
-                    >
-                        {getTypeIcon(node.type)}
-                    </div>
-                    
-                    {/* Content */}
-                    <div className="flex-1 min-w-0">
-                        <div className="text-white text-xs font-medium truncate leading-tight">
-                            {node.name}
-                        </div>
-                        <div 
-                            className="text-[9px] font-mono uppercase tracking-wider mt-0.5"
-                            style={{ color: colorString }}
-                        >
-                            {node.type}
-                        </div>
-                    </div>
-                    
-                    {/* Status dot */}
-                    <div 
-                        className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${node.status === 'active' ? 'animate-pulse' : ''}`}
-                        style={{ backgroundColor: colorString }}
-                    />
-                </div>
-            </div>
-        </div>
-    );
-});
-MiniCard.displayName = 'MiniCard';
-```
-
-## File: src/components/controls/GraphInspector.tsx
-```typescript
-import React from 'react';
-import { Sliders, X, RotateCcw, ChevronRight, Zap, Cpu } from 'lucide-react';
-import { PhysicsConfig, GroupingField, RenderMode } from '../../types';
-import { PhysicsSlider } from './PhysicsSlider';
-
-interface GraphInspectorProps {
-    isOpen: boolean;
-    onClose: () => void;
-    isGroupingEnabled: boolean;
-    toggleGrouping: () => void;
-    isTunnelVisionEnabled: boolean;
-    toggleTunnelVision: () => void;
-    groupingField: GroupingField;
-    setGroupingField: (field: GroupingField) => void;
-    renderMode: RenderMode;
-    setRenderMode: (mode: RenderMode) => void;
-    physics: PhysicsConfig;
-    handlePhysicsChange: (key: keyof PhysicsConfig, value: number) => void;
-    resetPhysics: () => void;
-}
-
-export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
-    return (
-        <div
-            className={`fixed z-40 bg-[#0f1217]/95 backdrop-blur-xl border-white/10 transition-transform duration-300 ease-out flex flex-col
-                /* Mobile: Bottom Sheet logic */
-                bottom-0 left-0 w-full h-[75vh] rounded-t-2xl border-t border-r-0
-                ${props.isOpen ? 'translate-y-0 shadow-[0_-8px_30px_rgba(0,0,0,0.5)]' : 'translate-y-full'}
-                
-                /* Desktop: Left Sidebar logic (overrides mobile) */
-                md:top-0 md:bottom-auto md:h-full md:w-[320px] md:rounded-none md:border-r md:border-t-0
-                md:translate-y-0
-                ${props.isOpen ? 'md:translate-x-0' : 'md:-translate-x-full'}
-            `}
-        >
-            {/* Mobile Drag Handle (Click to close) */}
-            <div className="md:hidden w-full flex justify-center pt-3 pb-1 cursor-pointer active:opacity-70" onClick={props.onClose}>
-                <div className="w-12 h-1.5 rounded-full bg-white/20" />
-            </div>
-
-            <div className="p-4 border-b border-white/10 flex justify-between items-center bg-black/20">
-                <h2 className="text-white font-bold text-sm tracking-wider uppercase flex items-center gap-2">
-                    <Sliders size={14} className="text-graph-teal" />
-                    Graph Inspector
-                </h2>
-                <button onClick={props.onClose} className="text-white/30 hover:text-white transition-colors">
-                    <X size={16} />
-                </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar">
-                {/* Visual Settings */}
-                <div className="space-y-3">
-                    <div className="flex justify-between items-center">
-                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Visuals</label>
-                    </div>
-                    <div className="flex items-center justify-between bg-white/5 p-2 rounded-lg border border-white/5">
-                        <div className="flex flex-col">
-                            <span className="text-[11px] font-medium text-white">Tunnel Vision</span>
-                            <span className="text-[9px] text-gray-500">Focus mode (ADHD friendly)</span>
-                        </div>
-                        <div
-                            className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isTunnelVisionEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`}
-                            onClick={props.toggleTunnelVision}
-                        >
-                            <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isTunnelVisionEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
-                        </div>
-                    </div>
-                </div>
-
-                <div className="h-px bg-white/10" />
-
-                {/* Render Mode Section */}
-                <div className="space-y-3">
-                    <div className="flex justify-between items-center">
-                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Rendering Engine</label>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 bg-white/5 p-1 rounded-lg">
-                        <button
-                            onClick={() => props.setRenderMode('react')}
-                            className={`flex items-center justify-center gap-2 py-2 rounded text-[10px] font-bold transition-all ${
-                                props.renderMode === 'react'
-                                    ? 'bg-graph-teal text-black shadow-lg'
-                                    : 'text-gray-400 hover:text-white'
-                            }`}
-                        >
-                            <Cpu size={12} /> REACT
-                        </button>
-                        <button
-                            onClick={() => props.setRenderMode('pixi')}
-                            className={`flex items-center justify-center gap-2 py-2 rounded text-[10px] font-bold transition-all ${
-                                props.renderMode === 'pixi'
-                                    ? 'bg-graph-amber text-black shadow-lg'
-                                    : 'text-gray-400 hover:text-white'
-                            }`}
-                        >
-                            <Zap size={12} /> GPU / PIXI
-                        </button>
-                    </div>
-                </div>
-
-                <div className="h-px bg-white/10" />
-
-                {/* Grouping Section */}
-                <div className="space-y-3">
-                    <div className="flex justify-between items-center">
-                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Grouping</label>
-                        <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isGroupingEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`} onClick={props.toggleGrouping}>
-                            <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isGroupingEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
-                        </div>
-                    </div>
-
-                    {props.isGroupingEnabled && (
-                        <div className="grid grid-cols-2 gap-2">
-                            {(['groupId', 'type', 'status', 'priority'] as GroupingField[]).map(field => (
-                                <button
-                                    key={field}
-                                    onClick={() => props.setGroupingField(field)}
-                                    className={`px-3 py-2 rounded border text-[11px] font-mono transition-all text-left flex items-center justify-between ${
-                                        props.groupingField === field
-                                            ? 'bg-graph-teal/20 border-graph-teal text-graph-teal'
-                                            : 'bg-white/5 border-white/5 text-gray-400 hover:border-white/20'
-                                    }`}
-                                >
-                                    <span className="capitalize">{field === 'groupId' ? 'Default' : field}</span>
-                                    {props.groupingField === field && <ChevronRight size={12} />}
-                                </button>
-                            ))}
-                        </div>
-                    )}
-                </div>
-
-                <div className="h-px bg-white/10" />
-
-                {/* Physics Section */}
-                <div className="space-y-5">
-                    <div className="flex justify-between items-center">
-                        <label className="text-[10px] uppercase font-bold text-graph-amber tracking-widest">Physics Engine</label>
-                        <button
-                            onClick={props.resetPhysics}
-                            className="text-[9px] text-white/30 hover:text-white flex items-center gap-1 uppercase tracking-wider"
-                        >
-                            <RotateCcw size={10} /> Reset
-                        </button>
-                    </div>
-
-                    <PhysicsSlider
-                        label="Gravity"
-                        value={props.physics.gravity}
-                        min={0} max={2} step={0.1}
-                        onChange={(v) => props.handlePhysicsChange('gravity', v)}
-                    />
-                    <PhysicsSlider
-                        label="Repulsion"
-                        value={props.physics.repulsion}
-                        min={0} max={2} step={0.1}
-                        onChange={(v) => props.handlePhysicsChange('repulsion', v)}
-                    />
-                    <PhysicsSlider
-                        label="Collision Radius"
-                        value={props.physics.collisionRadius}
-                        min={20} max={250} step={5}
-                        onChange={(v) => props.handlePhysicsChange('collisionRadius', v)}
-                    />
-                    <PhysicsSlider
-                        label="Friction (Decay)"
-                        value={props.physics.friction}
-                        min={0.5} max={0.99} step={0.01}
-                        onChange={(v) => props.handlePhysicsChange('friction', v)}
-                    />
-                    <PhysicsSlider
-                        label="Group Force"
-                        value={props.physics.groupingForce}
-                        min={0} max={1} step={0.05}
-                        onChange={(v) => props.handlePhysicsChange('groupingForce', v)}
-                    />
-                    <PhysicsSlider
-                        label="Group Distance"
-                        value={props.physics.groupDistance}
-                        min={50} max={1000} step={50}
-                        onChange={(v) => props.handlePhysicsChange('groupDistance', v)}
-                    />
-                    <PhysicsSlider
-                        label="Orbit Speed"
-                        value={props.physics.orbitSpeed ?? 1.0}
-                        min={0} max={5} step={0.1}
-                        onChange={(v) => props.handlePhysicsChange('orbitSpeed', v)}
-                    />
-                </div>
-            </div>
-
-            <div className="p-3 border-t border-white/10 bg-black/20 text-[10px] text-gray-500 font-mono text-center">
-                Workforce Graph v2.0 • WebGL + PixiJS
-            </div>
-        </div>
-    );
-};
 ```
 
 ## File: src/types.ts
@@ -473,6 +402,11 @@ export type GroupingField = 'type' | 'status' | 'priority' | 'groupId';
 
 export type RenderMode = 'react' | 'pixi';
 
+export interface CardScaleConfig {
+  mini: number;
+  full: number;
+}
+
 export interface ZoomLevelDef {
   min: number;
   max: number;
@@ -485,7 +419,7 @@ export interface ZoomLevelDef {
 ```typescript
 import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
-import { GraphData, NodeData, RenderMode } from '../../types';
+import { GraphData, NodeData, RenderMode, CardScaleConfig } from '../../types';
 import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII } from '../../utils/constants';
 import { lerpColor, getTypeIcon } from '../../utils/helpers';
 import { GroupSystem } from './GroupSystem';
@@ -510,6 +444,7 @@ export class RenderSystem {
     nodeSprites: PIXI.Container[] = [];
     groupTextMap: Map<string, PIXI.Text> = new Map();
     renderMode: RenderMode = 'react';
+    cardScale: CardScaleConfig = { mini: 1.0, full: 1.0 };
 
     // Selection State (Synced from Engine/Store)
     private selectedNodeSprite: PIXI.Container | null = null;
@@ -563,7 +498,7 @@ export class RenderSystem {
             guide = new PIXI.Container();
             guide.eventMode = 'static';
             guide.cursor = 'pointer';
-            
+
             // Hit Area / Background
             const bg = new PIXI.Graphics();
             bg.circle(0, 0, 11);
@@ -649,13 +584,13 @@ export class RenderSystem {
         // Background Circle
         badgeGfx.circle(0, 0, badgeRadius);
         badgeGfx.fill({ color: COLORS.bgLight });
-        
+
         // Progress Track (Dimmed) & Value (Active)
         badgeGfx.stroke({ color: badgeColor, width: 3, alpha: 0.2 }); // Track
-        
+
         const startAngle = -Math.PI / 2;
         const endAngle = startAngle + ((Math.PI * 2) * (node.progress / 100));
-        
+
         if (node.progress > 0) {
             badgeGfx.beginPath();
             badgeGfx.arc(0, 0, badgeRadius, startAngle, endAngle);
@@ -675,7 +610,7 @@ export class RenderSystem {
         });
         badgeIcon.anchor.set(0.5);
         badge.addChild(badgeIcon); // Add text on top of graphics
-        
+
         badge.label = 'badge';
         badge.visible = false;
         container.addChild(badge);
@@ -689,12 +624,14 @@ export class RenderSystem {
         // Level 4: Pixi Mini Card (Hidden by default)
         const miniCard = createPixiMiniCard(node);
         miniCard.label = 'miniCard';
+        miniCard.scale.set(this.cardScale.mini);
         miniCard.visible = false;
         container.addChild(miniCard);
 
         // Level 5: Pixi Full Card (Hidden by default)
         const fullCard = createPixiFullCard(node);
         fullCard.label = 'fullCard';
+        fullCard.scale.set(this.cardScale.full);
         fullCard.visible = false;
         container.addChild(fullCard);
 
@@ -719,6 +656,10 @@ export class RenderSystem {
     }
 
     animateHover(container: PIXI.Container, isHovered: boolean) {
+        // Don't animate hidden/hiding nodes
+        if ((container as any).isHiding) return;
+        if (container.scale.x < 0.01) return;
+
         gsap.to(container.scale, {
             x: isHovered ? 1.2 : 1.0,
             y: isHovered ? 1.2 : 1.0,
@@ -741,15 +682,59 @@ export class RenderSystem {
     syncSprites(nodes: NodeData[]) {
         nodes.forEach((node, i) => {
             if (this.nodeSprites[i]) {
-                this.nodeSprites[i].x = node.x;
-                this.nodeSprites[i].y = node.y;
+                const sprite = this.nodeSprites[i];
+                sprite.x = node.x;
+                sprite.y = node.y;
             }
         });
     }
 
+    updateVisibility(nodes: NodeData[]) {
+        nodes.forEach((node, i) => {
+            const sprite = this.nodeSprites[i];
+            if (!sprite) return;
+
+            const shouldBeVisible = !(node as any)._isHidden;
+            
+            if (shouldBeVisible) {
+                if (!sprite.visible || (sprite as any).isHiding) {
+                    sprite.visible = true;
+                    (sprite as any).isHiding = false;
+                    sprite.eventMode = 'static';
+                    gsap.to(sprite.scale, { x: 1, y: 1, duration: 0.4, ease: "back.out(1.7)", overwrite: 'auto' });
+                }
+            } else {
+                if (sprite.visible && !(sprite as any).isHiding) {
+                    (sprite as any).isHiding = true;
+                    sprite.eventMode = 'none'; // Disable interactions immediately
+                    gsap.to(sprite.scale, { 
+                        x: 0, y: 0, 
+                        duration: 0.3, 
+                        ease: "power2.in", 
+                        overwrite: 'auto',
+                        onComplete: () => { if ((sprite as any).isHiding) sprite.visible = false; } 
+                    });
+                }
+            }
+        });
+    }
+
+    updateCardScale(scale: CardScaleConfig) {
+        this.cardScale = scale;
+        // Update existing sprites
+        this.nodeSprites.forEach(sprite => {
+            const mini = sprite.getChildByLabel('miniCard');
+            const full = sprite.getChildByLabel('fullCard');
+            if (mini) mini.scale.set(scale.mini);
+            if (full) full.scale.set(scale.full);
+        });
+        // Re-calculate hit areas immediately
+        if (this.lastCameraSystem) this.updateDetailLevel(this.lastCameraSystem, true);
+    }
+
     updateSelectionState(selectedId: string | number | null, hoveredId: string | number | null, nodes: NodeData[], edges: any[]) {
         this.connectedNodes.clear();
-        
+
         // Return old guides to pool
         this.activeGuides.forEach(g => {
             g.visible = false;
@@ -780,11 +765,14 @@ export class RenderSystem {
 
                     if (targetIndex !== -1) {
                         const targetNode = nodes[targetIndex];
+                        // Don't show guides to hidden nodes
+                        if ((targetNode as any)._isHidden) return;
+
                         const guide = this.getGuideFromPool();
                         (guide as any).targetIndex = targetIndex;
                         (guide as any).targetId = targetNode.id;
                         (guide as any).sourceIndex = index;
-                        
+
                         this.guidesContainer.addChild(guide);
                         this.activeGuides.push(guide);
 
@@ -804,7 +792,7 @@ export class RenderSystem {
 
         // Force update detail to refresh dimming state
         if (this.lastCameraSystem) {
-             this.updateDetailLevel(this.lastCameraSystem, true);
+            this.updateDetailLevel(this.lastCameraSystem, true);
         }
     }
 
@@ -833,14 +821,14 @@ export class RenderSystem {
                 visual = { x: group.x, y: group.y, radius: group.radius };
                 this.groupVisuals.set(group.id, visual);
             }
-            
+
             // Use GSAP to smooth the visual coordinates
             // We use overwriting tweens which acts like a "lag" or "follow"
             gsap.to(visual, {
                 x: group.x,
                 y: group.y,
                 radius: group.radius,
-                duration: 0.3, 
+                duration: 0.3,
                 overwrite: 'auto',
                 ease: "power1.out"
             });
@@ -889,6 +877,8 @@ export class RenderSystem {
             const source = data.nodes[edge.source];
             const target = data.nodes[edge.target];
 
+            if ((source as any)._isHidden || (target as any)._isHidden) return;
+
             const isHighlighted =
                 (this.selectedNodeSprite && ((this.selectedNodeSprite as any).nodeIndex === edge.source || (this.selectedNodeSprite as any).nodeIndex === edge.target)) ||
                 (this.hoveredNodeSprite && ((this.hoveredNodeSprite as any).nodeIndex === edge.source || (this.hoveredNodeSprite as any).nodeIndex === edge.target));
@@ -915,7 +905,7 @@ export class RenderSystem {
             if (!source || !target) return;
 
             const angle = Math.atan2(target.y - source.y, target.x - source.x);
-            
+
             guide.x = source.x + Math.cos(angle) * offsetDist;
             guide.y = source.y + Math.sin(angle) * offsetDist;
             guide.rotation = angle;
@@ -949,11 +939,11 @@ export class RenderSystem {
             const radius = detail === 1 ? NODE_HIT_RADII.HEAT : (detail === 2 ? NODE_HIT_RADII.DOTS : NODE_HIT_RADII.BADGES);
             currentHitArea = new PIXI.Circle(0, 0, radius);
         } else if (detail === 4) {
-            const { w, h } = CARD_DIMENSIONS.MINI;
-            currentHitArea = new PIXI.Rectangle(-w/2, -h/2, w, h);
+            const { w, h } = { w: CARD_DIMENSIONS.MINI.w * this.cardScale.mini, h: CARD_DIMENSIONS.MINI.h * this.cardScale.mini };
+            currentHitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
         } else {
-            const { w, h } = CARD_DIMENSIONS.FULL;
-            currentHitArea = new PIXI.Rectangle(-w/2, -h/2, w, h);
+            const { w, h } = { w: CARD_DIMENSIONS.FULL.w * this.cardScale.full, h: CARD_DIMENSIONS.FULL.h * this.cardScale.full };
+            currentHitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
         }
 
         this.nodeSprites.forEach((sprite, index) => {
@@ -1015,8 +1005,8 @@ export class RenderSystem {
 
     private updateSelectionRings(currentZoom: number) {
         this.nodeSprites.forEach((sprite) => {
-             const selectionRing = sprite.getChildByLabel('selectionRing') as PIXI.Graphics;
-             if (sprite === this.selectedNodeSprite || sprite === this.hoveredNodeSprite) {
+            const selectionRing = sprite.getChildByLabel('selectionRing') as PIXI.Graphics;
+            if (sprite === this.selectedNodeSprite || sprite === this.hoveredNodeSprite) {
                 selectionRing.visible = true;
                 const ringSize = this.getInterpolatedRingSize(currentZoom);
                 selectionRing.clear();
@@ -1046,7 +1036,7 @@ export class RenderSystem {
             { zoom: 2.0, size: 90 },
             { zoom: 5.0, size: 120 },
         ];
-        
+
         for (let i = 0; i < zoomPoints.length - 1; i++) {
             if (zoom >= zoomPoints[i].zoom && zoom < zoomPoints[i + 1].zoom) {
                 const t = (zoom - zoomPoints[i].zoom) / (zoomPoints[i + 1].zoom - zoomPoints[i].zoom);
@@ -1058,240 +1048,10 @@ export class RenderSystem {
 }
 ```
 
-## File: src/components/WorkforceGraph.tsx
-```typescript
-import React, { useEffect, useRef, useCallback } from 'react';
-import { GraphEngine } from '../engine/GraphEngine';
-import { ZoomControls } from './ZoomControls';
-import { GraphControls } from './GraphControls';
-import { DevTools } from './DevTools';
-import { GraphData } from '../types';
-import { Minimap } from './Minimap';
-import { useGraphStore } from '../store/graphStore';
-import { GraphOverlay } from './GraphOverlay';
-
-export interface WorkforceGraphProps {
-    data: GraphData;
-    className?: string;
-    showUI?: boolean;
-}
-
-export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className, showUI = true }) => {
-    const containerRef = useRef<HTMLDivElement>(null);
-    const engineRef = useRef<GraphEngine | null>(null);
-    const overlayRef = useRef<HTMLDivElement>(null);
-    const vignetteRef = useRef<HTMLDivElement>(null);
-    const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
-    
-    const [visibleNodes, setVisibleNodes] = React.useState<typeof data.nodes>([]);
-    const lastFilterTime = useRef(0);
-    const prevVisibleIds = useRef<string>('');
-
-    const setEngine = useGraphStore(state => state.setEngine);
-    const setData = useGraphStore(state => state.setData);
-
-    // Reactive State for Vignette Stability
-    // We subscribe here so the component reacts immediately to UI changes
-    const isTunnelVisionEnabled = useGraphStore(state => state.isTunnelVisionEnabled);
-    const selectedNodeId = useGraphStore(state => state.selectedNodeId);
-
-    useEffect(() => {
-        setData(data);
-    }, [data, setData]);
-
-    useEffect(() => {
-        if (!containerRef.current) return;
-        
-        const engine = new GraphEngine(containerRef.current);
-        engine.init(data);
-        engine.setGroupingEnabled(useGraphStore.getState().isGroupingEnabled);
-        engineRef.current = engine;
-        setEngine(engine);
-
-        engine.onTick = () => {
-            if (!overlayRef.current) return;
-            const level = engine.getCurrentZoomLevelDef();
-            const detail = level.detail;
-            const renderMode = useGraphStore.getState().renderMode;
-
-            // Viewport Culling for React Components
-            // We only calculate this if we are in React mode and at a zoom level where cards are visible
-            const showMini = detail === 4;
-            const showFull = detail === 5;
-            const shouldRenderOverlay = renderMode === 'react' && (showMini || showFull);
-
-            const currentNodes = engine.graphData.nodes;
-
-            if (shouldRenderOverlay) {
-                const now = Date.now();
-                // Throttle the bounding box calculation and state update
-                if (now - lastFilterTime.current > 100) {
-                    lastFilterTime.current = now;
-                    
-                    const t = engine.getWorldTransform();
-                    const screenW = containerRef.current?.clientWidth || window.innerWidth;
-                    const screenH = containerRef.current?.clientHeight || window.innerHeight;
-                    
-                    // Add padding to prevent pop-in during panning (in world units)
-                    const padding = 600; 
-                    const worldLeft = (-t.x - padding) / t.scale;
-                    const worldTop = (-t.y - padding) / t.scale;
-                    const worldRight = (screenW - t.x + padding) / t.scale;
-                    const worldBottom = (screenH - t.y + padding) / t.scale;
-
-                    const nextVisibleNodes = currentNodes.filter(n => 
-                        n.x >= worldLeft && n.x <= worldRight &&
-                        n.y >= worldTop && n.y <= worldBottom
-                    );
-
-                    // Sort to ensure stable key generation if needed, but ID string check is enough
-                    const ids = nextVisibleNodes.map(n => n.id).sort().join(',');
-                    if (ids !== prevVisibleIds.current) {
-                        prevVisibleIds.current = ids;
-                        setVisibleNodes(nextVisibleNodes);
-                    }
-                }
-            } else {
-                // If overlay is hidden or using Pixi render mode, clear React nodes to save memory
-                if (prevVisibleIds.current !== '') {
-                    prevVisibleIds.current = '';
-                    setVisibleNodes([]);
-                }
-            }
-            
-            // If Pixi mode is active, hide the entire overlay layer
-            if (renderMode === 'pixi') {
-                overlayRef.current.style.display = 'none';
-                return;
-            }
-            overlayRef.current.style.display = 'block';
-            
-            overlayRef.current.style.opacity = (showMini || showFull) ? '1' : '0';
-            
-            // Direct DOM manipulation for performance
-            const mini = overlayRef.current.querySelector('#mini-overlay') as HTMLElement;
-            const full = overlayRef.current.querySelector('#full-overlay') as HTMLElement;
-            if (mini) mini.style.display = showMini ? 'block' : 'none';
-            if (full) full.style.display = showFull ? 'block' : 'none';
-
-            const t = engine.getWorldTransform();
-            overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
-
-            // Access state directly for performance in tick loop
-            const tickState = useGraphStore.getState();
-            const isTunnel = tickState.isTunnelVisionEnabled;
-            const selectedId = tickState.selectedNodeId;
-
-            if (vignetteRef.current) {
-                if (isTunnel && selectedId) {
-                    // The active class is now managed by useEffect, but we still update position here
-                    const selectedNode = currentNodes.find(n => n.id === selectedId);
-                    if (selectedNode) {
-                        const screenX = selectedNode.x * t.scale + t.x;
-                        const screenY = selectedNode.y * t.scale + t.y;
-                        vignetteRef.current.style.setProperty('--focus-x', `${screenX}px`);
-                        vignetteRef.current.style.setProperty('--focus-y', `${screenY}px`);
-                    }
-                }
-            }
-
-            // Sync positions for visible nodes
-            currentNodes.forEach((node, index) => {
-                const refs = nodeRefsMap.current.get(node.id);
-                if (refs && (refs.mini || refs.full)) {
-                    const transform = `translate(${node.x}px, ${node.y}px)`;
-
-                    let opacity = '0.15';
-                    // Base visibility logic: Highlight connected nodes, dim others
-                    const isFocused = engine.isNodeFocusedByIndex(index);
-                    opacity = isFocused ? '1' : '0.2'; // Slightly brighter dim to allow vignette to do the work
-
-                    if (refs.mini) {
-                        refs.mini.style.transform = transform;
-                        refs.mini.style.opacity = opacity;
-                    }
-                    if (refs.full) {
-                        refs.full.style.transform = transform;
-                        refs.full.style.opacity = opacity;
-                    }
-                }
-            });
-        };
-        
-        const hint = document.getElementById('focus-hint');
-        if (hint) {
-            hint.style.opacity = '1';
-            setTimeout(() => { if(hint) hint.style.opacity = '0'; }, 3000);
-        }
-
-        return () => {
-            engine.onTick = null;
-            setEngine(null);
-            engine.destroy();
-            engineRef.current = null;
-        };
-    }, []);
-
-    // Dedicated Effect for Vignette State Stability
-    // This ensures that even if the engine tick is busy or delayed, the UI state is respected immediately.
-    useEffect(() => {
-        if (!vignetteRef.current) return;
-
-        if (isTunnelVisionEnabled && selectedNodeId) {
-            vignetteRef.current.classList.add('active');
-        } else {
-            vignetteRef.current.classList.remove('active');
-        }
-    }, [isTunnelVisionEnabled, selectedNodeId]);
-
-    const setNodeRef = useCallback((id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => {
-        const existing = nodeRefsMap.current.get(id) || { mini: null, full: null };
-        if (type === 'mini') existing.mini = el;
-        else existing.full = el;
-        
-        if (!existing.mini && !existing.full) {
-            nodeRefsMap.current.delete(id);
-        } else {
-            nodeRefsMap.current.set(id, existing);
-        }
-    }, []);
-
-    return (
-        <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono touch-none">
-            <div ref={containerRef} className={`w-full h-full absolute inset-0 ${className || ''}`} />
-            
-            <GraphOverlay 
-                ref={overlayRef} 
-                nodes={visibleNodes} 
-                setNodeRef={setNodeRef} 
-            />
-            
-            <div 
-                ref={vignetteRef} 
-                className="blinders-vignette"
-                style={{
-                    '--focus-x': '50%',
-                    '--focus-y': '50%'
-                } as React.CSSProperties} 
-            />
-
-            {showUI && (
-                <>
-                    <GraphControls />
-                    <ZoomControls />
-                    <DevTools />
-                </>
-            )}
-            <Minimap />
-        </div>
-    );
-};
-```
-
 ## File: src/store/graphStore.ts
 ```typescript
 import { create } from 'zustand';
-import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField } from '../types';
+import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField, CardScaleConfig } from '../types';
 import { ZOOM_LEVELS } from '../utils/constants';
 import type { GraphEngine } from '../engine/GraphEngine';
 
@@ -1309,6 +1069,10 @@ interface GraphState {
   currentLevelDef: ZoomLevelDef;
   setZoomLevel: (level: number) => void;
   
+  // Visual Sync
+  visualVersion: number;
+  triggerVisualUpdate: () => void;
+
   // Selection & Interaction
   selectedNodeId: string | number | null;
   hoveredNodeId: string | number | null;
@@ -1328,6 +1092,10 @@ interface GraphState {
   groupingField: GroupingField;
   setPhysicsConfig: (config: Partial<PhysicsConfig>) => void;
   setGroupingField: (field: GroupingField) => void;
+  
+  // Card Settings
+  cardScale: CardScaleConfig;
+  setCardScale: (scale: Partial<CardScaleConfig>) => void;
 
   // Engine Actions (Proxies)
   zoomIn: () => void;
@@ -1364,6 +1132,9 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     }
     set({ zoomLevel: level, currentLevelDef: currentDef });
   },
+
+  visualVersion: 0,
+  triggerVisualUpdate: () => set((state) => ({ visualVersion: state.visualVersion + 1 })),
 
   selectedNodeId: null,
   hoveredNodeId: null,
@@ -1451,6 +1222,16 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     }
   },
 
+  cardScale: { mini: 1.0, full: 1.0 },
+  
+  setCardScale: (scale) => {
+    set((state) => ({ cardScale: { ...state.cardScale, ...scale } }));
+    const engine = get().engine;
+    if (engine) {
+      engine.updateCardScale(get().cardScale);
+    }
+  },
+
   zoomIn: () => {
     const engine = get().engine;
     if (engine) engine.zoomIn();
@@ -1478,9 +1259,10 @@ export const useGraphStore = create<GraphState>((set, get) => ({
 ## File: src/engine/GraphEngine.ts
 ```typescript
 import * as PIXI from 'pixi.js';
-import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef } from '../types';
+import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef, CardScaleConfig } from '../types';
 import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII } from '../utils/constants';
 import { useGraphStore } from '../store/graphStore';
+import { useFilterStore } from '../store/filterStore';
 
 // Systems
 import { GroupSystem } from './systems/GroupSystem';
@@ -1488,6 +1270,8 @@ import { PhysicsSystem } from './systems/PhysicsSystem';
 import { CameraSystem } from './systems/CameraSystem';
 import { InputSystem } from './systems/InputSystem';
 import { RenderSystem } from './systems/RenderSystem';
+import { FilterEngine } from './FilterEngine';
+import { FilterState } from '../types/filter';
 
 export class GraphEngine {
     app: PIXI.Application;
@@ -1501,23 +1285,27 @@ export class GraphEngine {
     cameraSystem: CameraSystem;
     inputSystem: InputSystem;
     renderSystem: RenderSystem;
-    
+    filterEngine: FilterEngine;
+
     // Data & Config
     graphData: GraphData;
     physicsConfig: PhysicsConfig;
     groupingField: GroupingField = 'groupId';
     isGroupingEnabled: boolean = true;
-    
+
     // Sync
     public onTick: (() => void) | null = null;
     private isInitialized = false;
     private isDestroyed = false;
 
+    // Caching for smart diffing
+    private lastVisibleNodeIds: Set<string | number> | null = null;
+
     constructor(container: HTMLElement) {
         this.container = container;
         this.app = new PIXI.Application();
         this.graphData = { nodes: [], edges: [], groups: [] };
-        
+
         this.worldContainer = new PIXI.Container();
         this.overlayContainer = new PIXI.Container();
 
@@ -1531,13 +1319,15 @@ export class GraphEngine {
         this.physicsSystem = new PhysicsSystem();
         this.cameraSystem = new CameraSystem(this.app, this.worldContainer);
         this.renderSystem = new RenderSystem(this.app, this.worldContainer, this.overlayContainer);
+        this.filterEngine = new FilterEngine();
 
+        this.renderSystem.updateCardScale(state.cardScale);
         // Init render mode from store
         this.renderSystem.setRenderMode(useGraphStore.getState().renderMode, this.cameraSystem);
 
         // Input system needs access to hit testing which is now visual
         this.inputSystem = new InputSystem(
-            this.app, 
+            this.app,
             this.cameraSystem,
             this.hitTestNode.bind(this)
         );
@@ -1554,7 +1344,7 @@ export class GraphEngine {
         this.renderSystem.setNavigationHandler((targetId) => {
             // Prevent the tap from being registered as a background click
             this.inputSystem.cancelTap();
-            
+
             // Update Store
             useGraphStore.getState().setSelectedNode(targetId);
         });
@@ -1568,18 +1358,18 @@ export class GraphEngine {
         // Register all nodes getter for bounds tracking
         this.cameraSystem.registerAllNodesGetter(() => this.graphData.nodes);
     }
-    
+
     async init(data: GraphData) {
         if (this.isDestroyed) return;
 
         await this.app.init({
-            background: COLORS.bg, 
+            background: COLORS.bg,
             resizeTo: this.container,
             antialias: true,
             resolution: Math.max(window.devicePixelRatio, 2),
             autoDensity: true,
         });
-        
+
         if (this.isDestroyed) {
             this.app.destroy(true, { children: true });
             return;
@@ -1596,7 +1386,7 @@ export class GraphEngine {
 
         // Explicit resize to ensure mobile viewport is caught immediately
         this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
-        
+
         this.worldContainer.eventMode = 'static';
         this.overlayContainer.eventMode = 'none'; // Click-through
 
@@ -1606,16 +1396,16 @@ export class GraphEngine {
         useGraphStore.getState().setZoomLevel(0.5);
 
         window.addEventListener('resize', () => {
-             if (this.isInitialized) this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+            if (this.isInitialized) this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
         });
 
         this.app.ticker.add(() => {
             if (this.isDestroyed) return;
 
             this.stepPhysics();
-            
+
             const edgePan = this.inputSystem.getEdgePanVelocity(this.app.screen.width, this.app.screen.height);
-            
+
             if (edgePan.x !== 0 || edgePan.y !== 0) {
                 // Manual pan overrides other movements
                 this.cameraSystem.pan(edgePan.x, edgePan.y);
@@ -1623,16 +1413,16 @@ export class GraphEngine {
 
             // 2. Camera (Now handled via GSAP internal ticker, just sync if needed)
             // Nothing to do here explicitly for camera update
-            
+
             // 3. Render
             this.renderSystem.syncSprites(this.graphData.nodes);
             this.renderSystem.render(
-                this.graphData, 
-                this.groupSystem, 
-                this.cameraSystem, 
+                this.graphData,
+                this.groupSystem,
+                this.cameraSystem,
                 this.isGroupingEnabled
             );
-            
+
             this.onTick?.();
         });
 
@@ -1642,31 +1432,39 @@ export class GraphEngine {
 
     setData(data: GraphData) {
         this.graphData = data;
+        this.lastVisibleNodeIds = null; // Reset cache on new data
+        this.filterEngine.setData(data);
         this.graphData.nodes.forEach(node => {
             if (typeof node.vx === 'undefined') node.vx = 0;
             if (typeof node.vy === 'undefined') node.vy = 0;
             (node as any).isSleeping = false;
         });
 
+        // Apply current filters immediately to ensure consistency
+        this.updateFilters(useFilterStore.getState());
+
         this.renderSystem.setData(data, (id) => {
             if (this.inputSystem.isDragging) return;
-            
+
             const state = useGraphStore.getState();
             // If Tunnel Vision is ON and a node is selected, ignore hovers on other nodes
             if (state.isTunnelVisionEnabled && state.selectedNodeId) {
-                return; 
+                return;
             }
             state.setHoveredNode(id);
         });
 
-        this.updateGroupStructure();
+        // Note: updateFilters already calls updateGroupStructure, so we don't need to call it explicitly here
         this.warmup();
+
+        // Initialize counts
+        useFilterStore.getState().setVisibleCount(data.nodes.length, data.nodes.length);
     }
-    
+
     warmup() {
         const originalGravity = this.physicsConfig.gravity;
         const originalFriction = this.physicsConfig.friction;
-        this.physicsConfig.gravity = 1.0; 
+        this.physicsConfig.gravity = 1.0;
         this.physicsConfig.friction = 0.5;
 
         for (let i = 0; i < 120; i++) {
@@ -1685,12 +1483,13 @@ export class GraphEngine {
 
     updateGroupStructure() {
         this.groupSystem.recomputeGroups(
-            this.graphData, 
-            this.groupingField, 
-            this.isGroupingEnabled, 
+            this.graphData,
+            this.groupingField,
+            this.isGroupingEnabled,
             this.physicsConfig.collisionRadius
         );
         this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+        useGraphStore.getState().triggerVisualUpdate();
     }
 
     setGroupingEnabled(enabled: boolean) {
@@ -1726,6 +1525,70 @@ export class GraphEngine {
         }
     }
 
+    updateCardScale(scale: CardScaleConfig) {
+        this.renderSystem.updateCardScale(scale);
+    }
+
+    updateFilters(state: FilterState) {
+        const { visibleNodes } = this.filterEngine.computeVisibleSet(state);
+        const selectedId = useGraphStore.getState().selectedNodeId;
+        
+        // 1. Construct the Effective Visible Set (Filters + Force-Show Selected)
+        const effectiveVisibleSet = new Set(visibleNodes);
+        if (selectedId !== null) {
+            effectiveVisibleSet.add(selectedId);
+        }
+
+        // 2. Smart Diff: If the set of visible nodes hasn't changed, 
+        // don't wake up physics or re-compute groups.
+        if (this.isVisibleSetEqual(effectiveVisibleSet)) {
+            return;
+        }
+        this.lastVisibleNodeIds = effectiveVisibleSet;
+
+        let visibleCount = 0;
+        this.graphData.nodes.forEach(node => {
+            // Use the effective set which already includes the selected node logic
+            const isHidden = !effectiveVisibleSet.has(node.id);
+            
+            (node as any)._isHidden = isHidden;
+            if (!isHidden) {
+                visibleCount++;
+                // Only wake up visible nodes to settle new layout
+                (node as any).isSleeping = false;
+            }
+        });
+
+        // Update count in store for UI
+        useFilterStore.getState().setVisibleCount(visibleCount, this.graphData.nodes.length);
+
+        // Recompute groups because empty groups should disappear
+        this.updateGroupStructure();
+
+        // Force visual sync immediately (optional, but good for responsiveness)
+        this.renderSystem.syncSprites(this.graphData.nodes);
+        
+        // Handle exit/enter animations for smoother transitions
+        this.renderSystem.updateVisibility(this.graphData.nodes);
+    }
+
+    getMinimapData() {
+        const nodes = this.graphData.nodes.filter(n => !(n as any)._isHidden);
+        const groups = Array.from(this.groupSystem.computedGroups.values()).filter(g => g.visible);
+        return { nodes, groups };
+    }
+
+    private isVisibleSetEqual(newSet: Set<string | number>): boolean {
+        if (!this.lastVisibleNodeIds) return false;
+        if (this.lastVisibleNodeIds.size !== newSet.size) return false;
+        
+        for (const id of newSet) {
+            if (!this.lastVisibleNodeIds.has(id)) return false;
+        }
+        
+        return true;
+    }
+
     hitTestNode(x: number, y: number): string | number | null {
         // Delegate to RenderSystem's sprites via basic hit logic or pass to RenderSystem if complex
         // For now, duplicate basic logic here or move hit logic to RenderSystem?
@@ -1733,16 +1596,19 @@ export class GraphEngine {
         const t = this.cameraSystem.getWorldTransform();
         const wx = (x - t.x) / t.scale;
         const wy = (y - t.y) / t.scale;
-        
+
         const level = this.cameraSystem.getCurrentZoomLevelDef();
         const detail = level.detail;
         const hitPadding = NODE_HIT_RADII.PADDING;
-        
+        const scale = useGraphStore.getState().cardScale;
+
         for (let i = this.graphData.nodes.length - 1; i >= 0; i--) {
             const node = this.graphData.nodes[i];
+            if ((node as any)._isHidden) continue;
+
             const dx = wx - node.x;
             const dy = wy - node.y;
-            
+
             let isHit = false;
             if (detail <= 3) {
                 const baseRadius = detail === 1 ? NODE_HIT_RADII.HEAT : (detail === 2 ? NODE_HIT_RADII.DOTS : NODE_HIT_RADII.BADGES);
@@ -1750,44 +1616,49 @@ export class GraphEngine {
                 if (dx * dx + dy * dy <= radius * radius) isHit = true;
             } else if (detail === 4) {
                 const { w, h } = CARD_DIMENSIONS.MINI;
-                const hw = w / 2 + hitPadding;
-                const hh = h / 2 + hitPadding;
+                const hw = (w * scale.mini) / 2 + hitPadding;
+                const hh = (h * scale.mini) / 2 + hitPadding;
                 if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) isHit = true;
             } else {
                 const { w, h } = CARD_DIMENSIONS.FULL;
-                const hw = w / 2 + hitPadding;
-                const hh = h / 2 + hitPadding;
+                const hw = (w * scale.full) / 2 + hitPadding;
+                const hh = (h * scale.full) / 2 + hitPadding;
                 if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) isHit = true;
             }
             if (isHit) return node.id;
         }
         return null;
     }
-    
+
     handleStoreSelectionChange(nodeId: string | number | null) {
         this.cameraSystem.trackNode(nodeId);
+
+        // Sync Depth Origin to Selection
+        // This enables "Focus + Depth" exploration flow
+        useFilterStore.getState().setDepthOrigin(nodeId);
+
         this.renderSystem.updateSelectionState(
-            nodeId, 
-            useGraphStore.getState().hoveredNodeId, 
-            this.graphData.nodes, 
+            nodeId,
+            useGraphStore.getState().hoveredNodeId,
+            this.graphData.nodes,
             this.graphData.edges
         );
     }
 
     handleStoreHoverChange(nodeId: string | number | null) {
         this.renderSystem.updateSelectionState(
-            useGraphStore.getState().selectedNodeId, 
-            nodeId, 
-            this.graphData.nodes, 
+            useGraphStore.getState().selectedNodeId,
+            nodeId,
+            this.graphData.nodes,
             this.graphData.edges
         );
     }
-    
+
     zoomIn() { this.cameraSystem.zoomIn(); }
     zoomOut() { this.cameraSystem.zoomOut(); }
     fitView() { this.cameraSystem.fitView(); }
-    fitToFocusedNode(nodeId: string | number) { 
-        this.cameraSystem.fitToFocusedNode(nodeId, this.graphData.nodes, this.graphData.edges); 
+    fitToFocusedNode(nodeId: string | number) {
+        this.cameraSystem.fitToFocusedNode(nodeId, this.graphData.nodes, this.graphData.edges);
     }
     panTo(x: number, y: number) { this.cameraSystem.panTo(x, y); }
     getCurrentZoomLevelDef(): ZoomLevelDef { return this.cameraSystem.getCurrentZoomLevelDef(); }

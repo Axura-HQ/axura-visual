@@ -39,12 +39,28 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
     }, [data, setData]);
 
     const engine = useGraphStore(state => state.engine);
-    const { nodeFilters, edgeFilters, relationshipDepth, depthOrigin, composition, presets, visibleCount, totalCount } = useFilterStore();
+    
+    // Optimization: Select only input properties to prevent re-renders on visibleCount/totalCount changes
+    const nodeFilters = useFilterStore(state => state.nodeFilters);
+    const edgeFilters = useFilterStore(state => state.edgeFilters);
+    const relationshipDepth = useFilterStore(state => state.relationshipDepth);
+    const depthOrigin = useFilterStore(state => state.depthOrigin);
+    const composition = useFilterStore(state => state.composition);
+    const presets = useFilterStore(state => state.presets);
 
     // Sync Filter State to Engine
     useEffect(() => {
         if (engine) {
-            engine.updateFilters({ nodeFilters, edgeFilters, relationshipDepth, depthOrigin, composition, presets, visibleCount, totalCount });
+            engine.updateFilters({ 
+                nodeFilters, 
+                edgeFilters, 
+                relationshipDepth, 
+                depthOrigin, 
+                composition, 
+                presets, 
+                visibleCount: 0, // Ignored by engine input logic
+                totalCount: 0 
+            });
         }
     }, [engine, nodeFilters, edgeFilters, relationshipDepth, depthOrigin, composition, presets]);
 

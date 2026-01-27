@@ -17,6 +17,10 @@ interface GraphState {
   currentLevelDef: ZoomLevelDef;
   setZoomLevel: (level: number) => void;
   
+  // Visual Sync
+  visualVersion: number;
+  triggerVisualUpdate: () => void;
+
   // Selection & Interaction
   selectedNodeId: string | number | null;
   hoveredNodeId: string | number | null;
@@ -76,6 +80,9 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     }
     set({ zoomLevel: level, currentLevelDef: currentDef });
   },
+
+  visualVersion: 0,
+  triggerVisualUpdate: () => set((state) => ({ visualVersion: state.visualVersion + 1 })),
 
   selectedNodeId: null,
   hoveredNodeId: null,

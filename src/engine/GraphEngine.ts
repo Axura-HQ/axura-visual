@@ -39,6 +39,9 @@ export class GraphEngine {
     private isInitialized = false;
     private isDestroyed = false;
 
+    // Caching for smart diffing
+    private lastVisibleNodeIds: Set<string | number> | null = null;
+
     constructor(container: HTMLElement) {
         this.container = container;
         this.app = new PIXI.Application();
@@ -170,12 +173,17 @@ export class GraphEngine {
 
     setData(data: GraphData) {
         this.graphData = data;
+        this.lastVisibleNodeIds = null; // Reset cache on new data
         this.filterEngine.setData(data);
         this.graphData.nodes.forEach(node => {
             if (typeof node.vx === 'undefined') node.vx = 0;
             if (typeof node.vy === 'undefined') node.vy = 0;
             (node as any).isSleeping = false;
+            (node as any)._isHidden = false;
         });
+
+        // Apply current filters immediately to ensure consistency
+        this.updateFilters(useFilterStore.getState());
 
         this.renderSystem.setData(data, (id) => {
             if (this.inputSystem.isDragging) return;
@@ -188,7 +196,7 @@ export class GraphEngine {
             state.setHoveredNode(id);
         });
 
-        this.updateGroupStructure();
+        // Note: updateFilters already calls updateGroupStructure, so we don't need to call it explicitly here
         this.warmup();
 
         // Initialize counts
@@ -223,6 +231,7 @@ export class GraphEngine {
             this.physicsConfig.collisionRadius
         );
         this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+        useGraphStore.getState().triggerVisualUpdate();
     }
 
     setGroupingEnabled(enabled: boolean) {
@@ -265,20 +274,31 @@ export class GraphEngine {
     updateFilters(state: FilterState) {
         const { visibleNodes } = this.filterEngine.computeVisibleSet(state);
         const selectedId = useGraphStore.getState().selectedNodeId;
+        
+        // 1. Construct the Effective Visible Set (Filters + Force-Show Selected)
+        const effectiveVisibleSet = new Set(visibleNodes);
+        if (selectedId !== null) {
+            effectiveVisibleSet.add(selectedId);
+        }
+
+        // 2. Smart Diff: If the set of visible nodes hasn't changed, 
+        // don't wake up physics or re-compute groups.
+        if (this.isVisibleSetEqual(effectiveVisibleSet)) {
+            return;
+        }
+        this.lastVisibleNodeIds = effectiveVisibleSet;
 
         let visibleCount = 0;
         this.graphData.nodes.forEach(node => {
-            let isHidden = !visibleNodes.has(node.id);
-            // Force show selected node so context isn't lost
-            if (node.id === selectedId) {
-                isHidden = false;
-            }
+            // Use the effective set which already includes the selected node logic
+            const isHidden = !effectiveVisibleSet.has(node.id);
+            
             (node as any)._isHidden = isHidden;
-            if (!isHidden) visibleCount++;
-
-            // Wake up physics if visibility changes?
-            // Safer to wake up everything to settle new layout
-            (node as any).isSleeping = false;
+            if (!isHidden) {
+                visibleCount++;
+                // Only wake up visible nodes to settle new layout
+                (node as any).isSleeping = false;
+            }
         });
 
         // Update count in store for UI
@@ -289,6 +309,26 @@ export class GraphEngine {
 
         // Force visual sync immediately (optional, but good for responsiveness)
         this.renderSystem.syncSprites(this.graphData.nodes);
+        
+        // Handle exit/enter animations for smoother transitions
+        this.renderSystem.updateVisibility(this.graphData.nodes);
+    }
+
+    getMinimapData() {
+        const nodes = this.graphData.nodes.filter(n => (n as any)._isHidden !== true);
+        const groups = Array.from(this.groupSystem.computedGroups.values()).filter(g => g.visible);
+        return { nodes, groups };
+    }
+
+    private isVisibleSetEqual(newSet: Set<string | number>): boolean {
+        if (!this.lastVisibleNodeIds) return false;
+        if (this.lastVisibleNodeIds.size !== newSet.size) return false;
+        
+        for (const id of newSet) {
+            if (!this.lastVisibleNodeIds.has(id)) return false;
+        }
+        
+        return true;
     }
 
     hitTestNode(x: number, y: number): string | number | null {
@@ -338,6 +378,9 @@ export class GraphEngine {
         // Sync Depth Origin to Selection
         // This enables "Focus + Depth" exploration flow
         useFilterStore.getState().setDepthOrigin(nodeId);
+
+        // Selection affects visibility (Force-Show), so we must update filters to ensure selected node is unhidden
+        this.updateFilters(useFilterStore.getState());
 
         this.renderSystem.updateSelectionState(
             nodeId,

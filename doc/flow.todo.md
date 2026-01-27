@@ -1,3 +1,9 @@
+minimap data is not accurate about grouping and filtering feature
+
+===
+
+filtering feature: should not whole canvas data re-render on micro-interactions especially on de/focusing node, also configuring filters should stable no re initialization of canvas...
+
 === DONE
 
 center/fit button in ZoomControls, double click/tap it should act as zoom to fit the focused node with its edges and relation nodes.. make sure not conflict with else double click behaviour
@@ -19,11 +25,11 @@ Lets make the codebase DRY for less LOC without regression
 
 vignette funnel should really centered at focused node, even on react or pixi card. currently the feature is not stable
 
-===
+=== 
 
 single tap/click at focused node on full card detail(react/pixi) LOD, should open ....
 
-===
+=== 
 
 UI and UX of UI control is so bad and ugly at desktop view, but its almost fine on mobile view. improve
 
@@ -77,7 +83,7 @@ while aim for DRY , each file should be 650 token at max. so please breakdown to
 
 there must be advanced dev tools that hide and showable... like showing fps etc. 
 
-=== DOING
+=== DONE
 
 create amazing filtering (data exploration) feature that way more better UX than neo4j bloom.
 1. so has super granular data filtering like neo4j bloom.

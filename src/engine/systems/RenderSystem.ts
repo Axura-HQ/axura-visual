@@ -237,6 +237,10 @@ export class RenderSystem {
     }
 
     animateHover(container: PIXI.Container, isHovered: boolean) {
+        // Don't animate hidden/hiding nodes
+        if ((container as any).isHiding) return;
+        if (container.scale.x < 0.01) return;
+
         gsap.to(container.scale, {
             x: isHovered ? 1.2 : 1.0,
             y: isHovered ? 1.2 : 1.0,
@@ -262,15 +266,35 @@ export class RenderSystem {
                 const sprite = this.nodeSprites[i];
                 sprite.x = node.x;
                 sprite.y = node.y;
+            }
+        });
+    }
 
-                // Visibility Check
-                const shouldBeVisible = !(node as any)._isHidden;
-                if (sprite.visible !== shouldBeVisible) {
-                    sprite.visible = shouldBeVisible;
-                    // Reset alpha/scale if becoming visible? 
-                    // No, updateDetailLevel handles alphas. 
-                    // But if we toggle visibility, we might need to reset 'interactive' status?
-                    // Pixi handles interactive on visible=false automatically.
+    updateVisibility(nodes: NodeData[]) {
+        nodes.forEach((node, i) => {
+            const sprite = this.nodeSprites[i];
+            if (!sprite) return;
+
+            const shouldBeVisible = !(node as any)._isHidden;
+            
+            if (shouldBeVisible) {
+                if (!sprite.visible || (sprite as any).isHiding) {
+                    sprite.visible = true;
+                    (sprite as any).isHiding = false;
+                    sprite.eventMode = 'static';
+                    gsap.to(sprite.scale, { x: 1, y: 1, duration: 0.4, ease: "back.out(1.7)", overwrite: 'auto' });
+                }
+            } else {
+                if (sprite.visible && !(sprite as any).isHiding) {
+                    (sprite as any).isHiding = true;
+                    sprite.eventMode = 'none'; // Disable interactions immediately
+                    gsap.to(sprite.scale, { 
+                        x: 0, y: 0, 
+                        duration: 0.3, 
+                        ease: "power2.in", 
+                        overwrite: 'auto',
+                        onComplete: () => { if ((sprite as any).isHiding) sprite.visible = false; } 
+                    });
                 }
             }
         });

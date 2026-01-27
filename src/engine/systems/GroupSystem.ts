@@ -11,6 +11,7 @@ export interface ComputedGroup {
     vx: number;
     vy: number;
     radius: number;
+    visible: boolean;
     nodes: NodeData[];
 }
 
@@ -24,26 +25,35 @@ export class GroupSystem {
 
         if (!isGroupingEnabled) return;
 
-        // 1. Group nodes by the selected field
+        // 1. Determine all potential groups from the full dataset (ignoring visibility)
+        // This ensures the macro-layout (circle slots) remains stable during filtering
+        const allKeys = new Set<string>();
+        data.nodes.forEach(node => {
+            let key = String(node[groupingField]);
+            if (!key || key === 'undefined') key = 'Unassigned';
+            allKeys.add(key);
+        });
+        const sortedKeys = Array.from(allKeys).sort();
+
+        // 2. Group *visible* nodes by the selected field
         const tempGroups = new Map<string, NodeData[]>();
+        sortedKeys.forEach(k => tempGroups.set(k, []));
 
         data.nodes.forEach(node => {
             if ((node as any)._isHidden) return;
 
             let key = String(node[groupingField]);
             if (!key || key === 'undefined') key = 'Unassigned';
-
-            if (!tempGroups.has(key)) tempGroups.set(key, []);
-            tempGroups.get(key)!.push(node);
+            
+            tempGroups.get(key)?.push(node);
         });
 
-        // 2. Calculate Group Centers
-        const groupKeys = Array.from(tempGroups.keys()).sort();
-        const groupCount = groupKeys.length;
+        // 3. Calculate Group Centers based on the stable keys
+        const groupCount = sortedKeys.length;
         // Increased layout radius to ensure non-overlapping groups with large cards
         const layoutRadius = groupCount > 1 ? Math.max(1200, groupCount * 500) : 0;
 
-        groupKeys.forEach((key, i) => {
+        sortedKeys.forEach((key, i) => {
             const nodes = tempGroups.get(key)!;
 
             // Determine Color
@@ -64,7 +74,11 @@ export class GroupSystem {
 
             // Use current collision radius to determine group size
             const nodeRadius = collisionRadius || 80;
-            const requiredRadius = Math.max(250, Math.sqrt(nodes.length) * nodeRadius * 1.1);
+            // Keep a minimal radius for empty groups to maintain the force graph structure
+            // This prevents "collapse" of the slot
+            const requiredRadius = nodes.length > 0 
+                ? Math.max(250, Math.sqrt(nodes.length) * nodeRadius * 1.1) 
+                : 100;
 
             this.computedGroups.set(key, {
                 id: key,
@@ -75,6 +89,7 @@ export class GroupSystem {
                 vx: 0,
                 vy: 0,
                 radius: requiredRadius,
+                visible: nodes.length > 0,
                 nodes
             });
         });

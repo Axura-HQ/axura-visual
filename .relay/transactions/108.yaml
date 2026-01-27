@@ -1,0 +1,471 @@
+uuid: 44342211-1234-5678-8765-432100000004
+projectId: quackgraph-visual
+createdAt: '2026-01-27T09:06:13.713Z'
+gitCommitMsg: 'fix(engine): remove redundant isHidden reassignment'
+promptSummary: Fixed TypeScript error in GraphEngine where a constant was being reassigned.
+reasoning:
+  - >-
+    The error `TS2588: Cannot assign to 'isHidden' because it is a constant`
+    occurs because I declared `isHidden` with `const` but tried to reassign it
+    within the `if (node.id === selectedId)` block. Since the
+    `effectiveVisibleSet` already guarantees the selected node is visible (added
+    in the logic just before the loop), this explicit check is redundant and can
+    be removed.
+operations:
+  - type: write
+    path: src/engine/GraphEngine.ts
+    content: |
+      <<<<<<< SEARCH
+              this.graphData.nodes.forEach(node => {
+                  // Use the effective set which already includes the selected node logic
+                  const isHidden = !effectiveVisibleSet.has(node.id);
+                  
+                  // Note: logic previously handled selectedId here, now handled in effectiveVisibleSet construction
+                  if (node.id === selectedId) {
+                      isHidden = false;
+                  }
+                  (node as any)._isHidden = isHidden;
+                  if (!isHidden) visibleCount++;
+      =======
+              this.graphData.nodes.forEach(node => {
+                  // Use the effective set which already includes the selected node logic
+                  const isHidden = !effectiveVisibleSet.has(node.id);
+                  
+                  (node as any)._isHidden = isHidden;
+                  if (!isHidden) visibleCount++;
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+snapshot:
+  src/engine/GraphEngine.ts: >-
+
+    import * as PIXI from 'pixi.js';
+
+    import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef,
+    CardScaleConfig } from '../types';
+
+    import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII } from
+    '../utils/constants';
+
+    import { useGraphStore } from '../store/graphStore';
+
+    import { useFilterStore } from '../store/filterStore';
+
+
+    // Systems
+
+    import { GroupSystem } from './systems/GroupSystem';
+
+    import { PhysicsSystem } from './systems/PhysicsSystem';
+
+    import { CameraSystem } from './systems/CameraSystem';
+
+    import { InputSystem } from './systems/InputSystem';
+
+    import { RenderSystem } from './systems/RenderSystem';
+
+    import { FilterEngine } from './FilterEngine';
+
+    import { FilterState } from '../types/filter';
+
+
+    export class GraphEngine {
+        app: PIXI.Application;
+        container: HTMLElement;
+        worldContainer: PIXI.Container;
+        overlayContainer: PIXI.Container;
+
+        // Systems
+        groupSystem: GroupSystem;
+        physicsSystem: PhysicsSystem;
+        cameraSystem: CameraSystem;
+        inputSystem: InputSystem;
+        renderSystem: RenderSystem;
+        filterEngine: FilterEngine;
+
+        // Data & Config
+        graphData: GraphData;
+        physicsConfig: PhysicsConfig;
+        groupingField: GroupingField = 'groupId';
+        isGroupingEnabled: boolean = true;
+
+        // Sync
+        public onTick: (() => void) | null = null;
+        private isInitialized = false;
+        private isDestroyed = false;
+
+        // Caching for smart diffing
+        private lastVisibleNodeIds: Set<string | number> | null = null;
+
+        constructor(container: HTMLElement) {
+            this.container = container;
+            this.app = new PIXI.Application();
+            this.graphData = { nodes: [], edges: [], groups: [] };
+
+            this.worldContainer = new PIXI.Container();
+            this.overlayContainer = new PIXI.Container();
+
+            const state = useGraphStore.getState();
+            this.physicsConfig = state.physicsConfig;
+            this.groupingField = state.groupingField;
+            this.isGroupingEnabled = state.isGroupingEnabled;
+
+            // Initialize Systems
+            this.groupSystem = new GroupSystem();
+            this.physicsSystem = new PhysicsSystem();
+            this.cameraSystem = new CameraSystem(this.app, this.worldContainer);
+            this.renderSystem = new RenderSystem(this.app, this.worldContainer, this.overlayContainer);
+            this.filterEngine = new FilterEngine();
+
+            this.renderSystem.updateCardScale(state.cardScale);
+            // Init render mode from store
+            this.renderSystem.setRenderMode(useGraphStore.getState().renderMode, this.cameraSystem);
+
+            // Input system needs access to hit testing which is now visual
+            this.inputSystem = new InputSystem(
+                this.app,
+                this.cameraSystem,
+                this.hitTestNode.bind(this)
+            );
+
+            // Restore Tunnel Vision state if active
+            if (state.isTunnelVisionEnabled) {
+                this.setTunnelVision(true);
+                if (state.selectedNodeId) {
+                    this.cameraSystem.trackNode(state.selectedNodeId);
+                }
+            }
+
+            // Navigation Handler (Clicking an arrow guide)
+            this.renderSystem.setNavigationHandler((targetId) => {
+                // Prevent the tap from being registered as a background click
+                this.inputSystem.cancelTap();
+
+                // Update Store
+                useGraphStore.getState().setSelectedNode(targetId);
+            });
+
+            // Register data getter for camera tracking
+            this.cameraSystem.registerNodePositionGetter((id) => {
+                const n = this.graphData.nodes.find(node => node.id === id);
+                return n ? { x: n.x, y: n.y } : undefined;
+            });
+
+            // Register all nodes getter for bounds tracking
+            this.cameraSystem.registerAllNodesGetter(() => this.graphData.nodes);
+        }
+
+        async init(data: GraphData) {
+            if (this.isDestroyed) return;
+
+            await this.app.init({
+                background: COLORS.bg,
+                resizeTo: this.container,
+                antialias: true,
+                resolution: Math.max(window.devicePixelRatio, 2),
+                autoDensity: true,
+            });
+
+            if (this.isDestroyed) {
+                this.app.destroy(true, { children: true });
+                return;
+            }
+
+            this.isInitialized = true;
+            this.app.canvas.style.width = '100%';
+            this.app.canvas.style.height = '100%';
+            this.app.canvas.style.touchAction = 'none';
+            this.container.appendChild(this.app.canvas);
+            this.app.stage.addChild(this.worldContainer);
+            // Ensure overlay is always on top
+            this.app.stage.addChild(this.overlayContainer);
+
+            // Explicit resize to ensure mobile viewport is caught immediately
+            this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+
+            this.worldContainer.eventMode = 'static';
+            this.overlayContainer.eventMode = 'none'; // Click-through
+
+            this.cameraSystem.init();
+            this.setData(data);
+            this.inputSystem.bindEvents();
+            useGraphStore.getState().setZoomLevel(0.5);
+
+            window.addEventListener('resize', () => {
+                if (this.isInitialized) this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+            });
+
+            this.app.ticker.add(() => {
+                if (this.isDestroyed) return;
+
+                this.stepPhysics();
+
+                const edgePan = this.inputSystem.getEdgePanVelocity(this.app.screen.width, this.app.screen.height);
+
+                if (edgePan.x !== 0 || edgePan.y !== 0) {
+                    // Manual pan overrides other movements
+                    this.cameraSystem.pan(edgePan.x, edgePan.y);
+                }
+
+                // 2. Camera (Now handled via GSAP internal ticker, just sync if needed)
+                // Nothing to do here explicitly for camera update
+
+                // 3. Render
+                this.renderSystem.syncSprites(this.graphData.nodes);
+                this.renderSystem.render(
+                    this.graphData,
+                    this.groupSystem,
+                    this.cameraSystem,
+                    this.isGroupingEnabled
+                );
+
+                this.onTick?.();
+            });
+
+            // Force an initial render so Minimap has content to grab immediately
+            this.app.render();
+        }
+
+        setData(data: GraphData) {
+            this.graphData = data;
+            this.lastVisibleNodeIds = null; // Reset cache on new data
+            this.filterEngine.setData(data);
+            this.graphData.nodes.forEach(node => {
+                if (typeof node.vx === 'undefined') node.vx = 0;
+                if (typeof node.vy === 'undefined') node.vy = 0;
+                (node as any).isSleeping = false;
+            });
+
+            this.renderSystem.setData(data, (id) => {
+                if (this.inputSystem.isDragging) return;
+
+                const state = useGraphStore.getState();
+                // If Tunnel Vision is ON and a node is selected, ignore hovers on other nodes
+                if (state.isTunnelVisionEnabled && state.selectedNodeId) {
+                    return;
+                }
+                state.setHoveredNode(id);
+            });
+
+            this.updateGroupStructure();
+            this.warmup();
+
+            // Initialize counts
+            useFilterStore.getState().setVisibleCount(data.nodes.length, data.nodes.length);
+        }
+
+        warmup() {
+            const originalGravity = this.physicsConfig.gravity;
+            const originalFriction = this.physicsConfig.friction;
+            this.physicsConfig.gravity = 1.0;
+            this.physicsConfig.friction = 0.5;
+
+            for (let i = 0; i < 120; i++) {
+                this.stepPhysics();
+            }
+
+            this.physicsConfig.gravity = originalGravity;
+            this.physicsConfig.friction = originalFriction;
+        }
+
+        stepPhysics() {
+            this.physicsSystem.applyPhysics(this.graphData, this.groupSystem, this.physicsConfig, this.isGroupingEnabled, this.groupingField);
+            this.physicsSystem.resolveCollisions(this.graphData, this.physicsConfig);
+            this.groupSystem.applyGroupForces(this.physicsConfig);
+        }
+
+        updateGroupStructure() {
+            this.groupSystem.recomputeGroups(
+                this.graphData,
+                this.groupingField,
+                this.isGroupingEnabled,
+                this.physicsConfig.collisionRadius
+            );
+            this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+        }
+
+        setGroupingEnabled(enabled: boolean) {
+            this.isGroupingEnabled = enabled;
+            this.updateGroupStructure();
+        }
+
+        setGroupingField(field: GroupingField) {
+            if (this.groupingField === field) return;
+            this.groupingField = field;
+            this.updateGroupStructure();
+        }
+
+        setTunnelVision(_enabled: boolean) {
+            // Logic moved to camera system or not needed if tracking is GSAP based
+            // We can adjust tween duration in CameraSystem if we want 'tight' vs 'loose'
+        }
+
+        setRenderMode(mode: import('../types').RenderMode) {
+            this.renderSystem.setRenderMode(mode, this.cameraSystem);
+        }
+
+        updatePhysicsConfig(config: PhysicsConfig) {
+            const prevRadius = this.physicsConfig.collisionRadius;
+            this.physicsConfig = config;
+
+            // Only recompute structure if collisionRadius changes (affects group size).
+            // Other physics changes (orbit, gravity) are applied continuously.
+            if (this.isGroupingEnabled && Math.abs(prevRadius - config.collisionRadius) > 0.1) {
+                this.updateGroupStructure();
+            } else {
+                this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+            }
+        }
+
+        updateCardScale(scale: CardScaleConfig) {
+            this.renderSystem.updateCardScale(scale);
+        }
+
+        updateFilters(state: FilterState) {
+            const { visibleNodes } = this.filterEngine.computeVisibleSet(state);
+            const selectedId = useGraphStore.getState().selectedNodeId;
+            
+            // 1. Construct the Effective Visible Set (Filters + Force-Show Selected)
+            const effectiveVisibleSet = new Set(visibleNodes);
+            if (selectedId !== null) {
+                effectiveVisibleSet.add(selectedId);
+            }
+
+            // 2. Smart Diff: If the set of visible nodes hasn't changed, 
+            // don't wake up physics or re-compute groups.
+            if (this.isVisibleSetEqual(effectiveVisibleSet)) {
+                return;
+            }
+            this.lastVisibleNodeIds = effectiveVisibleSet;
+
+            let visibleCount = 0;
+            this.graphData.nodes.forEach(node => {
+                // Use the effective set which already includes the selected node logic
+                const isHidden = !effectiveVisibleSet.has(node.id);
+                
+                // Note: logic previously handled selectedId here, now handled in effectiveVisibleSet construction
+                if (node.id === selectedId) {
+                    isHidden = false;
+                }
+                (node as any)._isHidden = isHidden;
+                if (!isHidden) visibleCount++;
+
+                // Wake up physics if visibility changes?
+                // Safer to wake up everything to settle new layout
+                (node as any).isSleeping = false;
+            });
+
+            // Update count in store for UI
+            useFilterStore.getState().setVisibleCount(visibleCount, this.graphData.nodes.length);
+
+            // Recompute groups because empty groups should disappear
+            this.updateGroupStructure();
+
+            // Force visual sync immediately (optional, but good for responsiveness)
+            this.renderSystem.syncSprites(this.graphData.nodes);
+        }
+
+        private isVisibleSetEqual(newSet: Set<string | number>): boolean {
+            if (!this.lastVisibleNodeIds) return false;
+            if (this.lastVisibleNodeIds.size !== newSet.size) return false;
+            
+            for (const id of newSet) {
+                if (!this.lastVisibleNodeIds.has(id)) return false;
+            }
+            
+            return true;
+        }
+
+        hitTestNode(x: number, y: number): string | number | null {
+            // Delegate to RenderSystem's sprites via basic hit logic or pass to RenderSystem if complex
+            // For now, duplicate basic logic here or move hit logic to RenderSystem?
+            // Let's implement hit logic here using camera transform and detail level
+            const t = this.cameraSystem.getWorldTransform();
+            const wx = (x - t.x) / t.scale;
+            const wy = (y - t.y) / t.scale;
+
+            const level = this.cameraSystem.getCurrentZoomLevelDef();
+            const detail = level.detail;
+            const hitPadding = NODE_HIT_RADII.PADDING;
+            const scale = useGraphStore.getState().cardScale;
+
+            for (let i = this.graphData.nodes.length - 1; i >= 0; i--) {
+                const node = this.graphData.nodes[i];
+                if ((node as any)._isHidden) continue;
+
+                const dx = wx - node.x;
+                const dy = wy - node.y;
+
+                let isHit = false;
+                if (detail <= 3) {
+                    const baseRadius = detail === 1 ? NODE_HIT_RADII.HEAT : (detail === 2 ? NODE_HIT_RADII.DOTS : NODE_HIT_RADII.BADGES);
+                    const radius = baseRadius + hitPadding;
+                    if (dx * dx + dy * dy <= radius * radius) isHit = true;
+                } else if (detail === 4) {
+                    const { w, h } = CARD_DIMENSIONS.MINI;
+                    const hw = (w * scale.mini) / 2 + hitPadding;
+                    const hh = (h * scale.mini) / 2 + hitPadding;
+                    if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) isHit = true;
+                } else {
+                    const { w, h } = CARD_DIMENSIONS.FULL;
+                    const hw = (w * scale.full) / 2 + hitPadding;
+                    const hh = (h * scale.full) / 2 + hitPadding;
+                    if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) isHit = true;
+                }
+                if (isHit) return node.id;
+            }
+            return null;
+        }
+
+        handleStoreSelectionChange(nodeId: string | number | null) {
+            this.cameraSystem.trackNode(nodeId);
+
+            // Sync Depth Origin to Selection
+            // This enables "Focus + Depth" exploration flow
+            useFilterStore.getState().setDepthOrigin(nodeId);
+
+            this.renderSystem.updateSelectionState(
+                nodeId,
+                useGraphStore.getState().hoveredNodeId,
+                this.graphData.nodes,
+                this.graphData.edges
+            );
+        }
+
+        handleStoreHoverChange(nodeId: string | number | null) {
+            this.renderSystem.updateSelectionState(
+                useGraphStore.getState().selectedNodeId,
+                nodeId,
+                this.graphData.nodes,
+                this.graphData.edges
+            );
+        }
+
+        zoomIn() { this.cameraSystem.zoomIn(); }
+        zoomOut() { this.cameraSystem.zoomOut(); }
+        fitView() { this.cameraSystem.fitView(); }
+        fitToFocusedNode(nodeId: string | number) {
+            this.cameraSystem.fitToFocusedNode(nodeId, this.graphData.nodes, this.graphData.edges);
+        }
+        panTo(x: number, y: number) { this.cameraSystem.panTo(x, y); }
+        getCurrentZoomLevelDef(): ZoomLevelDef { return this.cameraSystem.getCurrentZoomLevelDef(); }
+        getWorldTransform() { return this.cameraSystem.getWorldTransform(); }
+        get currentZoom() { return this.cameraSystem.currentZoom; }
+        get computedGroups() { return this.groupSystem.computedGroups; }
+        isNodeFocusedByIndex(index: number) {
+            return this.renderSystem.isNodeFocused(index);
+        }
+
+        destroy() {
+            this.isDestroyed = true;
+            if (this.isInitialized) {
+                this.app.destroy(true, { children: true });
+            }
+        }
+    }
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 108
