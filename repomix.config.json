@@ -30,7 +30,10 @@
   "include": 
     
 [
- 
+  "src/components/ZoomControls.tsx",
+  "src/store/graphStore.ts",
+  "src/engine/GraphEngine.ts",
+  "src/engine/systems/CameraSystem.ts"
 ]
 ,
   "ignore": {

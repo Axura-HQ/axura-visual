@@ -22,6 +22,18 @@ export const COLORS = {
   heatHigh: 0xf59e42
 };
 
+export const CARD_DIMENSIONS = {
+  MINI: { w: 140, h: 48, r: 8 },
+  FULL: { w: 200, h: 100, r: 8 }
+};
+
+export const NODE_HIT_RADII = {
+  HEAT: 15,
+  DOTS: 25,
+  BADGES: 28,
+  PADDING: 15
+};
+
 export const ZOOM_LEVELS: Record<string, import('../types').ZoomLevelDef> = {
   // Adjusted zoom thresholds to allow seeing stable clusters before details pop in
   HEAT: { min: 0.05, max: 0.2, name: 'HEAT MAP', detail: 1 },

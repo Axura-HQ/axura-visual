@@ -1,7 +1,7 @@
 import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
 import { GraphData, NodeData, RenderMode } from '../../types';
-import { COLORS } from '../../utils/constants';
+import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII } from '../../utils/constants';
 import { lerpColor, getTypeIcon } from '../../utils/helpers';
 import { GroupSystem } from './GroupSystem';
 import { CameraSystem } from './CameraSystem';
@@ -461,12 +461,14 @@ export class RenderSystem {
         // Determine Hit Area once per level
         let currentHitArea: PIXI.Circle | PIXI.Rectangle;
         if (detail <= 3) {
-            const radius = detail === 1 ? 15 : (detail === 2 ? 25 : 28); // Level 3 radius matched to new circle size + padding
+            const radius = detail === 1 ? NODE_HIT_RADII.HEAT : (detail === 2 ? NODE_HIT_RADII.DOTS : NODE_HIT_RADII.BADGES);
             currentHitArea = new PIXI.Circle(0, 0, radius);
         } else if (detail === 4) {
-            currentHitArea = new PIXI.Rectangle(-70, -24, 140, 48);
+            const { w, h } = CARD_DIMENSIONS.MINI;
+            currentHitArea = new PIXI.Rectangle(-w/2, -h/2, w, h);
         } else {
-            currentHitArea = new PIXI.Rectangle(-100, -50, 200, 120);
+            const { w, h } = CARD_DIMENSIONS.FULL;
+            currentHitArea = new PIXI.Rectangle(-w/2, -h/2, w, h);
         }
 
         this.nodeSprites.forEach((sprite, index) => {

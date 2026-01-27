@@ -1,6 +1,6 @@
 import React from 'react';
 import { NodeData } from '../types';
-import { COLORS } from '../utils/constants';
+import { getColorString } from '../utils/helpers';
 
 interface GraphCardProps {
     node: NodeData;
@@ -9,8 +9,7 @@ interface GraphCardProps {
 }
 
 export const GraphCard = React.forwardRef<HTMLDivElement, GraphCardProps>(({ node, style }, ref) => {
-    const colorHex = (COLORS as any)[node.type];
-    const colorString = `#${colorHex.toString(16).padStart(6, '0')}`;
+    const colorString = getColorString(node.type);
 
     return (
         <div

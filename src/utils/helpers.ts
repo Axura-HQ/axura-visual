@@ -1,3 +1,5 @@
+import { COLORS } from './constants';
+
 export function getTypeIcon(type: string): string {
     const icons: Record<string, string> = {
         project: '◆',
@@ -24,6 +26,12 @@ export function lerpColor(c1: number, c2: number, t: number): number {
     const g = Math.round(g1 + (g2 - g1) * t);
     const b = Math.round(b1 + (b2 - b1) * t);
     return (r << 16) | (g << 8) | b;
+}
+
+export function getHashColor(str: string, colors: number[] = [COLORS.project, COLORS.task, COLORS.person, COLORS.milestone, COLORS.blocker]): number {
+    let hash = 0;
+    for (let j = 0; j < str.length; j++) hash = str.charCodeAt(j) + ((hash << 5) - hash);
+    return colors[Math.abs(hash) % colors.length];
 }
 
 // Monotone Chain Convex Hull Algorithm
@@ -54,4 +62,13 @@ export function getConvexHull(points: {x: number, y: number}[]): {x: number, y: 
     upper.pop();
     lower.pop();
     return lower.concat(upper);
+}
+
+export function getColorHex(type: string): number {
+    return (COLORS as any)[type] || COLORS.task;
+}
+
+export function getColorString(type: string): string {
+    const hex = getColorHex(type);
+    return `#${hex.toString(16).padStart(6, '0')}`;
 }

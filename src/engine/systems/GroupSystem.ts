@@ -1,5 +1,6 @@
 import { GraphData, NodeData, PhysicsConfig, GroupingField } from '../../types';
 import { COLORS } from '../../utils/constants';
+import { getHashColor } from '../../utils/helpers';
 
 export interface ComputedGroup {
     id: string;
@@ -51,11 +52,7 @@ export class GroupSystem {
             } else if (groupingField === 'type') {
                 color = (COLORS as any)[key] || COLORS.task;
             } else {
-                // Deterministic random color based on string hash
-                let hash = 0;
-                for (let j = 0; j < key.length; j++) hash = key.charCodeAt(j) + ((hash << 5) - hash);
-                const colors = [COLORS.project, COLORS.task, COLORS.person, COLORS.milestone, COLORS.blocker];
-                color = colors[Math.abs(hash) % colors.length];
+                color = getHashColor(key);
             }
 
             // Calculate Group Position (Circular Layout)

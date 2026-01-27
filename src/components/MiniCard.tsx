@@ -1,7 +1,6 @@
 import React from 'react';
 import { NodeData } from '../types';
-import { COLORS } from '../utils/constants';
-import { getTypeIcon } from '../utils/helpers';
+import { getTypeIcon, getColorString } from '../utils/helpers';
 
 interface MiniCardProps {
     node: NodeData;
@@ -9,8 +8,7 @@ interface MiniCardProps {
 }
 
 export const MiniCard = React.forwardRef<HTMLDivElement, MiniCardProps>(({ node, style }, ref) => {
-    const colorHex = (COLORS as any)[node.type];
-    const colorString = `#${colorHex.toString(16).padStart(6, '0')}`;
+    const colorString = getColorString(node.type);
 
     return (
         <div

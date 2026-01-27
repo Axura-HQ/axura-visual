@@ -1,6 +1,6 @@
 import * as PIXI from 'pixi.js';
 import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef } from '../types';
-import { COLORS } from '../utils/constants';
+import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII } from '../utils/constants';
 import { useGraphStore } from '../store/graphStore';
 
 // Systems
@@ -126,19 +126,9 @@ export class GraphEngine {
 
         this.app.ticker.add(() => {
             if (this.isDestroyed) return;
-            
-            // 1. Physics
-            this.physicsSystem.applyPhysics(
-                this.graphData, 
-                this.groupSystem, 
-                this.physicsConfig, 
-                this.isGroupingEnabled, 
-                this.groupingField
-            );
-            this.physicsSystem.resolveCollisions(this.graphData, this.physicsConfig);
-            this.groupSystem.applyGroupForces(this.physicsConfig);
 
-            // 1.5 Edge Panning
+            this.stepPhysics();
+            
             const edgePan = this.inputSystem.getEdgePanVelocity(this.app.screen.width, this.app.screen.height);
             
             if (edgePan.x !== 0 || edgePan.y !== 0) {
@@ -187,13 +177,17 @@ export class GraphEngine {
         this.physicsConfig.friction = 0.5;
 
         for (let i = 0; i < 120; i++) {
-            this.groupSystem.applyGroupForces(this.physicsConfig);
-            this.physicsSystem.applyPhysics(this.graphData, this.groupSystem, this.physicsConfig, this.isGroupingEnabled, this.groupingField);
-            this.physicsSystem.resolveCollisions(this.graphData, this.physicsConfig);
+            this.stepPhysics();
         }
 
         this.physicsConfig.gravity = originalGravity;
         this.physicsConfig.friction = originalFriction;
+    }
+
+    stepPhysics() {
+        this.physicsSystem.applyPhysics(this.graphData, this.groupSystem, this.physicsConfig, this.isGroupingEnabled, this.groupingField);
+        this.physicsSystem.resolveCollisions(this.graphData, this.physicsConfig);
+        this.groupSystem.applyGroupForces(this.physicsConfig);
     }
 
     updateGroupStructure() {
@@ -249,9 +243,7 @@ export class GraphEngine {
         
         const level = this.cameraSystem.getCurrentZoomLevelDef();
         const detail = level.detail;
-        
-        // Expanded hit radii for easier interaction with moving nodes
-        const hitPadding = 15; // Extra pixels of forgiveness
+        const hitPadding = NODE_HIT_RADII.PADDING;
         
         for (let i = this.graphData.nodes.length - 1; i >= 0; i--) {
             const node = this.graphData.nodes[i];
@@ -260,16 +252,19 @@ export class GraphEngine {
             
             let isHit = false;
             if (detail <= 3) {
-                const radius = (detail === 1 ? 15 : (detail === 2 ? 25 : 28)) + hitPadding;
+                const baseRadius = detail === 1 ? NODE_HIT_RADII.HEAT : (detail === 2 ? NODE_HIT_RADII.DOTS : NODE_HIT_RADII.BADGES);
+                const radius = baseRadius + hitPadding;
                 if (dx * dx + dy * dy <= radius * radius) isHit = true;
             } else if (detail === 4) {
-                // Card is 140x48. Expand by padding.
-                if (dx >= -70 - hitPadding && dx <= 70 + hitPadding && 
-                    dy >= -24 - hitPadding && dy <= 24 + hitPadding) isHit = true;
+                const { w, h } = CARD_DIMENSIONS.MINI;
+                const hw = w / 2 + hitPadding;
+                const hh = h / 2 + hitPadding;
+                if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) isHit = true;
             } else {
-                // Full card approx 200x120
-                if (dx >= -100 - hitPadding && dx <= 100 + hitPadding && 
-                    dy >= -50 - hitPadding && dy <= 70 + hitPadding) isHit = true;
+                const { w, h } = CARD_DIMENSIONS.FULL;
+                const hw = w / 2 + hitPadding;
+                const hh = h / 2 + hitPadding;
+                if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) isHit = true;
             }
             if (isHit) return node.id;
         }

@@ -1,3 +1,9 @@
+===
+
+add card zoom feature (mini & full) (react & pixi) in control UI so that user can configure the size of the card 
+
+=== DONE
+
 Lets make the codebase DRY for less LOC without regression
 
 === DONE
@@ -31,7 +37,7 @@ add feature like clickable/tapable edge arrow guide to go to related node as new
 
 lets make the project as bun monorepo in packages/ and apps/web as the consumer .
 
-===
+=== DONE
 
 centerIconButton in zoom control UI should act as camera center on focused node active, or camera data center on canvas on focused node inactive  
 
