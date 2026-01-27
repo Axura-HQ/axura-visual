@@ -6,6 +6,16 @@ export const ZoomControls: React.FC = () => {
     const zoomIn = useGraphStore(state => state.zoomIn);
     const zoomOut = useGraphStore(state => state.zoomOut);
     const fitView = useGraphStore(state => state.fitView);
+    const selectedNodeId = useGraphStore(state => state.selectedNodeId);
+    const engine = useGraphStore(state => state.engine);
+
+    const handleCenter = () => {
+        if (selectedNodeId && engine) {
+            engine.cameraSystem.trackNode(selectedNodeId);
+        } else {
+            fitView();
+        }
+    };
 
     return (
         <>
@@ -32,9 +42,9 @@ export const ZoomControls: React.FC = () => {
                     −
                 </button>
                 <button 
-                    onClick={fitView}
+                    onClick={handleCenter}
                     className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
-                    aria-label="Fit View"
+                    aria-label={selectedNodeId ? "Center Selection" : "Fit View"}
                 >
                     ◎
                 </button>
