@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { useGraphStore } from '../store/graphStore';
 
 export const ZoomControls: React.FC = () => {
@@ -6,15 +6,56 @@ export const ZoomControls: React.FC = () => {
     const zoomIn = useGraphStore(state => state.zoomIn);
     const zoomOut = useGraphStore(state => state.zoomOut);
     const fitView = useGraphStore(state => state.fitView);
+    const fitToFocusedNode = useGraphStore(state => state.fitToFocusedNode);
     const selectedNodeId = useGraphStore(state => state.selectedNodeId);
     const engine = useGraphStore(state => state.engine);
 
-    const handleCenter = () => {
-        if (selectedNodeId && engine) {
-            engine.cameraSystem.trackNode(selectedNodeId);
-        } else {
-            fitView();
+    const centerButtonClickTimeRef = useRef<number>(0);
+    const centerButtonClickCountRef = useRef<number>(0);
+    const centerButtonTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+    const handleCenter = (e: React.MouseEvent) => {
+        // Prevent event from bubbling to canvas (which would trigger InputSystem's double-tap)
+        e.stopPropagation();
+        
+        const now = Date.now();
+        const timeSinceLastClick = now - centerButtonClickTimeRef.current;
+
+        // Reset if too much time has passed
+        if (timeSinceLastClick > 400) {
+            centerButtonClickCountRef.current = 0;
         }
+
+        centerButtonClickCountRef.current++;
+        centerButtonClickTimeRef.current = now;
+
+        // Clear existing timer
+        if (centerButtonTimerRef.current) {
+            clearTimeout(centerButtonTimerRef.current);
+            centerButtonTimerRef.current = null;
+        }
+
+        // Wait to distinguish single vs double click
+        centerButtonTimerRef.current = setTimeout(() => {
+            if (centerButtonClickCountRef.current === 1) {
+                // Single click: Track selected node or fit view
+                if (selectedNodeId && engine) {
+                    engine.cameraSystem.trackNode(selectedNodeId);
+                } else {
+                    fitView();
+                }
+            } else if (centerButtonClickCountRef.current >= 2) {
+                // Double click: Fit to focused node with edges and relations
+                if (selectedNodeId) {
+                    fitToFocusedNode();
+                } else {
+                    fitView();
+                }
+            }
+
+            centerButtonClickCountRef.current = 0;
+            centerButtonTimerRef.current = null;
+        }, 250);
     };
 
     return (
@@ -44,7 +85,8 @@ export const ZoomControls: React.FC = () => {
                 <button 
                     onClick={handleCenter}
                     className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
-                    aria-label={selectedNodeId ? "Center Selection" : "Fit View"}
+                    aria-label={selectedNodeId ? "Center Selection (Double-click to fit with connections)" : "Fit View"}
+                    title={selectedNodeId ? "Single-click: Track node\nDouble-click: Fit with connections" : "Fit entire view"}
                 >
                     ◎
                 </button>

@@ -1,3 +1,7 @@
+=== DONE
+
+center/fit button in ZoomControls, double click/tap it should act as zoom to fit the focused node with its edges and relation nodes.. make sure not conflict with else double click behaviour
+
 ===
 
 add card zoom feature (mini & full) (react & pixi) in control UI so that user can configure the size of the card 
@@ -41,7 +45,7 @@ lets make the project as bun monorepo in packages/ and apps/web as the consumer 
 
 centerIconButton in zoom control UI should act as camera center on focused node active, or camera data center on canvas on focused node inactive  
 
-===
+=== DOING
 
 1. hide zoom control UI on mobile view
 2. fix minimap feature on mobile view because often not working at initial, map show but content is blank

@@ -31,9 +31,11 @@
     
 [
   "src/components/ZoomControls.tsx",
-  "src/store/graphStore.ts",
+  "src/components/Minimap.tsx",
+  "src/components/WorkforceGraph.tsx",
   "src/engine/GraphEngine.ts",
-  "src/engine/systems/CameraSystem.ts"
+  "src/engine/systems/RenderSystem.ts",
+  "src/store/graphStore.ts"
 ]
 ,
   "ignore": {

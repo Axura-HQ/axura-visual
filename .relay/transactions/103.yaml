@@ -1,0 +1,1221 @@
+uuid: 48943729-2895-4670-8772-23c345170d19
+projectId: quackgraph-visual
+createdAt: '2026-01-27T02:48:01.019Z'
+gitCommitMsg: 'feat: add fit-to-cluster camera logic for node focus'
+promptSummary: >-
+  Added fitNode functionality to camera and engine, and updated UI/input
+  handlers to focus node clusters on double-tap/selection center.
+reasoning:
+  - >-
+    To implement the "fit to node" functionality, I will update the
+    `CameraSystem` with a new `fitArea` method, add a `fitNode` logic to
+    `GraphEngine` to calculate cluster bounds, and then wire these up to the
+    `InputSystem`'s double-tap handler and the `ZoomControls`' center button.
+  - '### 1. Update `CameraSystem` with `fitArea`'
+  - >-
+    This method allows focusing the camera on a specific bounding box in world
+    space with a smooth transition.
+  - '### 2. Implement `fitNode` in `GraphEngine`'
+  - >-
+    This method calculates the bounding box for a node and its immediate
+    neighbors.
+  - '### 3. Update `InputSystem` to trigger `fitNode` on double-tap'
+  - >-
+    Instead of a simple zoom step, double-tapping a node will now focus the
+    cluster.
+  - '### 4. Update `ZoomControls` center button behavior'
+  - >-
+    If a node is selected, clicking the center/target button will focus the
+    cluster.
+operations:
+  - type: write
+    path: src/engine/systems/CameraSystem.ts
+    content: >
+      --- src/engine/systems/CameraSystem.ts
+
+      +++ src/engine/systems/CameraSystem.ts
+
+      @@ ... @@
+
+      -    panTo(x: number, y: number) {
+
+      -        this.stopTracking();
+
+      -        const centerX = this.app.screen.width / 2;
+
+      -        const centerY = this.app.screen.height / 2;
+
+      -
+
+      -        const targetX = centerX - x * this.currentZoom;
+
+      -        const targetY = centerY - y * this.currentZoom;
+
+      -
+
+      -        gsap.to(this.worldContainer, {
+
+      -            x: targetX,
+
+      -            y: targetY,
+
+      -            duration: 0.8,
+
+      -            ease: "power2.out"
+
+      -        });
+
+      -    }
+
+      +    fitArea(bounds: { x: number, y: number, width: number, height: number
+      }, targetNodeId?: string | number) {
+
+      +        const screenW = this.app.screen.width;
+
+      +        const screenH = this.app.screen.height;
+
+      +        
+
+      +        // Calculate zoom to fit with some margin
+
+      +        const zoomX = screenW / (bounds.width || 1);
+
+      +        const zoomY = screenH / (bounds.height || 1);
+
+      +        
+
+      +        // Clamp target zoom to a reasonable range for "focusing"
+
+      +        // We avoid zooming in past 1.2x to keep some context
+
+      +        const targetZoom = Math.max(0.3, Math.min(1.2, Math.min(zoomX,
+      zoomY)));
+
+      +        const centerX = bounds.x + bounds.width / 2;
+
+      +        const centerY = bounds.y + bounds.height / 2;
+
+      +
+
+      +        this.stopTracking();
+
+      +        gsap.killTweensOf(this);
+
+      +        gsap.killTweensOf(this.worldContainer);
+
+      +
+
+      +        // Parallel animation for zoom and position
+
+      +        gsap.to(this, {
+
+      +            currentZoom: targetZoom,
+
+      +            duration: 0.8,
+
+      +            ease: "power2.inOut",
+
+      +            onUpdate: () => {
+
+      +                this.worldContainer.scale.set(this.currentZoom);
+
+      +                this.worldContainer.x = screenW / 2 - centerX *
+      this.currentZoom;
+
+      +                this.worldContainer.y = screenH / 2 - centerY *
+      this.currentZoom;
+
+      +                this.syncZoomLevel();
+
+      +            },
+
+      +            onComplete: () => {
+
+      +                if (targetNodeId) this.trackNode(targetNodeId);
+
+      +            }
+
+      +        });
+
+      +    }
+
+      +
+
+      +    panTo(x: number, y: number) {
+
+      +        this.stopTracking();
+
+      +        const centerX = this.app.screen.width / 2;
+
+      +        const centerY = this.app.screen.height / 2;
+
+      +
+
+      +        const targetX = centerX - x * this.currentZoom;
+
+      +        const targetY = centerY - y * this.currentZoom;
+
+      +
+
+      +        gsap.to(this.worldContainer, {
+
+      +            x: targetX,
+
+      +            y: targetY,
+
+      +            duration: 0.8,
+
+      +            ease: "power2.out"
+
+      +        });
+
+      +    }
+    patchStrategy: standard-diff
+  - type: write
+    path: src/engine/GraphEngine.ts
+    content: >
+      --- src/engine/GraphEngine.ts
+
+      +++ src/engine/GraphEngine.ts
+
+      @@ ... @@
+
+      -    zoomIn() { this.cameraSystem.zoomIn(); }
+
+      -    zoomOut() { this.cameraSystem.zoomOut(); }
+
+      -    fitView() { this.cameraSystem.fitView(); }
+
+      -    panTo(x: number, y: number) { this.cameraSystem.panTo(x, y); }
+
+      +    zoomIn() { this.cameraSystem.zoomIn(); }
+
+      +    zoomOut() { this.cameraSystem.zoomOut(); }
+
+      +    fitView() { this.cameraSystem.fitView(); }
+
+      +
+
+      +    fitNode(nodeId: string | number) {
+
+      +        const node = this.graphData.nodes.find(n => n.id === nodeId);
+
+      +        if (!node) return;
+
+      +
+
+      +        // Find neighbors to include in the "focus" view
+
+      +        const neighbors = this.graphData.edges
+
+      +            .filter(e => e.source === nodeId || e.target === nodeId)
+
+      +            .map(e => e.source === nodeId ? e.target : e.source);
+
+      +        
+
+      +        const cluster = this.graphData.nodes.filter(n => n.id === nodeId
+      || neighbors.includes(n.id));
+
+      +        
+
+      +        let minX = node.x, minY = node.y, maxX = node.x, maxY = node.y;
+
+      +        cluster.forEach(n => {
+
+      +            minX = Math.min(minX, n.x);
+
+      +            minY = Math.min(minY, n.y);
+
+      +            maxX = Math.max(maxX, n.x);
+
+      +            maxY = Math.max(maxY, n.y);
+
+      +        });
+
+      +
+
+      +        // Add padding (especially for card layouts)
+
+      +        const padding = 150; 
+
+      +        this.cameraSystem.fitArea({
+
+      +            x: minX - padding,
+
+      +            y: minY - padding,
+
+      +            width: (maxX - minX) + padding * 2,
+
+      +            height: (maxY - minY) + padding * 2
+
+      +        }, nodeId);
+
+      +    }
+
+      +
+
+      +    panTo(x: number, y: number) { this.cameraSystem.panTo(x, y); }
+    patchStrategy: standard-diff
+  - type: write
+    path: src/engine/systems/InputSystem.ts
+    content: |
+      --- src/engine/systems/InputSystem.ts
+      +++ src/engine/systems/InputSystem.ts
+      @@ ... @@
+           handleDoubleTap(x: number, y: number) {
+               // Logic same as single tap for target resolution
+               let targetId = this.pressedNodeId;
+               if (targetId === null) targetId = this.hitTestNode(x, y);
+       
+               if (targetId !== null) {
+      -            this.zoomStep(x, y, 1);
+      -            useGraphStore.getState().setSelectedNode(targetId);
+      +            const engine = useGraphStore.getState().engine;
+      +            if (engine) {
+      +                engine.fitNode(targetId);
+      +                useGraphStore.getState().setSelectedNode(targetId);
+      +            }
+                   return;
+               }
+               this.zoomStep(x, y, 1);
+           }
+    patchStrategy: standard-diff
+  - type: write
+    path: src/components/ZoomControls.tsx
+    content: |
+      --- src/components/ZoomControls.tsx
+      +++ src/components/ZoomControls.tsx
+      @@ ... @@
+           const handleCenter = () => {
+               if (selectedNodeId && engine) {
+      -            engine.cameraSystem.trackNode(selectedNodeId);
+      +            engine.fitNode(selectedNodeId);
+               } else {
+                   fitView();
+               }
+           };
+    patchStrategy: standard-diff
+snapshot:
+  src/engine/systems/CameraSystem.ts: |-
+    import * as PIXI from 'pixi.js';
+    import gsap from 'gsap';
+    import { ZoomLevelDef } from '../../types';
+    import { ZOOM_LEVELS } from '../../utils/constants';
+    import { useGraphStore } from '../../store/graphStore';
+
+    export class CameraSystem {
+        public worldContainer: PIXI.Container;
+        private app: PIXI.Application;
+
+        currentZoom: number = 0.5;
+        lastLevelName = '';
+
+        trackingNodeId: string | number | null = null;
+
+        // GSAP Ticker reference for tracking
+        private tickListener: ((time: number, deltaTime: number, frame: number) => void) | null = null;
+        private getNodePos: ((id: string | number) => {x: number, y: number} | undefined) | null = null;
+
+        constructor(app: PIXI.Application, worldContainer: PIXI.Container) {
+            this.app = app;
+            this.worldContainer = worldContainer;
+        }
+
+        init() {
+            // Initial set
+            this.worldContainer.scale.set(0.5);
+            this.worldContainer.x = this.app.screen.width / 2;
+            this.worldContainer.y = this.app.screen.height / 2;
+            this.currentZoom = 0.5;
+        }
+
+        setZoom(zoom: number, centerX = this.app.screen.width / 2, centerY = this.app.screen.height / 2) {
+            const newZoom = Math.max(0.1, Math.min(5, zoom));
+            if (Math.abs(newZoom - this.currentZoom) < 0.001) return;
+
+            // Determine pivot point in world space
+            const worldPointX = (centerX - this.worldContainer.x) / this.currentZoom;
+            const worldPointY = (centerY - this.worldContainer.y) / this.currentZoom;
+
+            // Stop tracking if manually zooming (optional preference, but cleaner)
+            this.stopTracking();
+
+            // Kill any existing zoom tweens to avoid conflicts
+            gsap.killTweensOf(this, 'currentZoom');
+
+            gsap.to(this, {
+                currentZoom: newZoom,
+                duration: 0.6,
+                ease: "power2.out",
+                onUpdate: () => {
+                    this.worldContainer.scale.set(this.currentZoom);
+                    this.worldContainer.x = centerX - worldPointX * this.currentZoom;
+                    this.worldContainer.y = centerY - worldPointY * this.currentZoom;
+                    this.syncZoomLevel();
+                }
+            });
+        }
+
+        zoomIn() { this.setZoom(this.currentZoom * 1.5); }
+        zoomOut() { this.setZoom(this.currentZoom * 0.7); }
+
+        fitView() {
+            // Reset zoom and center at (0,0) world coordinates
+            this.stopTracking();
+            const centerX = this.app.screen.width / 2;
+            const centerY = this.app.screen.height / 2;
+
+            // Parallel animations for zoom and position
+            gsap.to(this, {
+                currentZoom: 0.5,
+                duration: 0.8,
+                ease: "power2.inOut",
+                onUpdate: () => {
+                    this.worldContainer.scale.set(this.currentZoom);
+                    this.syncZoomLevel();
+                }
+            });
+
+            gsap.to(this.worldContainer, {
+                x: centerX,
+                y: centerY,
+                duration: 0.8,
+                ease: "power2.inOut"
+            });
+        }
+
+        panTo(x: number, y: number) {
+            this.stopTracking();
+            const centerX = this.app.screen.width / 2;
+            const centerY = this.app.screen.height / 2;
+
+            const targetX = centerX - x * this.currentZoom;
+            const targetY = centerY - y * this.currentZoom;
+
+            gsap.to(this.worldContainer, {
+                x: targetX,
+                y: targetY,
+                duration: 0.8,
+                ease: "power2.out"
+            });
+        }
+
+        trackNode(nodeId: string | number | null) {
+            if (nodeId !== null) {
+                // Kill manual pan tweens
+                gsap.killTweensOf(this.worldContainer);
+                
+                this.trackingNodeId = nodeId;
+                
+                // Start ticker if not running
+                if (!this.tickListener) {
+                    this.tickListener = this.updateTracking.bind(this);
+                    gsap.ticker.add(this.tickListener);
+                }
+            } else {
+                this.stopTracking();
+            }
+        }
+
+        stopTracking() {
+            this.trackingNodeId = null;
+            if (this.tickListener) {
+                gsap.ticker.remove(this.tickListener);
+                this.tickListener = null;
+            }
+        }
+
+        registerNodePositionGetter(fn: (id: string | number) => {x: number, y: number} | undefined) {
+            this.getNodePos = fn;
+        }
+
+        private updateTracking() {
+            if (!this.trackingNodeId || !this.getNodePos) return;
+            
+            const pos = this.getNodePos(this.trackingNodeId);
+            if (pos) {
+                const screenW = this.app.screen.width;
+                const screenH = this.app.screen.height;
+                const targetWCX = (screenW / 2) - pos.x * this.currentZoom;
+                const targetWCY = (screenH / 2) - pos.y * this.currentZoom;
+
+                // Smooth follow using GSAP set for immediate but smoothed via render loop usually, 
+                // but here we use a simple lerp inside the ticker for the camera position itself
+                // OR we use a quick setter. Since this is the ticker, we manually interpolate slightly
+                // for that 'camera lag' feel, or lock it.
+                const lerp = 0.1;
+                this.worldContainer.x += (targetWCX - this.worldContainer.x) * lerp;
+                this.worldContainer.y += (targetWCY - this.worldContainer.y) * lerp;
+            }
+        }
+
+        pan(dx: number, dy: number) {
+            if (dx === 0 && dy === 0) return;
+            this.stopTracking();
+            // Kill automated movements
+            gsap.killTweensOf(this.worldContainer);
+            this.worldContainer.x += dx;
+            this.worldContainer.y += dy;
+        }
+
+        throwMomentum(vx: number, vy: number) {
+            this.stopTracking();
+            gsap.to(this.worldContainer, {
+                x: `+=${vx * 10}`,
+                y: `+=${vy * 10}`,
+                duration: 0.8,
+                ease: "power2.out"
+            });
+        }
+
+        getCurrentZoomLevelDef(): ZoomLevelDef {
+            for (const def of Object.values(ZOOM_LEVELS)) {
+                if (this.currentZoom >= def.min && this.currentZoom < def.max) {
+                    return def;
+                }
+            }
+            return ZOOM_LEVELS.CARDS_FULL;
+        }
+        
+        syncZoomLevel() {
+            const currentLevelDef = this.getCurrentZoomLevelDef();
+            if (currentLevelDef.name !== this.lastLevelName) {
+                this.lastLevelName = currentLevelDef.name;
+                useGraphStore.getState().setZoomLevel(this.currentZoom);
+            }
+        }
+        
+        getWorldTransform() {
+            return { x: this.worldContainer.x, y: this.worldContainer.y, scale: this.worldContainer.scale.x };
+        }
+    }
+  src/engine/systems/InputSystem.ts: |-
+    import * as PIXI from 'pixi.js';
+    import { CameraSystem } from './CameraSystem';
+    import { ZOOM_LEVELS } from '../../utils/constants';
+    import { useGraphStore } from '../../store/graphStore';
+
+    export interface HitTestCallback {
+        (x: number, y: number): string | number | null;
+    }
+
+    export class InputSystem {
+        private app: PIXI.Application;
+        private camera: CameraSystem;
+        private hitTestNode: HitTestCallback;
+        
+        // Interaction State
+        isDragging: boolean = false;
+        private hasMoved: boolean = false;
+        private dragThreshold: number = 5;
+
+        // Edge Panning
+        private lastMouseX: number | null = null;
+        private lastMouseY: number | null = null;
+
+        // Pointer State
+        private activePointers = new Map<number, { x: number, y: number }>();
+        private startPointerPos = new Map<number, { x: number, y: number }>();
+        private lastCentroid = { x: 0, y: 0 };
+
+        // Velocity Tracking
+        private dragVelocity = { x: 0, y: 0 };
+        private lastDragTime = 0;
+        
+        // Hit Testing State
+        private pressedNodeId: string | number | null = null;
+
+        // Pinch State
+        private pinchStartDist = 0;
+        private pinchStartZoom = 0;
+        
+        // Double Tap State
+        private lastTapTime = 0;
+        private lastTapPos = { x: 0, y: 0 };
+        private tapCount = 0;
+        private tapTimer: any = null;
+        private shouldIgnoreNextTap = false;
+
+        constructor(app: PIXI.Application, camera: CameraSystem, hitTestNode: HitTestCallback) {
+            this.app = app;
+            this.camera = camera;
+            this.hitTestNode = hitTestNode;
+        }
+
+        bindEvents() {
+            const canvas = this.app.canvas;
+
+            canvas.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                const rect = canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                const delta = e.deltaY > 0 ? 0.9 : 1.1;
+                this.camera.setZoom(this.camera.currentZoom * delta, x, y);
+            }, { passive: false });
+            
+            canvas.addEventListener('pointerdown', (e) => {
+                canvas.setPointerCapture(e.pointerId);
+                const rect = canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+
+                this.activePointers.set(e.pointerId, { x, y });
+                this.startPointerPos.set(e.pointerId, { x, y });
+                this.hasMoved = false;
+                this.handlePointerDown();
+            });
+            
+            canvas.addEventListener('pointermove', (e) => {
+                if (e.pointerType === 'mouse') {
+                    const rect = canvas.getBoundingClientRect();
+                    this.lastMouseX = e.clientX - rect.left;
+                    this.lastMouseY = e.clientY - rect.top;
+                }
+
+                if (!this.activePointers.has(e.pointerId)) return;
+                const rect = canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+
+                this.activePointers.set(e.pointerId, { x, y });
+                
+                const start = this.startPointerPos.get(e.pointerId);
+                if (start && Math.hypot(x - start.x, y - start.y) > this.dragThreshold) {
+                    this.hasMoved = true;
+                }
+                this.handlePointerMove();
+            });
+            
+            const onPointerUp = (e: PointerEvent) => {
+                canvas.releasePointerCapture(e.pointerId);
+                if (this.activePointers.size === 1 && !this.hasMoved) {
+                    const rect = canvas.getBoundingClientRect();
+                    this.handleTap(e.clientX - rect.left, e.clientY - rect.top);
+                }
+                this.activePointers.delete(e.pointerId);
+                this.startPointerPos.delete(e.pointerId);
+                this.handlePointerUp();
+            };
+
+            const onPointerLeave = (e: PointerEvent) => {
+                if (e.pointerType === 'mouse') {
+                    this.lastMouseX = null;
+                    this.lastMouseY = null;
+                }
+                onPointerUp(e);
+            };
+
+            canvas.addEventListener('pointerup', onPointerUp);
+            canvas.addEventListener('pointercancel', onPointerUp);
+            canvas.addEventListener('pointerleave', onPointerLeave);
+        }
+
+        handlePointerDown() {
+            // Immediate hit test on interaction start (crucial for moving nodes)
+            if (this.activePointers.size === 1) {
+                const p = this.activePointers.values().next().value;
+                if (p) {
+                    this.pressedNodeId = this.hitTestNode(p.x, p.y);
+                }
+            }
+
+            if (this.activePointers.size === 0) return;
+            this.isDragging = true;
+            this.camera.trackNode(null); // Stop tracking on interact
+            this.app.canvas.style.cursor = 'grabbing';
+            // this.camera.velocity = { x: 0, y: 0 }; // Velocity removed in favor of GSAP
+            this.dragVelocity = { x: 0, y: 0 };
+            this.lastCentroid = this.getCentroid();
+            
+            if (this.activePointers.size === 2) {
+                const points = Array.from(this.activePointers.values());
+                this.pinchStartDist = Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y);
+                this.pinchStartZoom = this.camera.currentZoom; 
+            }
+        }
+
+        handlePointerMove() {
+            if (this.activePointers.size === 0) return;
+            const currentCentroid = this.getCentroid();
+
+            if (this.activePointers.size >= 2) {
+                const points = Array.from(this.activePointers.values());
+                const dist = Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y);
+                
+                if (this.pinchStartDist > 0) {
+                    const scale = dist / this.pinchStartDist;
+                    const newZoom = Math.max(0.1, Math.min(5, this.pinchStartZoom * scale));
+                    
+                    const t = this.camera.getWorldTransform();
+                    const worldX = (currentCentroid.x - t.x) / t.scale;
+                    const worldY = (currentCentroid.y - t.y) / t.scale;
+                    
+                    this.camera.setZoom(newZoom, currentCentroid.x, currentCentroid.y);
+                    // Force immediate update for smooth pinch
+                    this.camera.currentZoom = newZoom;
+                    this.camera.worldContainer.scale.set(newZoom);
+                    this.camera.worldContainer.x = currentCentroid.x - worldX * newZoom;
+                    this.camera.worldContainer.y = currentCentroid.y - worldY * newZoom;
+                }
+            } else {
+                const dx = currentCentroid.x - this.lastCentroid.x;
+                const dy = currentCentroid.y - this.lastCentroid.y;
+                this.camera.worldContainer.x += dx;
+                this.camera.worldContainer.y += dy;
+                this.dragVelocity = { x: dx, y: dy };
+                this.lastDragTime = Date.now();
+            }
+            this.lastCentroid = currentCentroid;
+        }
+
+        handlePointerUp() {
+            if (this.activePointers.size === 0) {
+                this.isDragging = false;
+                this.app.canvas.style.cursor = 'grab';
+                
+                // Apply momentum if the fling was recent (within 50ms)
+                if (Date.now() - this.lastDragTime < 50) {
+                    this.camera.throwMomentum(this.dragVelocity.x, this.dragVelocity.y);
+                }
+            } else {
+                this.lastCentroid = this.getCentroid();
+            }
+        }
+
+        cancelTap() {
+            this.tapCount = 0;
+            this.shouldIgnoreNextTap = true;
+            if (this.tapTimer) {
+                clearTimeout(this.tapTimer);
+                this.tapTimer = null;
+            }
+        }
+
+        handleTap(x: number, y: number) {
+            if (this.shouldIgnoreNextTap) {
+                this.shouldIgnoreNextTap = false;
+                return;
+            }
+
+            const now = Date.now();
+            if (now - this.lastTapTime > 400 || Math.hypot(x - this.lastTapPos.x, y - this.lastTapPos.y) > 40) {
+                this.tapCount = 0;
+            }
+            
+            this.tapCount++;
+            this.lastTapTime = now;
+            this.lastTapPos = { x, y };
+            
+            if (this.tapTimer) {
+                clearTimeout(this.tapTimer);
+                this.tapTimer = null;
+            }
+            
+            if (this.tapCount === 3) {
+                this.zoomStep(x, y, -1);
+                this.tapCount = 0;
+            } else {
+                this.tapTimer = setTimeout(() => {
+                    if (this.tapCount === 1) this.handleSingleTap(x, y);
+                    else if (this.tapCount === 2) this.handleDoubleTap(x, y);
+                    this.tapCount = 0;
+                    this.tapTimer = null;
+                }, 300);
+            }
+        }
+
+        handleSingleTap(x: number, y: number) {
+            // Use the node we pressed on, OR check if we clicked a new one (rare, but if node moved INTO cursor)
+            // Prioritize pressedNodeId to solve "fast moving node" issue
+            let targetId = this.pressedNodeId;
+            if (targetId === null) {
+                 targetId = this.hitTestNode(x, y);
+            }
+
+            const currentSelected = useGraphStore.getState().selectedNodeId;
+
+            if (targetId !== null) {
+                if (currentSelected !== targetId) {
+                    useGraphStore.getState().setSelectedNode(targetId);
+                } else {
+                    useGraphStore.getState().setSelectedNode(null);
+                }
+            } else if (currentSelected !== null) {
+                useGraphStore.getState().setSelectedNode(null);
+            }
+        }
+
+        handleDoubleTap(x: number, y: number) {
+            // Logic same as single tap for target resolution
+            let targetId = this.pressedNodeId;
+            if (targetId === null) targetId = this.hitTestNode(x, y);
+
+            if (targetId !== null) {
+                this.zoomStep(x, y, 1);
+                useGraphStore.getState().setSelectedNode(targetId);
+                return;
+            }
+            this.zoomStep(x, y, 1);
+        }
+
+        zoomStep(x: number, y: number, dir: 1 | -1) {
+            const levels = Object.values(ZOOM_LEVELS).sort((a, b) => a.min - b.min);
+            const currentDef = this.camera.getCurrentZoomLevelDef();
+            const idx = levels.findIndex(l => l.name === currentDef.name);
+            
+            let targetZoom = this.camera.currentZoom;
+            
+            if (dir === 1) {
+                if (idx < levels.length - 1) {
+                    const next = levels[idx + 1];
+                    targetZoom = (next.min + next.max) / 2;
+                } else {
+                    targetZoom = this.camera.currentZoom * 1.5;
+                }
+            } else {
+                if (idx > 0) {
+                    const prev = levels[idx - 1];
+                    targetZoom = (prev.min + prev.max) / 2;
+                } else {
+                    targetZoom = this.camera.currentZoom * 0.7;
+                }
+            }
+            this.camera.setZoom(targetZoom, x, y);
+        }
+
+        getCentroid() {
+            let x = 0, y = 0;
+            this.activePointers.forEach(p => { x += p.x; y += p.y; });
+            const size = this.activePointers.size || 1;
+            return { x: x / size, y: y / size };
+        }
+
+        getEdgePanVelocity(width: number, height: number): { x: number, y: number } {
+            // Disable if dragging camera or if mouse is not over canvas
+            if (this.isDragging || this.lastMouseX === null || this.lastMouseY === null) {
+                return { x: 0, y: 0 };
+            }
+
+            const margin = 75; // Distance from edge to start panning
+            const maxSpeed = 25; // Max speed at the very edge
+            const power = 2; // Easing power (squared) for smoother gradient
+            
+            let vx = 0;
+            let vy = 0;
+
+            const ease = (t: number) => Math.pow(t, power);
+
+            // X axis
+            if (this.lastMouseX < margin) {
+                const t = (margin - this.lastMouseX) / margin;
+                vx = maxSpeed * ease(t);
+            } else if (this.lastMouseX > width - margin) {
+                const t = (this.lastMouseX - (width - margin)) / margin;
+                vx = -maxSpeed * ease(t);
+            }
+
+            // Y axis
+            if (this.lastMouseY < margin) {
+                const t = (margin - this.lastMouseY) / margin;
+                vy = maxSpeed * ease(t);
+            } else if (this.lastMouseY > height - margin) {
+                const t = (this.lastMouseY - (height - margin)) / margin;
+                vy = -maxSpeed * ease(t);
+            }
+
+            return { x: vx, y: vy };
+        }
+    }
+  src/components/ZoomControls.tsx: |-
+    import React from 'react';
+    import { useGraphStore } from '../store/graphStore';
+
+    export const ZoomControls: React.FC = () => {
+        const currentLevelDef = useGraphStore(state => state.currentLevelDef);
+        const zoomIn = useGraphStore(state => state.zoomIn);
+        const zoomOut = useGraphStore(state => state.zoomOut);
+        const fitView = useGraphStore(state => state.fitView);
+        const selectedNodeId = useGraphStore(state => state.selectedNodeId);
+        const engine = useGraphStore(state => state.engine);
+
+        const handleCenter = () => {
+            if (selectedNodeId && engine) {
+                engine.cameraSystem.trackNode(selectedNodeId);
+            } else {
+                fitView();
+            }
+        };
+
+        return (
+            <>
+                {/* Info Box: Top-Center on Mobile, Bottom-Left on Desktop */}
+                <div className="fixed top-4 left-1/2 -translate-x-1/2 md:translate-x-0 md:top-auto md:bottom-6 md:left-6 md:right-auto bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg transition-all whitespace-nowrap">
+                    <div className="text-sm font-bold text-graph-text mb-1 text-center md:text-left">{currentLevelDef.name}</div>
+                    <div className="text-[10px] text-graph-muted text-center md:text-left">Detail Level</div>
+                </div>
+
+                {/* Zoom Buttons: Bottom-Right on Mobile (larger), Center-Right on Desktop */}
+                <div className="fixed bottom-8 right-4 md:bottom-auto md:top-1/2 md:right-6 md:-translate-y-1/2 bg-graph-panel border border-graph-teal/20 rounded-lg p-2 z-50 backdrop-blur-sm flex flex-col gap-2 shadow-lg transition-all">
+                    <button 
+                        onClick={zoomIn}
+                        className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                        aria-label="Zoom In"
+                    >
+                        +
+                    </button>
+                    <button 
+                        onClick={zoomOut}
+                        className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                        aria-label="Zoom Out"
+                    >
+                        −
+                    </button>
+                    <button 
+                        onClick={handleCenter}
+                        className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
+                        aria-label={selectedNodeId ? "Center Selection" : "Fit View"}
+                    >
+                        ◎
+                    </button>
+                </div>
+                
+                <div id="focus-hint" className="fixed top-20 left-1/2 -translate-x-1/2 md:top-6 bg-graph-panel border border-graph-amber/30 rounded-lg px-5 py-2.5 text-graph-amber text-[11px] tracking-wider backdrop-blur-sm z-50 opacity-0 transition-opacity duration-300 pointer-events-none whitespace-nowrap">
+                    <span className="md:hidden">Pinch to zoom • Drag to pan</span>
+                    <span className="hidden md:inline">Scroll to zoom • Drag to pan • Click node to focus</span>
+                </div>
+            </>
+        );
+    };
+  src/engine/GraphEngine.ts: >-
+    import * as PIXI from 'pixi.js';
+
+    import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef } from
+    '../types';
+
+    import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII } from
+    '../utils/constants';
+
+    import { useGraphStore } from '../store/graphStore';
+
+
+    // Systems
+
+    import { GroupSystem } from './systems/GroupSystem';
+
+    import { PhysicsSystem } from './systems/PhysicsSystem';
+
+    import { CameraSystem } from './systems/CameraSystem';
+
+    import { InputSystem } from './systems/InputSystem';
+
+    import { RenderSystem } from './systems/RenderSystem';
+
+
+    export class GraphEngine {
+        app: PIXI.Application;
+        container: HTMLElement;
+        worldContainer: PIXI.Container;
+        overlayContainer: PIXI.Container;
+
+        // Systems
+        groupSystem: GroupSystem;
+        physicsSystem: PhysicsSystem;
+        cameraSystem: CameraSystem;
+        inputSystem: InputSystem;
+        renderSystem: RenderSystem;
+        
+        // Data & Config
+        graphData: GraphData;
+        physicsConfig: PhysicsConfig;
+        groupingField: GroupingField = 'groupId';
+        isGroupingEnabled: boolean = true;
+        
+        // Sync
+        public onTick: (() => void) | null = null;
+        private isInitialized = false;
+        private isDestroyed = false;
+
+        constructor(container: HTMLElement) {
+            this.container = container;
+            this.app = new PIXI.Application();
+            this.graphData = { nodes: [], edges: [], groups: [] };
+            
+            this.worldContainer = new PIXI.Container();
+            this.overlayContainer = new PIXI.Container();
+
+            const state = useGraphStore.getState();
+            this.physicsConfig = state.physicsConfig;
+            this.groupingField = state.groupingField;
+            this.isGroupingEnabled = state.isGroupingEnabled;
+
+            // Initialize Systems
+            this.groupSystem = new GroupSystem();
+            this.physicsSystem = new PhysicsSystem();
+            this.cameraSystem = new CameraSystem(this.app, this.worldContainer);
+            this.renderSystem = new RenderSystem(this.app, this.worldContainer, this.overlayContainer);
+
+            // Init render mode from store
+            this.renderSystem.setRenderMode(useGraphStore.getState().renderMode, this.cameraSystem);
+
+            // Input system needs access to hit testing which is now visual
+            this.inputSystem = new InputSystem(
+                this.app, 
+                this.cameraSystem,
+                this.hitTestNode.bind(this)
+            );
+
+            // Restore Tunnel Vision state if active
+            if (state.isTunnelVisionEnabled) {
+                this.setTunnelVision(true);
+                if (state.selectedNodeId) {
+                    this.cameraSystem.trackNode(state.selectedNodeId);
+                }
+            }
+
+            // Navigation Handler (Clicking an arrow guide)
+            this.renderSystem.setNavigationHandler((targetId) => {
+                // Prevent the tap from being registered as a background click
+                this.inputSystem.cancelTap();
+                
+                // Update Store
+                useGraphStore.getState().setSelectedNode(targetId);
+            });
+
+            // Register data getter for camera tracking
+            this.cameraSystem.registerNodePositionGetter((id) => {
+                const n = this.graphData.nodes.find(node => node.id === id);
+                return n ? { x: n.x, y: n.y } : undefined;
+            });
+        }
+        
+        async init(data: GraphData) {
+            if (this.isDestroyed) return;
+
+            await this.app.init({
+                background: COLORS.bg, 
+                resizeTo: this.container,
+                antialias: true,
+                resolution: Math.max(window.devicePixelRatio, 2),
+                autoDensity: true,
+            });
+            
+            if (this.isDestroyed) {
+                this.app.destroy(true, { children: true });
+                return;
+            }
+
+            this.isInitialized = true;
+            this.app.canvas.style.width = '100%';
+            this.app.canvas.style.height = '100%';
+            this.app.canvas.style.touchAction = 'none';
+            this.container.appendChild(this.app.canvas);
+            this.app.stage.addChild(this.worldContainer);
+            // Ensure overlay is always on top
+            this.app.stage.addChild(this.overlayContainer);
+            
+            this.worldContainer.eventMode = 'static';
+            this.overlayContainer.eventMode = 'none'; // Click-through
+
+            this.cameraSystem.init();
+            this.setData(data);
+            this.inputSystem.bindEvents();
+            useGraphStore.getState().setZoomLevel(0.5);
+
+            window.addEventListener('resize', () => {
+                 if (this.isInitialized) this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+            });
+
+            this.app.ticker.add(() => {
+                if (this.isDestroyed) return;
+
+                this.stepPhysics();
+                
+                const edgePan = this.inputSystem.getEdgePanVelocity(this.app.screen.width, this.app.screen.height);
+                
+                if (edgePan.x !== 0 || edgePan.y !== 0) {
+                    // Manual pan overrides other movements
+                    this.cameraSystem.pan(edgePan.x, edgePan.y);
+                }
+
+                // 2. Camera (Now handled via GSAP internal ticker, just sync if needed)
+                // Nothing to do here explicitly for camera update
+                
+                // 3. Render
+                this.renderSystem.syncSprites(this.graphData.nodes);
+                this.renderSystem.render(
+                    this.graphData, 
+                    this.groupSystem, 
+                    this.cameraSystem, 
+                    this.isGroupingEnabled
+                );
+                
+                this.onTick?.();
+            });
+        }
+
+        setData(data: GraphData) {
+            this.graphData = data;
+            this.graphData.nodes.forEach(node => {
+                if (typeof node.vx === 'undefined') node.vx = 0;
+                if (typeof node.vy === 'undefined') node.vy = 0;
+                (node as any).isSleeping = false;
+            });
+
+            this.renderSystem.setData(data, (id) => {
+                if (!this.inputSystem.isDragging) {
+                    useGraphStore.getState().setHoveredNode(id);
+                }
+            });
+
+            this.updateGroupStructure();
+            this.warmup();
+        }
+        
+        warmup() {
+            const originalGravity = this.physicsConfig.gravity;
+            const originalFriction = this.physicsConfig.friction;
+            this.physicsConfig.gravity = 1.0; 
+            this.physicsConfig.friction = 0.5;
+
+            for (let i = 0; i < 120; i++) {
+                this.stepPhysics();
+            }
+
+            this.physicsConfig.gravity = originalGravity;
+            this.physicsConfig.friction = originalFriction;
+        }
+
+        stepPhysics() {
+            this.physicsSystem.applyPhysics(this.graphData, this.groupSystem, this.physicsConfig, this.isGroupingEnabled, this.groupingField);
+            this.physicsSystem.resolveCollisions(this.graphData, this.physicsConfig);
+            this.groupSystem.applyGroupForces(this.physicsConfig);
+        }
+
+        updateGroupStructure() {
+            this.groupSystem.recomputeGroups(
+                this.graphData, 
+                this.groupingField, 
+                this.isGroupingEnabled, 
+                this.physicsConfig.collisionRadius
+            );
+            this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+        }
+
+        setGroupingEnabled(enabled: boolean) {
+            this.isGroupingEnabled = enabled;
+            this.updateGroupStructure();
+        }
+
+        setGroupingField(field: GroupingField) {
+            if (this.groupingField === field) return;
+            this.groupingField = field;
+            this.updateGroupStructure();
+        }
+
+        setTunnelVision(_enabled: boolean) {
+            // Logic moved to camera system or not needed if tracking is GSAP based
+            // We can adjust tween duration in CameraSystem if we want 'tight' vs 'loose'
+        }
+
+        setRenderMode(mode: import('../types').RenderMode) {
+            this.renderSystem.setRenderMode(mode, this.cameraSystem);
+        }
+
+        updatePhysicsConfig(config: PhysicsConfig) {
+            const prevRadius = this.physicsConfig.collisionRadius;
+            this.physicsConfig = config;
+
+            // Only recompute structure if collisionRadius changes (affects group size).
+            // Other physics changes (orbit, gravity) are applied continuously.
+            if (this.isGroupingEnabled && Math.abs(prevRadius - config.collisionRadius) > 0.1) {
+                this.updateGroupStructure();
+            } else {
+                this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+            }
+        }
+
+        hitTestNode(x: number, y: number): string | number | null {
+            // Delegate to RenderSystem's sprites via basic hit logic or pass to RenderSystem if complex
+            // For now, duplicate basic logic here or move hit logic to RenderSystem?
+            // Let's implement hit logic here using camera transform and detail level
+            const t = this.cameraSystem.getWorldTransform();
+            const wx = (x - t.x) / t.scale;
+            const wy = (y - t.y) / t.scale;
+            
+            const level = this.cameraSystem.getCurrentZoomLevelDef();
+            const detail = level.detail;
+            const hitPadding = NODE_HIT_RADII.PADDING;
+            
+            for (let i = this.graphData.nodes.length - 1; i >= 0; i--) {
+                const node = this.graphData.nodes[i];
+                const dx = wx - node.x;
+                const dy = wy - node.y;
+                
+                let isHit = false;
+                if (detail <= 3) {
+                    const baseRadius = detail === 1 ? NODE_HIT_RADII.HEAT : (detail === 2 ? NODE_HIT_RADII.DOTS : NODE_HIT_RADII.BADGES);
+                    const radius = baseRadius + hitPadding;
+                    if (dx * dx + dy * dy <= radius * radius) isHit = true;
+                } else if (detail === 4) {
+                    const { w, h } = CARD_DIMENSIONS.MINI;
+                    const hw = w / 2 + hitPadding;
+                    const hh = h / 2 + hitPadding;
+                    if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) isHit = true;
+                } else {
+                    const { w, h } = CARD_DIMENSIONS.FULL;
+                    const hw = w / 2 + hitPadding;
+                    const hh = h / 2 + hitPadding;
+                    if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) isHit = true;
+                }
+                if (isHit) return node.id;
+            }
+            return null;
+        }
+        
+        handleStoreSelectionChange(nodeId: string | number | null) {
+            this.cameraSystem.trackNode(nodeId);
+            this.renderSystem.updateSelectionState(
+                nodeId, 
+                useGraphStore.getState().hoveredNodeId, 
+                this.graphData.nodes, 
+                this.graphData.edges
+            );
+        }
+
+        handleStoreHoverChange(nodeId: string | number | null) {
+            this.renderSystem.updateSelectionState(
+                useGraphStore.getState().selectedNodeId, 
+                nodeId, 
+                this.graphData.nodes, 
+                this.graphData.edges
+            );
+        }
+        
+        zoomIn() { this.cameraSystem.zoomIn(); }
+        zoomOut() { this.cameraSystem.zoomOut(); }
+        fitView() { this.cameraSystem.fitView(); }
+        panTo(x: number, y: number) { this.cameraSystem.panTo(x, y); }
+        getCurrentZoomLevelDef(): ZoomLevelDef { return this.cameraSystem.getCurrentZoomLevelDef(); }
+        getWorldTransform() { return this.cameraSystem.getWorldTransform(); }
+        get currentZoom() { return this.cameraSystem.currentZoom; }
+        get computedGroups() { return this.groupSystem.computedGroups; }
+        isNodeFocusedByIndex(index: number) {
+            return this.renderSystem.isNodeFocused(index);
+        }
+
+        destroy() {
+            this.isDestroyed = true;
+            if (this.isInitialized) {
+                this.app.destroy(true, { children: true });
+            }
+        }
+    }
+approved: false
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: undone
+id: 103

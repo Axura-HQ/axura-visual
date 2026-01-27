@@ -85,6 +85,9 @@ export class GraphEngine {
             const n = this.graphData.nodes.find(node => node.id === id);
             return n ? { x: n.x, y: n.y } : undefined;
         });
+
+        // Register all nodes getter for bounds tracking
+        this.cameraSystem.registerAllNodesGetter(() => this.graphData.nodes);
     }
     
     async init(data: GraphData) {
@@ -293,6 +296,9 @@ export class GraphEngine {
     zoomIn() { this.cameraSystem.zoomIn(); }
     zoomOut() { this.cameraSystem.zoomOut(); }
     fitView() { this.cameraSystem.fitView(); }
+    fitToFocusedNode(nodeId: string | number) { 
+        this.cameraSystem.fitToFocusedNode(nodeId, this.graphData.nodes, this.graphData.edges); 
+    }
     panTo(x: number, y: number) { this.cameraSystem.panTo(x, y); }
     getCurrentZoomLevelDef(): ZoomLevelDef { return this.cameraSystem.getCurrentZoomLevelDef(); }
     getWorldTransform() { return this.cameraSystem.getWorldTransform(); }

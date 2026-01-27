@@ -41,6 +41,7 @@ interface GraphState {
   zoomIn: () => void;
   zoomOut: () => void;
   fitView: () => void;
+  fitToFocusedNode: () => void;
 }
 
 export const useGraphStore = create<GraphState>((set, get) => ({
@@ -171,5 +172,12 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   fitView: () => {
     const engine = get().engine;
     if (engine) engine.fitView();
+  },
+  
+  fitToFocusedNode: () => {
+    const { engine, selectedNodeId } = get();
+    if (engine && selectedNodeId) {
+      engine.fitToFocusedNode(selectedNodeId);
+    }
   }
 }));

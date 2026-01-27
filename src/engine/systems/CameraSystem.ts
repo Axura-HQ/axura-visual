@@ -12,10 +12,12 @@ export class CameraSystem {
     lastLevelName = '';
 
     trackingNodeId: string | number | null = null;
+    trackingBounds: { nodeIds: (string | number)[], edges: any[] } | null = null;
 
     // GSAP Ticker reference for tracking
     private tickListener: ((time: number, deltaTime: number, frame: number) => void) | null = null;
     private getNodePos: ((id: string | number) => {x: number, y: number} | undefined) | null = null;
+    private getAllNodes: (() => any[]) | null = null;
 
     constructor(app: PIXI.Application, worldContainer: PIXI.Container) {
         this.app = app;
@@ -85,6 +87,48 @@ export class CameraSystem {
         });
     }
 
+    fitToFocusedNode(nodeId: string | number, nodes: any[], edges: any[]) {
+        // Find the focused node
+        const focusedNode = nodes.find(n => n.id === nodeId);
+        if (!focusedNode) return;
+
+        this.stopTracking();
+
+        // Find all connected node indices and IDs
+        const connectedIndices = new Set<number>();
+        const focusedIndex = nodes.findIndex(n => n.id === nodeId);
+        
+        edges.forEach(edge => {
+            if (edge.source === focusedIndex) {
+                connectedIndices.add(edge.target);
+            }
+            if (edge.target === focusedIndex) {
+                connectedIndices.add(edge.source);
+            }
+        });
+
+        // Collect all node IDs to track (focused + connected)
+        const nodeIdsToTrack: (string | number)[] = [nodeId];
+        connectedIndices.forEach(idx => {
+            const node = nodes[idx];
+            if (node) {
+                nodeIdsToTrack.push(node.id);
+            }
+        });
+
+        // Set up bounds tracking with the node IDs
+        this.trackingBounds = {
+            nodeIds: nodeIdsToTrack,
+            edges: edges
+        };
+
+        // Start the tracking ticker if not already running
+        if (!this.tickListener) {
+            this.tickListener = this.updateTracking.bind(this);
+            gsap.ticker.add(this.tickListener);
+        }
+    }
+
     panTo(x: number, y: number) {
         this.stopTracking();
         const centerX = this.app.screen.width / 2;
@@ -120,6 +164,7 @@ export class CameraSystem {
 
     stopTracking() {
         this.trackingNodeId = null;
+        this.trackingBounds = null;
         if (this.tickListener) {
             gsap.ticker.remove(this.tickListener);
             this.tickListener = null;
@@ -130,23 +175,84 @@ export class CameraSystem {
         this.getNodePos = fn;
     }
 
+    registerAllNodesGetter(fn: () => any[]) {
+        this.getAllNodes = fn;
+    }
+
     private updateTracking() {
-        if (!this.trackingNodeId || !this.getNodePos) return;
-        
-        const pos = this.getNodePos(this.trackingNodeId);
-        if (pos) {
+        // Track bounds (fit to area with connected nodes)
+        if (this.trackingBounds && this.getAllNodes) {
+            const allNodes = this.getAllNodes();
+            const { nodeIds } = this.trackingBounds;
+
+            // Calculate current bounds
+            let minX = Infinity, maxX = -Infinity;
+            let minY = Infinity, maxY = -Infinity;
+            let foundAny = false;
+
+            nodeIds.forEach(id => {
+                const node = allNodes.find(n => n.id === id);
+                if (node) {
+                    foundAny = true;
+                    minX = Math.min(minX, node.x);
+                    maxX = Math.max(maxX, node.x);
+                    minY = Math.min(minY, node.y);
+                    maxY = Math.max(maxY, node.y);
+                }
+            });
+
+            if (!foundAny) return;
+
+            // Add padding
+            const padding = 200;
+            minX -= padding;
+            maxX += padding;
+            minY -= padding;
+            maxY += padding;
+
+            const boundsWidth = maxX - minX;
+            const boundsHeight = maxY - minY;
+            const centerWorldX = (minX + maxX) / 2;
+            const centerWorldY = (minY + maxY) / 2;
+
+            // Calculate target zoom
             const screenW = this.app.screen.width;
             const screenH = this.app.screen.height;
-            const targetWCX = (screenW / 2) - pos.x * this.currentZoom;
-            const targetWCY = (screenH / 2) - pos.y * this.currentZoom;
+            const viewportMargin = 0.8;
+            const targetZoomX = (screenW * viewportMargin) / boundsWidth;
+            const targetZoomY = (screenH * viewportMargin) / boundsHeight;
+            const targetZoom = Math.max(0.1, Math.min(5, Math.min(targetZoomX, targetZoomY)));
 
-            // Smooth follow using GSAP set for immediate but smoothed via render loop usually, 
-            // but here we use a simple lerp inside the ticker for the camera position itself
-            // OR we use a quick setter. Since this is the ticker, we manually interpolate slightly
-            // for that 'camera lag' feel, or lock it.
-            const lerp = 0.1;
+            // Calculate target position
+            const centerX = screenW / 2;
+            const centerY = screenH / 2;
+            const targetWCX = centerX - centerWorldX * targetZoom;
+            const targetWCY = centerY - centerWorldY * targetZoom;
+
+            // Smooth lerp for both position and zoom
+            const lerp = 0.08;
+            this.currentZoom += (targetZoom - this.currentZoom) * lerp;
+            this.worldContainer.scale.set(this.currentZoom);
             this.worldContainer.x += (targetWCX - this.worldContainer.x) * lerp;
             this.worldContainer.y += (targetWCY - this.worldContainer.y) * lerp;
+            this.syncZoomLevel();
+            
+            return;
+        }
+
+        // Track single node (original behavior)
+        if (this.trackingNodeId && this.getNodePos) {
+            const pos = this.getNodePos(this.trackingNodeId);
+            if (pos) {
+                const screenW = this.app.screen.width;
+                const screenH = this.app.screen.height;
+                const targetWCX = (screenW / 2) - pos.x * this.currentZoom;
+                const targetWCY = (screenH / 2) - pos.y * this.currentZoom;
+
+                const lerp = 0.1;
+                this.worldContainer.x += (targetWCX - this.worldContainer.x) * lerp;
+                this.worldContainer.y += (targetWCY - this.worldContainer.y) * lerp;
+            }
         }
     }
 
