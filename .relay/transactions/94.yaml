@@ -1,0 +1,805 @@
+uuid: 4f9e1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b
+projectId: quackgraph-visual
+createdAt: '2026-01-27T02:03:11.496Z'
+gitCommitMsg: >-
+  fix: "stabilize tunnel vision vignette and camera tracking"
+
+  - Replaced CSS radial-gradient variables with hardware-accelerated
+  translate3d. - Fixed camera jitter by preventing zoom pivot fighting with node
+  tracking. - Ensured vignette works in PIXI rendering mode. - Increased
+  tracking lerp speed for snappier focus.
+promptSummary: >-
+  Fixed instability of the Tunnel Vision (vignette) feature by moving logic to
+  hardware-accelerated transforms and resolving camera zoom/tracking conflicts.
+reasoning:
+  - >-
+    To improve the stability and accuracy of the "Tunnel Vision" (vignette)
+    feature, I will optimize the rendering strategy for the vignette effect and
+    resolve a conflict between the camera's zoom animation and node tracking.
+  - '### Key Improvements:'
+  - >-
+    1.  **Vignette Performance**: Replaced the expensive CSS `radial-gradient`
+    variable updates with a `transform: translate3d` approach using a fixed-size
+    element and a massive `box-shadow`. This moves the vignette to the GPU
+    compositor for buttery smooth tracking.
+  - >-
+    2.  **Camera Stability**: Modified `CameraSystem` to prevent fighting
+    between zoom animations and node tracking. When a node is being tracked, the
+    zoom animation now only manages the scale, letting the frame-by-frame
+    tracking logic handle the centering.
+  - >-
+    3.  **Pixi Mode Fix**: Fixed a bug where the vignette logic was skipped
+    entirely when the rendering engine was set to "GPU / PIXI" mode.
+  - >-
+    4.  **Snappier Tracking**: Increased the tracking lerp speed slightly for a
+    more responsive feel when Tunnel Vision is active.
+operations:
+  - type: write
+    path: src/index.css
+    content: |
+      <<<<<<< SEARCH
+      .blinders-vignette {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: 30; /* Above canvas/overlay (0-10), below UI (40-50) */
+        opacity: 0;
+        transition: opacity 0.4s ease-out;
+        /* Stronger black gradient for clear visibility */
+        background: radial-gradient(
+            circle at var(--focus-x, 50%) var(--focus-y, 50%),
+            transparent 150px,
+            rgba(0, 0, 0, 0.6) 300px,
+            rgba(5, 5, 10, 0.98) 100%
+        );
+        will-change: background-position; /* Optimize repaint */
+      }
+      =======
+      .blinders-vignette {
+        position: absolute;
+        top: 0;
+        left: 0;
+        /* Fixed size for the hole/focus area */
+        width: 500px;
+        height: 500px;
+        /* Center the element so translate3d(x,y) puts the hole at x,y exactly */
+        margin-left: -250px;
+        margin-top: -250px;
+        pointer-events: none;
+        z-index: 30; /* Above canvas/overlay (0-10), below UI (40-50) */
+        opacity: 0;
+        transition: opacity 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+        
+        /* The hole with a soft, natural edge */
+        background: radial-gradient(
+            circle at center,
+            transparent 0%,
+            transparent 100px,
+            rgba(5, 5, 10, 0.4) 180px,
+            rgba(5, 5, 10, 0.98) 250px
+        );
+        
+        /* Infinite darkness surrounding the hole using box-shadow */
+        box-shadow: 0 0 0 500vmax rgba(5, 5, 10, 0.98);
+        border-radius: 50%;
+        
+        will-change: transform;
+        transform: translate3d(50vw, 50vh, 0); /* Default center */
+      }
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/engine/systems/CameraSystem.ts
+    content: >
+      --- src/engine/systems/CameraSystem.ts
+
+      +++ src/engine/systems/CameraSystem.ts
+
+      @@ ... @@
+           setZoom(zoom: number, centerX = this.app.screen.width / 2, centerY = this.app.screen.height / 2) {
+               const newZoom = Math.max(0.1, Math.min(5, zoom));
+               if (Math.abs(newZoom - this.currentZoom) < 0.001) return;
+       
+               // Determine pivot point in world space
+               const worldPointX = (centerX - this.worldContainer.x) / this.currentZoom;
+               const worldPointY = (centerY - this.worldContainer.y) / this.currentZoom;
+       
+      -        // Stop tracking if manually zooming (optional preference, but
+      cleaner)
+
+      -        if (this.trackingNodeId) {
+
+      -             this.trackingNodeId = null;
+
+      -        }
+
+      -
+               // Kill any existing zoom tweens to avoid conflicts
+               gsap.killTweensOf(this, 'currentZoom');
+       
+               gsap.to(this, {
+                   currentZoom: newZoom,
+                   duration: 0.6,
+                   ease: "power2.out",
+                   onUpdate: () => {
+                       this.worldContainer.scale.set(this.currentZoom);
+      -                this.worldContainer.x = centerX - worldPointX *
+      this.currentZoom;
+
+      -                this.worldContainer.y = centerY - worldPointY *
+      this.currentZoom;
+
+      +                
+
+      +                // If tracking a node, we let the update() loop handle
+      centering.
+
+      +                // We only apply the zoom pivot logic if the camera is
+      free.
+
+      +                if (this.trackingNodeId === null) {
+
+      +                    this.worldContainer.x = centerX - worldPointX *
+      this.currentZoom;
+
+      +                    this.worldContainer.y = centerY - worldPointY *
+      this.currentZoom;
+
+      +                }
+                       this.syncZoomLevel();
+                   }
+               });
+      @@ ... @@
+                       const targetWCY = (screenH / 2) - pos.y * this.currentZoom;
+       
+      -                // Simple lerp is fine for continuous tracking
+
+      -                const lerp = 0.1;
+
+      +                // Snappier tracking (increased from 0.1 to 0.15) for
+      Tunnel Vision stability
+
+      +                const lerp = 0.15;
+                       this.worldContainer.x += (targetWCX - this.worldContainer.x) * lerp;
+    patchStrategy: standard-diff
+  - type: write
+    path: src/components/WorkforceGraph.tsx
+    content: >
+      --- src/components/WorkforceGraph.tsx
+
+      +++ src/components/WorkforceGraph.tsx
+
+      @@ ... @@
+
+      -            // If Pixi mode is active, hide the entire overlay layer
+
+      -            if (renderMode === 'pixi') {
+
+      -                overlayRef.current.style.display = 'none';
+
+      -                return;
+
+      -            }
+
+      -            overlayRef.current.style.display = 'block';
+
+      -            
+
+      +            const t = engine.getWorldTransform();
+
+      +            const { selectedNodeId: selectedId } =
+      useGraphStore.getState();
+
+      +            const currentNodes = engine.graphData.nodes;
+
+      +
+
+      +            // 1. Vignette Tracking (Run even in PIXI mode)
+
+      +            if (vignetteRef.current && selectedId) {
+
+      +                const selectedNode = currentNodes.find(n => n.id ===
+      selectedId);
+
+      +                if (selectedNode) {
+
+      +                    const screenX = selectedNode.x * t.scale + t.x;
+
+      +                    const screenY = selectedNode.y * t.scale + t.y;
+
+      +                    // Use translate3d for GPU-accelerated vignette
+      following
+
+      +                    vignetteRef.current.style.transform =
+      `translate3d(${screenX}px, ${screenY}px, 0)`;
+
+      +                }
+
+      +            }
+
+      +
+
+      +            // 2. Overlay Visibility & Sync
+
+      +            if (renderMode === 'pixi') {
+
+      +                overlayRef.current.style.display = 'none';
+
+      +                return; // Early return for pixi mode after updating
+      vignette
+
+      +            }
+
+      +
+
+      +            overlayRef.current.style.display = 'block';
+                   overlayRef.current.style.opacity = (showMini || showFull) ? '1' : '0';
+      -            
+
+      -            // Direct DOM manipulation for performance
+
+      -            const mini =
+      overlayRef.current.querySelector('#mini-overlay') as HTMLElement;
+
+      -            const full =
+      overlayRef.current.querySelector('#full-overlay') as HTMLElement;
+
+      -            if (mini) mini.style.display = showMini ? 'block' : 'none';
+
+      -            if (full) full.style.display = showFull ? 'block' : 'none';
+
+      -
+
+      -            const t = engine.getWorldTransform();
+                   overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
+       
+      -            // Access state directly for performance in tick loop
+
+      -            const tickState = useGraphStore.getState();
+
+      -            const isTunnel = tickState.isTunnelVisionEnabled;
+
+      -            const selectedId = tickState.selectedNodeId;
+
+      -
+
+      -            if (vignetteRef.current) {
+
+      -                if (isTunnel && selectedId) {
+
+      -                    // The active class is now managed by useEffect, but
+      we still update position here
+
+      -                    const selectedNode = currentNodes.find(n => n.id ===
+      selectedId);
+
+      -                    if (selectedNode) {
+
+      -                        const screenX = selectedNode.x * t.scale + t.x;
+
+      -                        const screenY = selectedNode.y * t.scale + t.y;
+
+      -                       
+      vignetteRef.current.style.setProperty('--focus-x', `${screenX}px`);
+
+      -                       
+      vignetteRef.current.style.setProperty('--focus-y', `${screenY}px`);
+
+      -                    }
+
+      -                }
+
+      -            }
+
+      -
+
+      -            // Sync positions for visible nodes
+
+      +            // Detail level toggles
+
+      +            const mini =
+      overlayRef.current.querySelector('#mini-overlay') as HTMLElement;
+
+      +            const full =
+      overlayRef.current.querySelector('#full-overlay') as HTMLElement;
+
+      +            if (mini) mini.style.display = showMini ? 'block' : 'none';
+
+      +            if (full) full.style.display = showFull ? 'block' : 'none';
+
+      +
+
+      +            // Sync React node positions
+                   currentNodes.forEach((node, index) => {
+      @@ ... @@
+
+      -            <div 
+
+      -                ref={vignetteRef} 
+
+      -                className="blinders-vignette"
+
+      -                style={{
+
+      -                    '--focus-x': '50%',
+
+      -                    '--focus-y': '50%'
+
+      -                } as React.CSSProperties} 
+
+      -            />
+
+      +            <div ref={vignetteRef} className="blinders-vignette" />
+    patchStrategy: standard-diff
+snapshot:
+  src/engine/systems/CameraSystem.ts: |-
+    import * as PIXI from 'pixi.js';
+    import gsap from 'gsap';
+    import { ZoomLevelDef } from '../../types';
+    import { ZOOM_LEVELS } from '../../utils/constants';
+    import { useGraphStore } from '../../store/graphStore';
+
+    export class CameraSystem {
+        public worldContainer: PIXI.Container;
+        private app: PIXI.Application;
+
+        currentZoom: number = 0.5;
+        lastLevelName = '';
+
+        trackingNodeId: string | number | null = null;
+
+        // Exposed for input system to manipulate directly if needed (e.g. edge panning)
+        velocity = { x: 0, y: 0 };
+        private friction = 0.9;
+
+        constructor(app: PIXI.Application, worldContainer: PIXI.Container) {
+            this.app = app;
+            this.worldContainer = worldContainer;
+        }
+
+        init() {
+            // Initial set
+            this.worldContainer.scale.set(0.5);
+            this.worldContainer.x = this.app.screen.width / 2;
+            this.worldContainer.y = this.app.screen.height / 2;
+            this.currentZoom = 0.5;
+            this.velocity = { x: 0, y: 0 };
+        }
+
+        setZoom(zoom: number, centerX = this.app.screen.width / 2, centerY = this.app.screen.height / 2) {
+            const newZoom = Math.max(0.1, Math.min(5, zoom));
+            if (Math.abs(newZoom - this.currentZoom) < 0.001) return;
+
+            // Determine pivot point in world space
+            const worldPointX = (centerX - this.worldContainer.x) / this.currentZoom;
+            const worldPointY = (centerY - this.worldContainer.y) / this.currentZoom;
+
+            // Stop tracking if manually zooming (optional preference, but cleaner)
+            if (this.trackingNodeId) {
+                 this.trackingNodeId = null;
+            }
+
+            // Kill any existing zoom tweens to avoid conflicts
+            gsap.killTweensOf(this, 'currentZoom');
+
+            gsap.to(this, {
+                currentZoom: newZoom,
+                duration: 0.6,
+                ease: "power2.out",
+                onUpdate: () => {
+                    this.worldContainer.scale.set(this.currentZoom);
+                    this.worldContainer.x = centerX - worldPointX * this.currentZoom;
+                    this.worldContainer.y = centerY - worldPointY * this.currentZoom;
+                    this.syncZoomLevel();
+                }
+            });
+        }
+
+        zoomIn() { this.setZoom(this.currentZoom * 1.5); }
+        zoomOut() { this.setZoom(this.currentZoom * 0.7); }
+
+        fitView() {
+            // Reset zoom and center at (0,0) world coordinates
+            this.trackingNodeId = null;
+            const centerX = this.app.screen.width / 2;
+            const centerY = this.app.screen.height / 2;
+
+            // Parallel animations for zoom and position
+            gsap.to(this, {
+                currentZoom: 0.5,
+                duration: 0.8,
+                ease: "power2.inOut",
+                onUpdate: () => {
+                    this.worldContainer.scale.set(this.currentZoom);
+                    this.syncZoomLevel();
+                }
+            });
+
+            gsap.to(this.worldContainer, {
+                x: centerX,
+                y: centerY,
+                duration: 0.8,
+                ease: "power2.inOut"
+            });
+        }
+
+        panTo(x: number, y: number) {
+            this.trackingNodeId = null;
+            const centerX = this.app.screen.width / 2;
+            const centerY = this.app.screen.height / 2;
+
+            const targetX = centerX - x * this.currentZoom;
+            const targetY = centerY - y * this.currentZoom;
+
+            gsap.to(this.worldContainer, {
+                x: targetX,
+                y: targetY,
+                duration: 0.8,
+                ease: "power2.out"
+            });
+        }
+
+        trackNode(nodeId: string | number | null) {
+            if (nodeId !== null) {
+                this.velocity = { x: 0, y: 0 };
+                // Kill manual pan tweens
+                gsap.killTweensOf(this.worldContainer);
+                // Also kill zoom tweens if they are interfering with position, 
+                // though usually we want to keep zoom animation running.
+                // We just ensure we are strictly following now.
+            }
+            this.trackingNodeId = nodeId;
+        }
+
+        pan(dx: number, dy: number) {
+            if (dx === 0 && dy === 0) return;
+            this.trackingNodeId = null;
+            // Kill automated movements
+            gsap.killTweensOf(this.worldContainer);
+
+            this.worldContainer.x += dx;
+            this.worldContainer.y += dy;
+            this.velocity = { x: 0, y: 0 };
+        }
+
+        update(_dt: number = 1, getNodePosition?: (id: string | number) => {x: number, y: number} | undefined) {
+            // 1. Tracking Logic
+            if (this.trackingNodeId !== null && getNodePosition) {
+                const pos = getNodePosition(this.trackingNodeId);
+                if (pos) {
+                    const screenW = this.app.screen.width;
+                    const screenH = this.app.screen.height;
+
+                    const targetWCX = (screenW / 2) - pos.x * this.currentZoom;
+                    const targetWCY = (screenH / 2) - pos.y * this.currentZoom;
+
+                    // Smooth follow using GSAP ticker or simple lerp here
+                    // Simple lerp is fine for continuous tracking
+                    const lerp = 0.1;
+                    this.worldContainer.x += (targetWCX - this.worldContainer.x) * lerp;
+                    this.worldContainer.y += (targetWCY - this.worldContainer.y) * lerp;
+                }
+            }
+            // 2. Momentum / Edge Panning (if velocity exists from input system)
+            else {
+                 if (Math.abs(this.velocity.x) > 0.1 || Math.abs(this.velocity.y) > 0.1) {
+                    this.worldContainer.x += this.velocity.x;
+                    this.worldContainer.y += this.velocity.y;
+
+                    this.velocity.x *= this.friction;
+                    this.velocity.y *= this.friction;
+                }
+            }
+        }
+
+        getCurrentZoomLevelDef(): ZoomLevelDef {
+            for (const def of Object.values(ZOOM_LEVELS)) {
+                if (this.currentZoom >= def.min && this.currentZoom < def.max) {
+                    return def;
+                }
+            }
+            return ZOOM_LEVELS.CARDS_FULL;
+        }
+        
+        syncZoomLevel() {
+            const currentLevelDef = this.getCurrentZoomLevelDef();
+            if (currentLevelDef.name !== this.lastLevelName) {
+                this.lastLevelName = currentLevelDef.name;
+                useGraphStore.getState().setZoomLevel(this.currentZoom);
+            }
+        }
+        
+        getWorldTransform() {
+            return { x: this.worldContainer.x, y: this.worldContainer.y, scale: this.worldContainer.scale.x };
+        }
+    }
+  src/index.css: |-
+    @tailwind base;
+    @tailwind components;
+    @tailwind utilities;
+
+    html, body, #root {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background-color: #0a0c0f;
+    }
+
+    canvas {
+      display: block;
+    }
+
+    .blinders-vignette {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 30; /* Above canvas/overlay (0-10), below UI (40-50) */
+      opacity: 0;
+      transition: opacity 0.4s ease-out;
+      /* Stronger black gradient for clear visibility */
+      background: radial-gradient(
+          circle at var(--focus-x, 50%) var(--focus-y, 50%),
+          transparent 150px,
+          rgba(0, 0, 0, 0.6) 300px,
+          rgba(5, 5, 10, 0.98) 100%
+      );
+      will-change: background-position; /* Optimize repaint */
+    }
+
+    .blinders-vignette.active {
+      opacity: 1;
+    }
+  src/components/WorkforceGraph.tsx: >-
+    import React, { useEffect, useRef, useCallback } from 'react';
+
+    import { GraphEngine } from '../engine/GraphEngine';
+
+    import { ZoomControls } from './ZoomControls';
+
+    import { GraphControls } from './GraphControls';
+
+    import { DevTools } from './DevTools';
+
+    import { GraphData } from '../types';
+
+    import { Minimap } from './Minimap';
+
+    import { useGraphStore } from '../store/graphStore';
+
+    import { GraphOverlay } from './GraphOverlay';
+
+
+    export interface WorkforceGraphProps {
+        data: GraphData;
+        className?: string;
+        showUI?: boolean;
+    }
+
+
+    export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data,
+    className, showUI = true }) => {
+        const containerRef = useRef<HTMLDivElement>(null);
+        const engineRef = useRef<GraphEngine | null>(null);
+        const overlayRef = useRef<HTMLDivElement>(null);
+        const vignetteRef = useRef<HTMLDivElement>(null);
+        const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
+        
+        const [visibleNodes, setVisibleNodes] = React.useState<typeof data.nodes>([]);
+        const lastFilterTime = useRef(0);
+        const prevVisibleIds = useRef<string>('');
+
+        const setEngine = useGraphStore(state => state.setEngine);
+        const setData = useGraphStore(state => state.setData);
+
+        // Reactive State for Vignette Stability
+        // We subscribe here so the component reacts immediately to UI changes
+        const isTunnelVisionEnabled = useGraphStore(state => state.isTunnelVisionEnabled);
+        const selectedNodeId = useGraphStore(state => state.selectedNodeId);
+
+        useEffect(() => {
+            setData(data);
+        }, [data, setData]);
+
+        useEffect(() => {
+            if (!containerRef.current) return;
+            
+            const engine = new GraphEngine(containerRef.current);
+            engine.init(data);
+            engine.setGroupingEnabled(useGraphStore.getState().isGroupingEnabled);
+            engineRef.current = engine;
+            setEngine(engine);
+
+            engine.onTick = () => {
+                if (!overlayRef.current) return;
+                const level = engine.getCurrentZoomLevelDef();
+                const detail = level.detail;
+                const renderMode = useGraphStore.getState().renderMode;
+
+                // Viewport Culling for React Components
+                // We only calculate this if we are in React mode and at a zoom level where cards are visible
+                const showMini = detail === 4;
+                const showFull = detail === 5;
+                const shouldRenderOverlay = renderMode === 'react' && (showMini || showFull);
+
+                const currentNodes = engine.graphData.nodes;
+
+                if (shouldRenderOverlay) {
+                    const now = Date.now();
+                    // Throttle the bounding box calculation and state update
+                    if (now - lastFilterTime.current > 100) {
+                        lastFilterTime.current = now;
+                        
+                        const t = engine.getWorldTransform();
+                        const screenW = containerRef.current?.clientWidth || window.innerWidth;
+                        const screenH = containerRef.current?.clientHeight || window.innerHeight;
+                        
+                        // Add padding to prevent pop-in during panning (in world units)
+                        const padding = 600; 
+                        const worldLeft = (-t.x - padding) / t.scale;
+                        const worldTop = (-t.y - padding) / t.scale;
+                        const worldRight = (screenW - t.x + padding) / t.scale;
+                        const worldBottom = (screenH - t.y + padding) / t.scale;
+
+                        const nextVisibleNodes = currentNodes.filter(n => 
+                            n.x >= worldLeft && n.x <= worldRight &&
+                            n.y >= worldTop && n.y <= worldBottom
+                        );
+
+                        // Sort to ensure stable key generation if needed, but ID string check is enough
+                        const ids = nextVisibleNodes.map(n => n.id).sort().join(',');
+                        if (ids !== prevVisibleIds.current) {
+                            prevVisibleIds.current = ids;
+                            setVisibleNodes(nextVisibleNodes);
+                        }
+                    }
+                } else {
+                    // If overlay is hidden or using Pixi render mode, clear React nodes to save memory
+                    if (prevVisibleIds.current !== '') {
+                        prevVisibleIds.current = '';
+                        setVisibleNodes([]);
+                    }
+                }
+                
+                // If Pixi mode is active, hide the entire overlay layer
+                if (renderMode === 'pixi') {
+                    overlayRef.current.style.display = 'none';
+                    return;
+                }
+                overlayRef.current.style.display = 'block';
+                
+                overlayRef.current.style.opacity = (showMini || showFull) ? '1' : '0';
+                
+                // Direct DOM manipulation for performance
+                const mini = overlayRef.current.querySelector('#mini-overlay') as HTMLElement;
+                const full = overlayRef.current.querySelector('#full-overlay') as HTMLElement;
+                if (mini) mini.style.display = showMini ? 'block' : 'none';
+                if (full) full.style.display = showFull ? 'block' : 'none';
+
+                const t = engine.getWorldTransform();
+                overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
+
+                // Access state directly for performance in tick loop
+                const tickState = useGraphStore.getState();
+                const isTunnel = tickState.isTunnelVisionEnabled;
+                const selectedId = tickState.selectedNodeId;
+
+                if (vignetteRef.current) {
+                    if (isTunnel && selectedId) {
+                        // The active class is now managed by useEffect, but we still update position here
+                        const selectedNode = currentNodes.find(n => n.id === selectedId);
+                        if (selectedNode) {
+                            const screenX = selectedNode.x * t.scale + t.x;
+                            const screenY = selectedNode.y * t.scale + t.y;
+                            vignetteRef.current.style.setProperty('--focus-x', `${screenX}px`);
+                            vignetteRef.current.style.setProperty('--focus-y', `${screenY}px`);
+                        }
+                    }
+                }
+
+                // Sync positions for visible nodes
+                currentNodes.forEach((node, index) => {
+                    const refs = nodeRefsMap.current.get(node.id);
+                    if (refs && (refs.mini || refs.full)) {
+                        const transform = `translate(${node.x}px, ${node.y}px)`;
+
+                        let opacity = '0.15';
+                        // Base visibility logic: Highlight connected nodes, dim others
+                        const isFocused = engine.isNodeFocusedByIndex(index);
+                        opacity = isFocused ? '1' : '0.2'; // Slightly brighter dim to allow vignette to do the work
+
+                        if (refs.mini) {
+                            refs.mini.style.transform = transform;
+                            refs.mini.style.opacity = opacity;
+                        }
+                        if (refs.full) {
+                            refs.full.style.transform = transform;
+                            refs.full.style.opacity = opacity;
+                        }
+                    }
+                });
+            };
+            
+            const hint = document.getElementById('focus-hint');
+            if (hint) {
+                hint.style.opacity = '1';
+                setTimeout(() => { if(hint) hint.style.opacity = '0'; }, 3000);
+            }
+
+            return () => {
+                engine.onTick = null;
+                setEngine(null);
+                engine.destroy();
+                engineRef.current = null;
+            };
+        }, []);
+
+        // Dedicated Effect for Vignette State Stability
+        // This ensures that even if the engine tick is busy or delayed, the UI state is respected immediately.
+        useEffect(() => {
+            if (!vignetteRef.current) return;
+
+            if (isTunnelVisionEnabled && selectedNodeId) {
+                vignetteRef.current.classList.add('active');
+            } else {
+                vignetteRef.current.classList.remove('active');
+            }
+        }, [isTunnelVisionEnabled, selectedNodeId]);
+
+        const setNodeRef = useCallback((id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => {
+            const existing = nodeRefsMap.current.get(id) || { mini: null, full: null };
+            if (type === 'mini') existing.mini = el;
+            else existing.full = el;
+            
+            if (!existing.mini && !existing.full) {
+                nodeRefsMap.current.delete(id);
+            } else {
+                nodeRefsMap.current.set(id, existing);
+            }
+        }, []);
+
+        return (
+            <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono touch-none">
+                <div ref={containerRef} className={`w-full h-full absolute inset-0 ${className || ''}`} />
+                
+                <GraphOverlay 
+                    ref={overlayRef} 
+                    nodes={visibleNodes} 
+                    setNodeRef={setNodeRef} 
+                />
+                
+                <div 
+                    ref={vignetteRef} 
+                    className="blinders-vignette"
+                    style={{
+                        '--focus-x': '50%',
+                        '--focus-y': '50%'
+                    } as React.CSSProperties} 
+                />
+
+                {showUI && (
+                    <>
+                        <GraphControls />
+                        <ZoomControls />
+                        <DevTools />
+                    </>
+                )}
+                <Minimap />
+            </div>
+        );
+    };
+approved: false
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: undone
+id: 94

@@ -16,6 +16,9 @@ export class CameraSystem {
     // Exposed for input system to manipulate directly if needed (e.g. edge panning)
     velocity = { x: 0, y: 0 };
     private friction = 0.9;
+    
+    // Configurable tracking tightness (0.1 = smooth/loose, 0.9 = tight/locked)
+    public trackingFactor = 0.1;
 
     constructor(app: PIXI.Application, worldContainer: PIXI.Container) {
         this.app = app;
@@ -140,7 +143,7 @@ export class CameraSystem {
 
                 // Smooth follow using GSAP ticker or simple lerp here
                 // Simple lerp is fine for continuous tracking
-                const lerp = 0.1;
+                const lerp = this.trackingFactor;
                 this.worldContainer.x += (targetWCX - this.worldContainer.x) * lerp;
                 this.worldContainer.y += (targetWCY - this.worldContainer.y) * lerp;
             }

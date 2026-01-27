@@ -63,6 +63,14 @@ export class GraphEngine {
             this.hitTestNode.bind(this)
         );
 
+        // Restore Tunnel Vision state if active
+        if (state.isTunnelVisionEnabled) {
+            this.setTunnelVision(true);
+            if (state.selectedNodeId) {
+                this.cameraSystem.trackNode(state.selectedNodeId);
+            }
+        }
+
         // Navigation Handler (Clicking an arrow guide)
         this.renderSystem.setNavigationHandler((targetId) => {
             // Prevent the tap from being registered as a background click
@@ -208,6 +216,12 @@ export class GraphEngine {
         if (this.groupingField === field) return;
         this.groupingField = field;
         this.updateGroupStructure();
+    }
+
+    setTunnelVision(enabled: boolean) {
+        // When Tunnel Vision is on, we lock the camera tightly to the node
+        // to prevent "swimming" of the vignette
+        this.cameraSystem.trackingFactor = enabled ? 0.9 : 0.1;
     }
 
     setRenderMode(mode: import('../types').RenderMode) {

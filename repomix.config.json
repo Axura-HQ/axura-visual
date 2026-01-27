@@ -30,13 +30,12 @@
   "include": 
     
 [
-  "src/engine/systems/RenderSystem.ts",
-  "src/engine/systems/InputSystem.ts",
+  "src/components/WorkforceGraph.tsx",
+  "src/index.css",
   "src/engine/systems/CameraSystem.ts",
-  "src/engine/GraphEngine.ts",
   "src/store/graphStore.ts",
-  "src/utils/constants.ts",
-  "src/types.ts"
+  "src/engine/GraphEngine.ts",
+  "src/components/controls/GraphInspector.tsx"
 ]
 ,
   "ignore": {

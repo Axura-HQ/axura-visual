@@ -1,3 +1,11 @@
+replace all lerp based with GSAP
+
+=== DONE
+
+vignette funnel should really centered at focused node, even on react or pixi card. currently the feature is not stable
+
+===
+
 single tap/click at focused node on full card detail(react/pixi) LOD, should open ....
 
 ===
