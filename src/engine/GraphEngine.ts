@@ -114,6 +114,9 @@ export class GraphEngine {
         this.app.stage.addChild(this.worldContainer);
         // Ensure overlay is always on top
         this.app.stage.addChild(this.overlayContainer);
+
+        // Explicit resize to ensure mobile viewport is caught immediately
+        this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
         
         this.worldContainer.eventMode = 'static';
         this.overlayContainer.eventMode = 'none'; // Click-through
@@ -153,6 +156,9 @@ export class GraphEngine {
             
             this.onTick?.();
         });
+
+        // Force an initial render so Minimap has content to grab immediately
+        this.app.render();
     }
 
     setData(data: GraphData) {
@@ -164,9 +170,14 @@ export class GraphEngine {
         });
 
         this.renderSystem.setData(data, (id) => {
-            if (!this.inputSystem.isDragging) {
-                useGraphStore.getState().setHoveredNode(id);
+            if (this.inputSystem.isDragging) return;
+            
+            const state = useGraphStore.getState();
+            // If Tunnel Vision is ON and a node is selected, ignore hovers on other nodes
+            if (state.isTunnelVisionEnabled && state.selectedNodeId) {
+                return; 
             }
+            state.setHoveredNode(id);
         });
 
         this.updateGroupStructure();

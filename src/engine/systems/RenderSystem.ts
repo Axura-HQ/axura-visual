@@ -195,6 +195,12 @@ export class RenderSystem {
         badge.visible = false;
         container.addChild(badge);
 
+        // Selection ring (Moved before cards so it renders behind them)
+        const selectionRing = new PIXI.Graphics();
+        selectionRing.label = 'selectionRing';
+        selectionRing.visible = false;
+        container.addChild(selectionRing);
+
         // Level 4: Pixi Mini Card (Hidden by default)
         const miniCard = createPixiMiniCard(node);
         miniCard.label = 'miniCard';
@@ -206,12 +212,6 @@ export class RenderSystem {
         fullCard.label = 'fullCard';
         fullCard.visible = false;
         container.addChild(fullCard);
-
-        // Selection ring
-        const selectionRing = new PIXI.Graphics();
-        selectionRing.label = 'selectionRing';
-        selectionRing.visible = false;
-        container.addChild(selectionRing);
 
         container.on('pointerover', () => {
             onHover(node.id);
