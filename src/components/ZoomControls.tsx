@@ -9,6 +9,7 @@ export const ZoomControls: React.FC = () => {
     const fitToFocusedNode = useGraphStore(state => state.fitToFocusedNode);
     const selectedNodeId = useGraphStore(state => state.selectedNodeId);
     const engine = useGraphStore(state => state.engine);
+    const activePanel = useGraphStore(state => state.activePanel);
 
     const centerButtonClickTimeRef = useRef<number>(0);
     const centerButtonClickCountRef = useRef<number>(0);
@@ -68,38 +69,43 @@ export const ZoomControls: React.FC = () => {
         }, 250);
     };
 
+    // On mobile: Hide controls if a panel is open to prevent overlap with bottom sheet
+    const visibilityClass = activePanel !== 'none' ? 'md:opacity-100 opacity-0 pointer-events-none' : 'opacity-100';
+
     return (
         <>
-            {/* Info Box: Top-Center on Mobile, Bottom-Left on Desktop */}
-            <div className="fixed top-4 left-1/2 -translate-x-1/2 md:translate-x-0 md:top-auto md:bottom-6 md:left-6 md:right-auto bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg transition-all whitespace-nowrap">
-                <div className="text-sm font-bold text-graph-text mb-1 text-center md:text-left">{currentLevelDef.name}</div>
-                <div className="text-[10px] text-graph-muted text-center md:text-left">Detail Level</div>
+            {/* Info Box: Top-Left (Desktop), Top-Center (Mobile) */}
+            <div className={`fixed top-4 left-1/2 -translate-x-1/2 md:left-24 md:translate-x-0 bg-[#0f1217]/80 border border-white/10 rounded-full px-5 py-2 text-graph-teal text-[10px] tracking-widest uppercase backdrop-blur-md z-30 select-none shadow-lg pointer-events-none transition-opacity duration-300 ${visibilityClass}`}>
+                <span className="text-white font-bold mr-2">{currentLevelDef.name}</span>
+                <span className="text-white/40">LEVEL {currentLevelDef.detail}</span>
             </div>
 
-            {/* Zoom Buttons: Bottom-Right on Mobile (larger), Center-Right on Desktop */}
-            <div className="fixed bottom-8 right-4 md:bottom-auto md:top-1/2 md:right-6 md:-translate-y-1/2 bg-graph-panel border border-graph-teal/20 rounded-lg p-2 z-50 backdrop-blur-sm flex flex-col gap-2 shadow-lg transition-all">
-                <button 
-                    onClick={zoomIn}
-                    className="hidden md:flex w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 items-center justify-center"
-                    aria-label="Zoom In"
-                >
-                    +
-                </button>
-                <button 
-                    onClick={zoomOut}
-                    className="hidden md:flex w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 items-center justify-center"
-                    aria-label="Zoom Out"
-                >
-                    −
-                </button>
-                <button 
-                    onClick={handleCenter}
-                    className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
-                    aria-label={selectedNodeId ? "Center Selection (Double-click to fit with connections)" : "Fit View"}
-                    title={selectedNodeId ? "Single-click: Track node\nDouble-click: Fit with connections" : "Fit entire view"}
-                >
-                    ◎
-                </button>
+            {/* Zoom Buttons: Bottom Right Navigation Cluster */}
+            <div className={`pointer-events-auto fixed bottom-24 right-4 md:bottom-8 md:right-8 flex flex-col gap-2 z-30 transition-opacity duration-300 ${visibilityClass}`}>
+                <div className="bg-[#0f1217]/80 backdrop-blur-xl border border-white/10 rounded-xl p-1.5 flex flex-col gap-1 shadow-2xl">
+                    <button 
+                        onClick={zoomIn}
+                        className="w-10 h-10 bg-white/5 hover:bg-white/10 rounded-lg text-white/80 hover:text-white transition-all active:scale-95 flex items-center justify-center text-lg"
+                        aria-label="Zoom In"
+                    >
+                        +
+                    </button>
+                    <button 
+                        onClick={zoomOut}
+                        className="w-10 h-10 bg-white/5 hover:bg-white/10 rounded-lg text-white/80 hover:text-white transition-all active:scale-95 flex items-center justify-center text-lg"
+                        aria-label="Zoom Out"
+                    >
+                        −
+                    </button>
+                    <div className="w-full h-px bg-white/10 my-0.5" />
+                    <button 
+                        onClick={handleCenter}
+                        className="w-10 h-10 bg-graph-teal/10 hover:bg-graph-teal/20 text-graph-teal rounded-lg transition-all active:scale-95 flex items-center justify-center"
+                        aria-label="Fit View"
+                    >
+                        ◎
+                    </button>
+                </div>
             </div>
             
             <div id="focus-hint" className="fixed top-20 left-1/2 -translate-x-1/2 md:top-6 bg-graph-panel border border-graph-amber/30 rounded-lg px-5 py-2.5 text-graph-amber text-[11px] tracking-wider backdrop-blur-sm z-50 opacity-0 transition-opacity duration-300 pointer-events-none whitespace-nowrap">

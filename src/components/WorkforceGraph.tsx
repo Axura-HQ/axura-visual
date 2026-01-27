@@ -277,12 +277,22 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
 
             {showUI && (
                 <>
+                    {/* Main Dock and Panels (Highest Priority) */}
                     <GraphControls />
+                    
+                    {/* Navigation Layer (Fade out when panels open on mobile) */}
                     <ZoomControls />
-                    <DevTools />
+
+                    <div className="fixed top-0 right-0 p-4 z-50 pointer-events-auto">
+                        <DevTools />
+                    </div>
+
+                    {/* Minimap Wrapper - Unified Top-Right Positioning for visibility */}
+                    <div className="fixed z-[100] top-4 right-4 transition-all duration-300">
+                        <Minimap />
+                    </div>
                 </>
             )}
-            <Minimap />
         </div>
     );
 };

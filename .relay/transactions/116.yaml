@@ -1,0 +1,513 @@
+uuid: 181e5b4c-9f32-473d-b485-d72979203924
+projectId: quackgraph-visual
+createdAt: '2026-01-27T10:27:20.771Z'
+gitCommitMsg: 'fix(ui): restore minimap visibility and remove unused imports'
+promptSummary: >-
+  Fixed the missing Minimap issue by changing its wrapper from fixed to absolute
+  inset-0 to preserve positioning context. Removed unused useState import to
+  resolve TypeScript error.
+reasoning:
+  - >-
+    To fix the missing Minimap and the TypeScript error, I will restore the
+    positioning context for the Minimap and clean up the unused import.
+  - '### 1. Fix `src/components/GraphControls.tsx`'
+  - Remove the unused `useState` import.
+  - '### 2. Fix `src/components/WorkforceGraph.tsx`'
+  - >-
+    The Minimap disappeared because the `fixed` wrapper I added likely had no
+    dimensions, causing the absolute-positioned Minimap inside it to collapse or
+    render off-screen.
+  - >-
+    I will change the wrapper to `absolute inset-0 pointer-events-none`. This
+    ensures it covers the entire graph container (preserving the coordinate
+    space for the Minimap) while allowing clicks to pass through to the graph. I
+    will also keep the `z-30` layering and the opacity transition.
+operations:
+  - type: write
+    path: src/components/GraphControls.tsx
+    content: |
+      <<<<<<< SEARCH
+      import React, { useState } from 'react';
+      import { useGraphStore } from '../store/graphStore';
+      import { Settings } from 'lucide-react';
+      =======
+      import React from 'react';
+      import { useGraphStore } from '../store/graphStore';
+      import { Settings } from 'lucide-react';
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/components/WorkforceGraph.tsx
+    content: >
+      --- src/components/WorkforceGraph.tsx
+
+      +++ src/components/WorkforceGraph.tsx
+
+      @@ -206,10 +206,9 @@
+                               <DevTools />
+                           </div>
+       
+      -                    {/* Minimap Wrapper - Positioned Top-Right on Mobile,
+      Bottom-Left on Desktop via CSS in Minimap component usually, 
+
+      -                        but we enforce container positioning here for
+      mobile cohesion */}
+
+      -                    <div className={`fixed z-30 transition-all
+      duration-300 ${useGraphStore((s) => s.activePanel !== 'none') ? 'opacity-0
+      pointer-events-none' : 'opacity-100'}`}>
+
+      +                    {/* Minimap Wrapper: Absolute inset-0 ensures it
+      shares the coordinate space with the graph */}
+
+      +                    <div className={`absolute inset-0 z-30
+      pointer-events-none transition-opacity duration-300 ${useGraphStore((s) =>
+      s.activePanel !== 'none') ? 'opacity-0' : 'opacity-100'}`}>
+                               <Minimap />
+                           </div>
+                       </>
+                   )}
+    patchStrategy: standard-diff
+snapshot:
+  src/components/GraphControls.tsx: |-
+    import React, { useState } from 'react';
+    import { useGraphStore } from '../store/graphStore';
+    import { Settings } from 'lucide-react';
+    import { PhysicsConfig } from '../types';
+    import { GraphInspector } from './controls/GraphInspector';
+    import { FilterPanel } from './controls/FilterPanel';
+    import { Filter } from 'lucide-react';
+
+    export const GraphControls: React.FC = () => {
+        // Global State
+        const activePanel = useGraphStore(state => state.activePanel);
+        const setActivePanel = useGraphStore(state => state.setActivePanel);
+
+        const isGroupingEnabled = useGraphStore(state => state.isGroupingEnabled);
+        const toggleGrouping = useGraphStore(state => state.toggleGrouping);
+
+        const isTunnelVisionEnabled = useGraphStore(state => state.isTunnelVisionEnabled);
+        const toggleTunnelVision = useGraphStore(state => state.toggleTunnelVision);
+
+        const renderMode = useGraphStore(state => state.renderMode);
+        const setRenderMode = useGraphStore(state => state.setRenderMode);
+
+        const physics = useGraphStore(state => state.physicsConfig);
+        const setPhysics = useGraphStore(state => state.setPhysicsConfig);
+
+        const groupingField = useGraphStore(state => state.groupingField);
+        const setGroupingField = useGraphStore(state => state.setGroupingField);
+
+        const handlePhysicsChange = (key: keyof PhysicsConfig, value: number) => {
+            setPhysics({ [key]: value });
+        };
+
+        const resetPhysics = () => {
+            setPhysics({
+                gravity: 0.3,
+                friction: 0.75,
+                repulsion: 0.4,
+                stiffness: 0.05,
+                collisionRadius: 80,
+                groupingForce: 0.5,
+                groupDistance: 100,
+                orbitSpeed: 1.0
+            });
+        };
+
+        const togglePanel = (panel: 'settings' | 'filters') => {
+            setActivePanel(activePanel === panel ? 'none' : panel);
+        };
+
+        return (
+            <>
+                {/* 
+                  DOCK / TOOLBAR 
+                  Desktop: Vertical on Left
+                  Mobile: Horizontal on Bottom
+                  z-index: 40 (Below Panels, Above Canvas)
+                */}
+                <div className="pointer-events-auto fixed z-40 transition-all duration-300
+                    /* Mobile: Bottom Dock */
+                    bottom-6 left-1/2 -translate-x-1/2 flex-row gap-4
+                    /* Desktop: Left Sidebar Dock */
+                    md:bottom-auto md:left-6 md:top-1/2 md:-translate-y-1/2 md:flex-col md:translate-x-0
+                    
+                    flex bg-[#0f1217]/80 backdrop-blur-xl border border-white/10 p-2 rounded-2xl shadow-2xl
+                ">
+                    
+                    <button
+                        onClick={() => togglePanel('settings')}
+                        className={`group relative p-3 rounded-xl transition-all duration-200 flex items-center justify-center
+                            ${activePanel === 'settings'
+                                ? 'bg-graph-teal/20 text-graph-teal shadow-[0_0_20px_rgba(56,189,186,0.2)]'
+                                : 'text-gray-400 hover:text-white hover:bg-white/10'
+                            }`}
+                    >
+                        <Settings size={20} strokeWidth={1.5} />
+                        {/* Tooltip (Desktop Only) */}
+                        <div className="hidden md:block absolute left-full ml-4 px-2 py-1 bg-black/80 border border-white/10 rounded text-[10px] uppercase tracking-wider text-white opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
+                            Inspector
+                        </div>
+                    </button>
+
+                    <div className="w-px h-6 bg-white/10 self-center md:w-6 md:h-px" />
+
+                    <button
+                        onClick={() => togglePanel('filters')}
+                        className={`group relative p-3 rounded-xl transition-all duration-200 flex items-center justify-center
+                            ${activePanel === 'filters'
+                                ? 'bg-graph-teal/20 text-graph-teal shadow-[0_0_20px_rgba(56,189,186,0.2)]'
+                                : 'text-gray-400 hover:text-white hover:bg-white/10'
+                            }`}
+                    >
+                        <Filter size={20} strokeWidth={1.5} />
+                        <div className="hidden md:block absolute left-full ml-4 px-2 py-1 bg-black/80 border border-white/10 rounded text-[10px] uppercase tracking-wider text-white opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
+                            Data Filter
+                        </div>
+                    </button>
+                </div>
+
+                {/* Panels Container - z-index 50 (Highest) */}
+                <GraphInspector
+                    isOpen={activePanel === 'settings'}
+                    onClose={() => setActivePanel('none')}
+                    isGroupingEnabled={isGroupingEnabled}
+                    toggleGrouping={toggleGrouping}
+                    isTunnelVisionEnabled={isTunnelVisionEnabled}
+                    toggleTunnelVision={toggleTunnelVision}
+                    groupingField={groupingField}
+                    setGroupingField={setGroupingField}
+                    renderMode={renderMode}
+                    setRenderMode={setRenderMode}
+                    physics={physics}
+                    handlePhysicsChange={handlePhysicsChange}
+                    resetPhysics={resetPhysics}
+                />
+
+                <FilterPanel
+                    isOpen={activePanel === 'filters'}
+                    onClose={() => setActivePanel('none')}
+                />
+            </>
+        );
+    };
+  src/components/WorkforceGraph.tsx: >-
+    import React, { useEffect, useRef, useCallback } from 'react';
+
+    import { GraphEngine } from '../engine/GraphEngine';
+
+    import { ZoomControls } from './ZoomControls';
+
+    import { GraphControls } from './GraphControls';
+
+    import { DevTools } from './DevTools';
+
+    import { GraphData } from '../types';
+
+    import { Minimap } from './Minimap';
+
+    import { useGraphStore } from '../store/graphStore';
+
+    import { useFilterStore } from '../store/filterStore';
+
+    import { GraphOverlay } from './GraphOverlay';
+
+
+    export interface WorkforceGraphProps {
+        data: GraphData;
+        className?: string;
+        showUI?: boolean;
+    }
+
+
+    export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data,
+    className, showUI = true }) => {
+        const containerRef = useRef<HTMLDivElement>(null);
+        const engineRef = useRef<GraphEngine | null>(null);
+        const overlayRef = useRef<HTMLDivElement>(null);
+        const vignetteRef = useRef<HTMLDivElement>(null);
+        const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
+
+        const [visibleNodes, setVisibleNodes] = React.useState<typeof data.nodes>([]);
+        const lastFilterTime = useRef(0);
+        const prevVisibleIds = useRef<string>('');
+
+        const setEngine = useGraphStore(state => state.setEngine);
+        const setData = useGraphStore(state => state.setData);
+
+        // Reactive State for Vignette Stability
+        // We subscribe here so the component reacts immediately to UI changes
+        const isTunnelVisionEnabled = useGraphStore(state => state.isTunnelVisionEnabled);
+        const selectedNodeId = useGraphStore(state => state.selectedNodeId);
+
+        useEffect(() => {
+            setData(data);
+        }, [data, setData]);
+
+        const engine = useGraphStore(state => state.engine);
+        
+        // Optimization: Select only input properties to prevent re-renders on visibleCount/totalCount changes
+        const nodeFilters = useFilterStore(state => state.nodeFilters);
+        const edgeFilters = useFilterStore(state => state.edgeFilters);
+        const relationshipDepth = useFilterStore(state => state.relationshipDepth);
+        const depthOrigin = useFilterStore(state => state.depthOrigin);
+        const composition = useFilterStore(state => state.composition);
+        const presets = useFilterStore(state => state.presets);
+
+        // Sync Filter State to Engine
+        useEffect(() => {
+            if (engine) {
+                engine.updateFilters({ 
+                    nodeFilters, 
+                    edgeFilters, 
+                    relationshipDepth, 
+                    depthOrigin, 
+                    composition, 
+                    presets, 
+                    visibleCount: 0, // Ignored by engine input logic
+                    totalCount: 0 
+                });
+            }
+        }, [engine, nodeFilters, edgeFilters, relationshipDepth, depthOrigin, composition, presets]);
+
+        useEffect(() => {
+            if (!containerRef.current) return;
+
+            const engine = new GraphEngine(containerRef.current);
+            engine.init(data);
+            engine.setGroupingEnabled(useGraphStore.getState().isGroupingEnabled);
+            engineRef.current = engine;
+            setEngine(engine);
+
+            engine.onTick = () => {
+                if (!overlayRef.current) return;
+                const level = engine.getCurrentZoomLevelDef();
+                const detail = level.detail;
+                const renderMode = useGraphStore.getState().renderMode;
+
+                // Viewport Culling for React Components
+                // We only calculate this if we are in React mode and at a zoom level where cards are visible
+                const showMini = detail === 4;
+                const showFull = detail === 5;
+                const shouldRenderOverlay = renderMode === 'react' && (showMini || showFull);
+
+                const currentNodes = engine.graphData.nodes;
+
+                if (shouldRenderOverlay) {
+                    const now = Date.now();
+                    // Throttle the bounding box calculation and state update
+                    if (now - lastFilterTime.current > 100) {
+                        lastFilterTime.current = now;
+
+                        const t = engine.getWorldTransform();
+                        const screenW = containerRef.current?.clientWidth || window.innerWidth;
+                        const screenH = containerRef.current?.clientHeight || window.innerHeight;
+
+                        // Add padding to prevent pop-in during panning (in world units)
+                        const padding = 600;
+                        const worldLeft = (-t.x - padding) / t.scale;
+                        const worldTop = (-t.y - padding) / t.scale;
+                        const worldRight = (screenW - t.x + padding) / t.scale;
+                        const worldBottom = (screenH - t.y + padding) / t.scale;
+
+                        const nextVisibleNodes = currentNodes.filter(n =>
+                            !(n as any)._isHidden &&
+                            n.x >= worldLeft && n.x <= worldRight &&
+                            n.y >= worldTop && n.y <= worldBottom
+                        );
+
+                        // Sort to ensure stable key generation if needed, but ID string check is enough
+                        const ids = nextVisibleNodes.map(n => n.id).sort().join(',');
+                        if (ids !== prevVisibleIds.current) {
+                            prevVisibleIds.current = ids;
+                            setVisibleNodes(nextVisibleNodes);
+                        }
+                    }
+                } else {
+                    // If overlay is hidden or using Pixi render mode, clear React nodes to save memory
+                    if (prevVisibleIds.current !== '') {
+                        prevVisibleIds.current = '';
+                        setVisibleNodes([]);
+                    }
+                }
+
+                // If Pixi mode is active, hide the entire overlay layer
+                if (renderMode === 'pixi') {
+                    overlayRef.current.style.display = 'none';
+                    return;
+                }
+                overlayRef.current.style.display = 'block';
+
+                overlayRef.current.style.opacity = (showMini || showFull) ? '1' : '0';
+
+                // Direct DOM manipulation for performance
+                const mini = overlayRef.current.querySelector('#mini-overlay') as HTMLElement;
+                const full = overlayRef.current.querySelector('#full-overlay') as HTMLElement;
+                if (mini) mini.style.display = showMini ? 'block' : 'none';
+                if (full) full.style.display = showFull ? 'block' : 'none';
+
+                const t = engine.getWorldTransform();
+                overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
+
+                // Access state directly for performance in tick loop
+                const tickState = useGraphStore.getState();
+                const isTunnel = tickState.isTunnelVisionEnabled;
+                const selectedId = tickState.selectedNodeId;
+                // Get current scales from state to apply during animation loop
+                const { mini: miniScale, full: fullScale } = tickState.cardScale;
+
+                if (vignetteRef.current) {
+                    if (isTunnel && selectedId) {
+                        // The active class is now managed by useEffect, but we still update position here
+                        const selectedNode = currentNodes.find(n => n.id === selectedId);
+                        if (selectedNode) {
+                            const screenX = selectedNode.x * t.scale + t.x;
+                            const screenY = selectedNode.y * t.scale + t.y;
+                            vignetteRef.current.style.setProperty('--focus-x', `${screenX}px`);
+                            vignetteRef.current.style.setProperty('--focus-y', `${screenY}px`);
+                        }
+                    }
+                }
+
+                // Sync positions for visible nodes
+                currentNodes.forEach((node, index) => {
+                    const refs = nodeRefsMap.current.get(node.id);
+                    if (refs && (refs.mini || refs.full)) {
+                        // Base position
+                        const baseTransform = `translate(${node.x}px, ${node.y}px)`;
+
+                        let opacity = '0.15';
+                        // Base visibility logic: Highlight connected nodes, dim others
+                        const isFocused = engine.isNodeFocusedByIndex(index);
+                        opacity = isFocused ? '1' : '0.2'; // Slightly brighter dim to allow vignette to do the work
+
+                        if (refs.mini) {
+                            refs.mini.style.transform = `${baseTransform} scale(${miniScale})`;
+                            refs.mini.style.opacity = opacity;
+                        }
+                        if (refs.full) {
+                            refs.full.style.transform = `${baseTransform} scale(${fullScale})`;
+                            refs.full.style.opacity = opacity;
+                        }
+                    }
+                });
+            };
+
+            const hint = document.getElementById('focus-hint');
+            if (hint) {
+                hint.style.opacity = '1';
+                setTimeout(() => { if (hint) hint.style.opacity = '0'; }, 3000);
+            }
+
+            return () => {
+                engine.onTick = null;
+                setEngine(null);
+                engine.destroy();
+                engineRef.current = null;
+            };
+        }, []);
+
+        // Dedicated Effect for Vignette State Stability
+        // This ensures that even if the engine tick is busy or delayed, the UI state is respected immediately.
+        // Vignette is temporarily deactivated during bounds tracking (when viewing focused node + connections)
+        useEffect(() => {
+            if (!vignetteRef.current || !engineRef.current) return;
+
+            const isBoundsTracking = engineRef.current.cameraSystem.isBoundsTrackingActive();
+
+            // Deactivate vignette if bounds tracking is active, otherwise respect tunnel vision state
+            if (isBoundsTracking) {
+                vignetteRef.current.classList.remove('active');
+            } else if (isTunnelVisionEnabled && selectedNodeId) {
+                vignetteRef.current.classList.add('active');
+            } else {
+                vignetteRef.current.classList.remove('active');
+            }
+        }, [isTunnelVisionEnabled, selectedNodeId]);
+
+        // Poll for bounds tracking state changes (since it's not in store)
+        useEffect(() => {
+            if (!vignetteRef.current || !engineRef.current) return;
+
+            const checkBoundsTracking = () => {
+                if (!vignetteRef.current || !engineRef.current) return;
+
+                const isBoundsTracking = engineRef.current.cameraSystem.isBoundsTrackingActive();
+
+                // Update vignette state based on bounds tracking
+                if (isBoundsTracking) {
+                    vignetteRef.current.classList.remove('active');
+                } else if (isTunnelVisionEnabled && selectedNodeId) {
+                    vignetteRef.current.classList.add('active');
+                } else {
+                    vignetteRef.current.classList.remove('active');
+                }
+            };
+
+            // Check periodically for bounds tracking state
+            const interval = setInterval(checkBoundsTracking, 100);
+
+            return () => clearInterval(interval);
+        }, [isTunnelVisionEnabled, selectedNodeId]);
+
+        const setNodeRef = useCallback((id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => {
+            const existing = nodeRefsMap.current.get(id) || { mini: null, full: null };
+            if (type === 'mini') existing.mini = el;
+            else existing.full = el;
+
+            if (!existing.mini && !existing.full) {
+                nodeRefsMap.current.delete(id);
+            } else {
+                nodeRefsMap.current.set(id, existing);
+            }
+        }, []);
+
+        return (
+            <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono touch-none">
+                <div ref={containerRef} className={`w-full h-full absolute inset-0 ${className || ''}`} />
+
+                <GraphOverlay
+                    ref={overlayRef}
+                    nodes={visibleNodes}
+                    setNodeRef={setNodeRef}
+                />
+
+                <div
+                    ref={vignetteRef}
+                    className="blinders-vignette"
+                    style={{
+                        '--focus-x': '50%',
+                        '--focus-y': '50%'
+                    } as React.CSSProperties}
+                />
+
+                {showUI && (
+                    <>
+                        {/* Main Dock and Panels (Highest Priority) */}
+                        <GraphControls />
+                        
+                        {/* Navigation Layer (Fade out when panels open on mobile) */}
+                        <ZoomControls />
+
+                        <div className="fixed top-0 right-0 p-4 z-50 pointer-events-auto">
+                            <DevTools />
+                        </div>
+
+                        {/* Minimap Wrapper - Positioned Top-Right on Mobile, Bottom-Left on Desktop via CSS in Minimap component usually, 
+                            but we enforce container positioning here for mobile cohesion */}
+                        <div className={`fixed z-30 transition-all duration-300 ${useGraphStore((s) => s.activePanel !== 'none') ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
+                            <Minimap />
+                        </div>
+                    </>
+                )}
+            </div>
+        );
+    };
+approved: false
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: undone
+id: 116

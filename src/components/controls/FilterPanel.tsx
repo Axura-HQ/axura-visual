@@ -47,15 +47,14 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ isOpen, onClose }) => 
 
     return (
         <div
-            className={`fixed z-40 bg-[#0f1217]/95 backdrop-blur-xl border-white/10 transition-transform duration-300 ease-out flex flex-col
+            className={`fixed z-50 bg-[#0f1217]/90 backdrop-blur-2xl border border-white/10 transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] flex flex-col shadow-2xl
                 /* Mobile: Bottom Sheet logic */
-                bottom-0 left-0 w-full h-[75vh] rounded-t-2xl border-t border-r-0
+                bottom-0 left-0 w-full h-[75vh] rounded-t-3xl border-b-0
                 ${isOpen ? 'translate-y-0 shadow-[0_-8px_30px_rgba(0,0,0,0.5)]' : 'translate-y-full'}
                 
-                /* Desktop: Left Sidebar logic */
-                md:top-0 md:bottom-auto md:h-full md:w-[320px] md:rounded-none md:border-r md:border-t-0
-                md:translate-y-0
-                ${isOpen ? 'md:translate-x-0' : 'md:-translate-x-full'}
+                /* Desktop: Floating Panel logic */
+                md:h-[80vh] md:w-[340px] md:rounded-2xl md:bottom-auto md:top-1/2 md:-translate-y-1/2
+                ${isOpen ? 'md:translate-x-0 md:opacity-100 md:left-24' : 'md:-translate-x-4 md:opacity-0 md:pointer-events-none md:left-24'}
             `}
         >
             {/* Mobile Drag Handle */}
@@ -63,7 +62,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ isOpen, onClose }) => 
                 <div className="w-12 h-1.5 rounded-full bg-white/20" />
             </div>
 
-            <div className="p-4 border-b border-white/10 flex justify-between items-center bg-black/20">
+            <div className="p-5 border-b border-white/5 flex justify-between items-center bg-white/5">
                 <h2 className="text-white font-bold text-sm tracking-wider uppercase flex items-center gap-2">
                     <Filter size={14} className="text-graph-teal" />
                     Data Exploration
@@ -78,12 +77,12 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ isOpen, onClose }) => 
                 </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar">
+            <div className="flex-1 overflow-y-auto p-5 space-y-6 custom-scrollbar">
 
                 {/* 1. Depth Control */}
                 <div className="space-y-3">
                     <div className="flex justify-between items-center">
-                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest flex items-center gap-2">
+                        <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest flex items-center gap-2">
                             <Layers size={10} /> Relationship Depth
                         </label>
                         <span className="text-[10px] text-graph-teal font-mono">
@@ -123,7 +122,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ isOpen, onClose }) => 
                 {/* 2. Active Filters */}
                 <div className="space-y-3">
                     <div className="flex justify-between items-center">
-                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest flex items-center gap-2">
+                        <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest flex items-center gap-2">
                             <Search size={10} /> Active Filters
                         </label>
                         {nodeFilters.length > 0 && (
@@ -157,7 +156,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ isOpen, onClose }) => 
                         })}
 
                         {nodeFilters.length === 0 && !isAdding && (
-                            <div className="text-center py-8 border border-dashed border-white/10 rounded-lg">
+                            <div className="text-center py-8 border border-dashed border-white/10 rounded-xl bg-white/5">
                                 <p className="text-[10px] text-gray-500">No active filters.</p>
                                 <p className="text-[10px] text-gray-600">Add filters to drill down data.</p>
                             </div>
@@ -166,7 +165,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ isOpen, onClose }) => 
 
                     {/* Add Filter UI */}
                     {isAdding ? (
-                        <div className="bg-black/40 border border-graph-project/30 rounded-lg p-2 animate-in fade-in zoom-in-95 duration-200">
+                        <div className="bg-black/40 border border-graph-project/30 rounded-xl p-3 animate-in fade-in zoom-in-95 duration-200">
                             <div className="mb-2 text-[10px] font-bold text-gray-400 uppercase">Select Property</div>
                             <div className="grid grid-cols-2 gap-1">
                                 {PROPERTY_OPTIONS.map(opt => (
@@ -189,7 +188,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ isOpen, onClose }) => 
                     ) : (
                         <button
                             onClick={() => setIsAdding(true)}
-                            className="w-full py-2 border border-dashed border-white/10 rounded hover:border-graph-project/50 hover:bg-graph-project/5 text-[10px] text-gray-400 hover:text-graph-project transition-all flex items-center justify-center gap-2"
+                            className="w-full py-2.5 border border-dashed border-white/10 rounded-xl hover:border-graph-project/50 hover:bg-graph-project/5 text-[10px] text-gray-400 hover:text-graph-project transition-all flex items-center justify-center gap-2 uppercase tracking-wide"
                         >
                             <Plus size={12} /> Add Filter
                         </button>
@@ -197,7 +196,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ isOpen, onClose }) => 
                 </div>
             </div>
 
-            <div className="p-3 border-t border-white/10 bg-black/20 text-[10px] text-gray-500 font-mono text-center">
+            <div className="p-4 border-t border-white/5 bg-white/5 text-[10px] text-gray-500 font-mono text-center">
                 Showing {visibleCount} of {totalCount} items
             </div>
         </div>

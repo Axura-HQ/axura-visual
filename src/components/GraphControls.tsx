@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useGraphStore } from '../store/graphStore';
 import { Settings } from 'lucide-react';
 import { PhysicsConfig } from '../types';
@@ -7,7 +7,9 @@ import { FilterPanel } from './controls/FilterPanel';
 import { Filter } from 'lucide-react';
 
 export const GraphControls: React.FC = () => {
-    const [activePanel, setActivePanel] = useState<'none' | 'settings' | 'filters'>('none');
+    // Global State
+    const activePanel = useGraphStore(state => state.activePanel);
+    const setActivePanel = useGraphStore(state => state.setActivePanel);
 
     const isGroupingEnabled = useGraphStore(state => state.isGroupingEnabled);
     const toggleGrouping = useGraphStore(state => state.toggleGrouping);
@@ -41,32 +43,60 @@ export const GraphControls: React.FC = () => {
         });
     };
 
+    const togglePanel = (panel: 'settings' | 'filters') => {
+        setActivePanel(activePanel === panel ? 'none' : panel);
+    };
+
     return (
         <>
-            <div className="fixed top-4 left-4 z-50 flex gap-2">
+            {/* 
+              DOCK / TOOLBAR 
+              Desktop: Vertical on Left
+              Mobile: Horizontal on Bottom
+              z-index: 40 (Below Panels, Above Canvas)
+            */}
+            <div className="pointer-events-auto fixed z-40 transition-all duration-300
+                /* Mobile: Bottom Dock */
+                bottom-6 left-1/2 -translate-x-1/2 flex-row gap-4
+                /* Desktop: Left Sidebar Dock */
+                md:bottom-auto md:left-6 md:top-1/2 md:-translate-y-1/2 md:flex-col md:translate-x-0
+                
+                flex bg-[#0f1217]/80 backdrop-blur-xl border border-white/10 p-2 rounded-2xl shadow-2xl
+            ">
+                
                 <button
-                    onClick={() => setActivePanel(activePanel === 'settings' ? 'none' : 'settings')}
-                    className={`flex items-center gap-2 px-3 py-3 md:py-2 rounded-lg border backdrop-blur-md transition-all shadow-lg text-xs font-bold tracking-wider uppercase ${activePanel === 'settings'
-                        ? 'bg-graph-teal/10 border-graph-teal text-graph-teal shadow-[0_0_15px_rgba(56,189,186,0.2)]'
-                        : 'bg-graph-panel border-white/10 text-graph-muted hover:border-white/30'
+                    onClick={() => togglePanel('settings')}
+                    className={`group relative p-3 rounded-xl transition-all duration-200 flex items-center justify-center
+                        ${activePanel === 'settings'
+                            ? 'bg-graph-teal/20 text-graph-teal shadow-[0_0_20px_rgba(56,189,186,0.2)]'
+                            : 'text-gray-400 hover:text-white hover:bg-white/10'
                         }`}
                 >
-                    <Settings size={14} />
-                    <span className="hidden md:inline">Controls</span>
+                    <Settings size={20} strokeWidth={1.5} />
+                    {/* Tooltip (Desktop Only) */}
+                    <div className="hidden md:block absolute left-full ml-4 px-2 py-1 bg-black/80 border border-white/10 rounded text-[10px] uppercase tracking-wider text-white opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
+                        Inspector
+                    </div>
                 </button>
 
+                <div className="w-px h-6 bg-white/10 self-center md:w-6 md:h-px" />
+
                 <button
-                    onClick={() => setActivePanel(activePanel === 'filters' ? 'none' : 'filters')}
-                    className={`flex items-center gap-2 px-3 py-3 md:py-2 rounded-lg border backdrop-blur-md transition-all shadow-lg text-xs font-bold tracking-wider uppercase ${activePanel === 'filters'
-                        ? 'bg-graph-teal/10 border-graph-teal text-graph-teal shadow-[0_0_15px_rgba(56,189,186,0.2)]'
-                        : 'bg-graph-panel border-white/10 text-graph-muted hover:border-white/30'
+                    onClick={() => togglePanel('filters')}
+                    className={`group relative p-3 rounded-xl transition-all duration-200 flex items-center justify-center
+                        ${activePanel === 'filters'
+                            ? 'bg-graph-teal/20 text-graph-teal shadow-[0_0_20px_rgba(56,189,186,0.2)]'
+                            : 'text-gray-400 hover:text-white hover:bg-white/10'
                         }`}
                 >
-                    <Filter size={14} />
-                    <span className="hidden md:inline">Filters</span>
+                    <Filter size={20} strokeWidth={1.5} />
+                    <div className="hidden md:block absolute left-full ml-4 px-2 py-1 bg-black/80 border border-white/10 rounded text-[10px] uppercase tracking-wider text-white opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
+                        Data Filter
+                    </div>
                 </button>
             </div>
 
+            {/* Panels Container - z-index 50 (Highest) */}
             <GraphInspector
                 isOpen={activePanel === 'settings'}
                 onClose={() => setActivePanel('none')}

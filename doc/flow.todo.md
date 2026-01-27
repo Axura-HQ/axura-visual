@@ -1,6 +1,10 @@
+ungoruped nodes should not really within group circle
+
+=== DONE 
+
 minimap data is not accurate about grouping and filtering feature
 
-===
+=== DONE
 
 filtering feature: should not whole canvas data re-render on micro-interactions especially on de/focusing node, also configuring filters should stable no re initialization of canvas...
 
@@ -31,7 +35,8 @@ single tap/click at focused node on full card detail(react/pixi) LOD, should ope
 
 === 
 
-UI and UX of UI control is so bad and ugly at desktop view, but its almost fine on mobile view. improve
+overall UI and UX especially UI control and filter feature is so bad and ugly especially at desktop view, but its almost fine on mobile view. I want something modern estetic, awesome while super cohesive. way more better than neo4j... don't forget mobile first architecture...
+oh also every UI parts like not aware of each other position and layering like minimap, zoom control , devtool etc... so sometimes they overlay overlapping each...
 
 === DONE
 

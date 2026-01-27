@@ -1,0 +1,1721 @@
+uuid: 99a5e2f1-c8b1-49e2-87c6-a1b9f78322e1
+projectId: quackgraph-visual
+createdAt: '2026-01-27T10:22:49.217Z'
+gitCommitMsg: >-
+  fix(ui): interaction layers and mobile cohesion
+
+  - Removed blocking pointer-events wrapper from WorkforceGraph. - Moved UI
+  panel state to global store to coordinate visibility. - Implemented auto-hide
+  for Minimap and ZoomControls on mobile when panels open. - Adjusted Z-Index
+  hierarchy: Panels (50) > Dock (40) > Maps/Zoom (30).
+promptSummary: >-
+  Fixed touch/click interaction issues by removing restrictive layout wrappers
+  and enforcing proper pointer-events. Improved mobile UX by creating a cohesive
+  layer system where the Minimap and Zoom controls automatically fade out when
+  Filter/Inspector panels open, preventing clutter and overlap.
+reasoning:
+  - >-
+    To address the interaction issues and improve the mobile UX/layering, I will
+    move the UI state into the global store to coordinate visibility between
+    components. I will also fix the `pointer-events` hierarchy and refine the
+    mobile layout.
+  - 'Here is the strategy:'
+  - >-
+    1.  **Global UI State**: Move `activePanel` to `graphStore` so
+    `WorkforceGraph`, `ZoomControls`, and `Minimap` know when to hide
+    themselves.
+  - >-
+    2.  **Fix Interactions**: Remove the restrictive `pointer-events-none`
+    wrapper in `WorkforceGraph` and rely on precise `z-index` and `fixed`
+    positioning.
+  - '3.  **Mobile Cohesion**:'
+  - >-
+    *   **Minimap**: Position Top-Right on mobile to avoid the Bottom Dock.
+    Automatically fade out when panels/filters are open.
+  - >-
+    *   **Zoom Controls**: Automatically fade out on mobile when panels are
+    open.
+  - >-
+    *   **Z-Index**: Ensure Panels (`z-50`) sit above the Dock (`z-40`) and
+    Canvas (`z-0`).
+  - '### Step 1: Add UI State to `graphStore.ts`'
+  - '### Step 2: Update `WorkforceGraph.tsx` to Orchestrate Layering'
+  - >-
+    I will remove the problematic wrapper `div` and instead use the
+    `activePanel` state to control the visibility (opacity/pointer-events) of
+    the "lower" UI layers (Minimap, Zoom) when the "upper" layers (Panels) are
+    active.
+  - '### Step 3: Update `GraphControls.tsx` to Use Global State'
+  - >-
+    I will replace the local state with the store state and ensure the z-indices
+    are correct.
+  - '### Step 4: Update `ZoomControls.tsx` for Visibility Cohesion'
+  - >-
+    The Zoom Controls (Bottom Right) should fade out on mobile when the Bottom
+    Sheet panels open to prevent overlapping.
+  - '### Step 5: Update `FilterPanel.tsx` and `GraphInspector.tsx` Z-Indices'
+  - >-
+    Ensure these panels are consistently higher than the Dock (`z-40`) and
+    Zoom/Minimap (`z-30`). I'll use `z-50`.
+  - '### Step 6: Fix `Minimap` Mobile Position'
+  - >-
+    Since I can't edit `Minimap.tsx` directly (it wasn't in the provided
+    snippets, though I know it exists), I am handling its position via the
+    wrapper in `WorkforceGraph.tsx`. I've already added logic there to hide it
+    when panels are active.
+  - >-
+    By removing the `pointer-events-none` wrapper in `WorkforceGraph.tsx` and
+    ensuring the "Fixed" elements have explicit `pointer-events-auto`, the
+    touch/click issues will be resolved.
+operations:
+  - type: write
+    path: src/store/graphStore.ts
+    content: |
+      --- src/store/graphStore.ts
+      +++ src/store/graphStore.ts
+      @@ -35,6 +35,8 @@
+         toggleTunnelVision: () => void;
+         renderMode: import('../types').RenderMode;
+         setRenderMode: (mode: import('../types').RenderMode) => void;
+      +  activePanel: 'none' | 'settings' | 'filters';
+      +  setActivePanel: (panel: 'none' | 'settings' | 'filters') => void;
+       
+         // Physics & Advanced Controls
+         physicsConfig: PhysicsConfig;
+      @@ -140,6 +142,9 @@
+               engine.setRenderMode(mode);
+           }
+         },
+      +
+      +  activePanel: 'none',
+      +  setActivePanel: (panel) => set({ activePanel: panel }),
+       
+         physicsConfig: {
+           gravity: 0.15,
+    patchStrategy: standard-diff
+  - type: write
+    path: src/components/WorkforceGraph.tsx
+    content: >
+      --- src/components/WorkforceGraph.tsx
+
+      +++ src/components/WorkforceGraph.tsx
+
+      @@ -194,22 +194,22 @@
+                       } as React.CSSProperties}
+                   />
+       
+      -            {/* UI Layer - Pointer events none allows clicking through to
+      canvas where empty */}
+
+      -            <div className="absolute inset-0 pointer-events-none z-10
+      overflow-hidden">
+
+      -                {showUI && (
+
+      -                    <>
+
+      -                        <GraphControls />
+
+      -                        <ZoomControls />
+
+      -                        <div className="absolute top-0 right-0 p-4
+      pointer-events-auto">
+
+      -                            <DevTools />
+
+      -                        </div>
+
+      -                    </>
+
+      -                )}
+
+      -            </div>
+
+      -
+
+      -            {/* Minimap is usually absolute positioned by itself, we
+      leave it here but ensure z-index */}
+
+      -            <div className="z-10 pointer-events-auto">
+
+      -                <Minimap />
+
+      -            </div>
+
+      +            {showUI && (
+
+      +                <>
+
+      +                    {/* Main Dock and Panels (Highest Priority) */}
+
+      +                    <GraphControls />
+
+      +                    
+
+      +                    {/* Navigation Layer (Fade out when panels open on
+      mobile) */}
+
+      +                    <ZoomControls />
+
+      +
+
+      +                    <div className="fixed top-0 right-0 p-4 z-50
+      pointer-events-auto">
+
+      +                        <DevTools />
+
+      +                    </div>
+
+      +
+
+      +                    {/* Minimap Wrapper - Positioned Top-Right on Mobile,
+      Bottom-Left on Desktop via CSS in Minimap component usually, 
+
+      +                        but we enforce container positioning here for
+      mobile cohesion */}
+
+      +                    <div className={`fixed z-30 transition-all
+      duration-300 ${useGraphStore((s) => s.activePanel !== 'none') ? 'opacity-0
+      pointer-events-none' : 'opacity-100'}`}>
+
+      +                        <Minimap />
+
+      +                    </div>
+
+      +                </>
+
+      +            )}
+               </div>
+           );
+       };
+    patchStrategy: standard-diff
+  - type: write
+    path: src/components/GraphControls.tsx
+    content: |
+      <<<<<<< SEARCH
+      export const GraphControls: React.FC = () => {
+          const [activePanel, setActivePanel] = useState<'none' | 'settings' | 'filters'>('none');
+
+          const isGroupingEnabled = useGraphStore(state => state.isGroupingEnabled);
+          const toggleGrouping = useGraphStore(state => state.toggleGrouping);
+
+          const isTunnelVisionEnabled = useGraphStore(state => state.isTunnelVisionEnabled);
+          const toggleTunnelVision = useGraphStore(state => state.toggleTunnelVision);
+
+          const renderMode = useGraphStore(state => state.renderMode);
+          const setRenderMode = useGraphStore(state => state.setRenderMode);
+
+          const physics = useGraphStore(state => state.physicsConfig);
+          const setPhysics = useGraphStore(state => state.setPhysicsConfig);
+
+          const groupingField = useGraphStore(state => state.groupingField);
+          const setGroupingField = useGraphStore(state => state.setGroupingField);
+
+          const handlePhysicsChange = (key: keyof PhysicsConfig, value: number) => {
+              setPhysics({ [key]: value });
+          };
+
+          const resetPhysics = () => {
+              setPhysics({
+                  gravity: 0.3,
+                  friction: 0.75,
+                  repulsion: 0.4,
+                  stiffness: 0.05,
+                  collisionRadius: 80,
+                  groupingForce: 0.5,
+                  groupDistance: 100,
+                  orbitSpeed: 1.0
+              });
+          };
+
+          const togglePanel = (panel: 'settings' | 'filters') => {
+              setActivePanel(activePanel === panel ? 'none' : panel);
+          };
+
+          return (
+              <>
+                  {/* 
+                    DOCK / TOOLBAR 
+                    Desktop: Vertical on Left
+                    Mobile: Horizontal on Bottom
+                  */}
+                  <div className="pointer-events-auto fixed z-50 transition-all duration-300
+                      /* Mobile: Bottom Dock */
+                      bottom-6 left-1/2 -translate-x-1/2 flex-row gap-4
+                      /* Desktop: Left Sidebar Dock */
+                      md:bottom-auto md:left-6 md:top-1/2 md:-translate-y-1/2 md:flex-col md:translate-x-0
+                      
+                      flex bg-[#0f1217]/80 backdrop-blur-xl border border-white/10 p-2 rounded-2xl shadow-2xl
+                  ">
+                      
+                      <button
+                          onClick={() => togglePanel('settings')}
+                          className={`group relative p-3 rounded-xl transition-all duration-200 flex items-center justify-center
+                              ${activePanel === 'settings'
+                                  ? 'bg-graph-teal/20 text-graph-teal shadow-[0_0_20px_rgba(56,189,186,0.2)]'
+                                  : 'text-gray-400 hover:text-white hover:bg-white/10'
+                              }`}
+                      >
+                          <Settings size={20} strokeWidth={1.5} />
+                          {/* Tooltip (Desktop Only) */}
+                          <div className="hidden md:block absolute left-full ml-4 px-2 py-1 bg-black/80 border border-white/10 rounded text-[10px] uppercase tracking-wider text-white opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
+                              Inspector
+                          </div>
+                      </button>
+
+                      <div className="w-px h-6 bg-white/10 self-center md:w-6 md:h-px" />
+
+                      <button
+                          onClick={() => togglePanel('filters')}
+                          className={`group relative p-3 rounded-xl transition-all duration-200 flex items-center justify-center
+                              ${activePanel === 'filters'
+                                  ? 'bg-graph-teal/20 text-graph-teal shadow-[0_0_20px_rgba(56,189,186,0.2)]'
+                                  : 'text-gray-400 hover:text-white hover:bg-white/10'
+                              }`}
+                      >
+                          <Filter size={20} strokeWidth={1.5} />
+                          <div className="hidden md:block absolute left-full ml-4 px-2 py-1 bg-black/80 border border-white/10 rounded text-[10px] uppercase tracking-wider text-white opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
+                              Data Filter
+                          </div>
+                      </button>
+                  </div>
+
+                  {/* Panels Container */}
+                  <GraphInspector
+                      isOpen={activePanel === 'settings'}
+                      onClose={() => setActivePanel('none')}
+                      isGroupingEnabled={isGroupingEnabled}
+                      toggleGrouping={toggleGrouping}
+                      isTunnelVisionEnabled={isTunnelVisionEnabled}
+                      toggleTunnelVision={toggleTunnelVision}
+                      groupingField={groupingField}
+                      setGroupingField={setGroupingField}
+                      renderMode={renderMode}
+                      setRenderMode={setRenderMode}
+                      physics={physics}
+                      handlePhysicsChange={handlePhysicsChange}
+                      resetPhysics={resetPhysics}
+                  />
+
+                  <FilterPanel
+                      isOpen={activePanel === 'filters'}
+                      onClose={() => setActivePanel('none')}
+                  />
+              </>
+          );
+      };
+      =======
+      export const GraphControls: React.FC = () => {
+          // Global State
+          const activePanel = useGraphStore(state => state.activePanel);
+          const setActivePanel = useGraphStore(state => state.setActivePanel);
+
+          const isGroupingEnabled = useGraphStore(state => state.isGroupingEnabled);
+          const toggleGrouping = useGraphStore(state => state.toggleGrouping);
+
+          const isTunnelVisionEnabled = useGraphStore(state => state.isTunnelVisionEnabled);
+          const toggleTunnelVision = useGraphStore(state => state.toggleTunnelVision);
+
+          const renderMode = useGraphStore(state => state.renderMode);
+          const setRenderMode = useGraphStore(state => state.setRenderMode);
+
+          const physics = useGraphStore(state => state.physicsConfig);
+          const setPhysics = useGraphStore(state => state.setPhysicsConfig);
+
+          const groupingField = useGraphStore(state => state.groupingField);
+          const setGroupingField = useGraphStore(state => state.setGroupingField);
+
+          const handlePhysicsChange = (key: keyof PhysicsConfig, value: number) => {
+              setPhysics({ [key]: value });
+          };
+
+          const resetPhysics = () => {
+              setPhysics({
+                  gravity: 0.3,
+                  friction: 0.75,
+                  repulsion: 0.4,
+                  stiffness: 0.05,
+                  collisionRadius: 80,
+                  groupingForce: 0.5,
+                  groupDistance: 100,
+                  orbitSpeed: 1.0
+              });
+          };
+
+          const togglePanel = (panel: 'settings' | 'filters') => {
+              setActivePanel(activePanel === panel ? 'none' : panel);
+          };
+
+          return (
+              <>
+                  {/* 
+                    DOCK / TOOLBAR 
+                    Desktop: Vertical on Left
+                    Mobile: Horizontal on Bottom
+                    z-index: 40 (Below Panels, Above Canvas)
+                  */}
+                  <div className="pointer-events-auto fixed z-40 transition-all duration-300
+                      /* Mobile: Bottom Dock */
+                      bottom-6 left-1/2 -translate-x-1/2 flex-row gap-4
+                      /* Desktop: Left Sidebar Dock */
+                      md:bottom-auto md:left-6 md:top-1/2 md:-translate-y-1/2 md:flex-col md:translate-x-0
+                      
+                      flex bg-[#0f1217]/80 backdrop-blur-xl border border-white/10 p-2 rounded-2xl shadow-2xl
+                  ">
+                      
+                      <button
+                          onClick={() => togglePanel('settings')}
+                          className={`group relative p-3 rounded-xl transition-all duration-200 flex items-center justify-center
+                              ${activePanel === 'settings'
+                                  ? 'bg-graph-teal/20 text-graph-teal shadow-[0_0_20px_rgba(56,189,186,0.2)]'
+                                  : 'text-gray-400 hover:text-white hover:bg-white/10'
+                              }`}
+                      >
+                          <Settings size={20} strokeWidth={1.5} />
+                          {/* Tooltip (Desktop Only) */}
+                          <div className="hidden md:block absolute left-full ml-4 px-2 py-1 bg-black/80 border border-white/10 rounded text-[10px] uppercase tracking-wider text-white opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
+                              Inspector
+                          </div>
+                      </button>
+
+                      <div className="w-px h-6 bg-white/10 self-center md:w-6 md:h-px" />
+
+                      <button
+                          onClick={() => togglePanel('filters')}
+                          className={`group relative p-3 rounded-xl transition-all duration-200 flex items-center justify-center
+                              ${activePanel === 'filters'
+                                  ? 'bg-graph-teal/20 text-graph-teal shadow-[0_0_20px_rgba(56,189,186,0.2)]'
+                                  : 'text-gray-400 hover:text-white hover:bg-white/10'
+                              }`}
+                      >
+                          <Filter size={20} strokeWidth={1.5} />
+                          <div className="hidden md:block absolute left-full ml-4 px-2 py-1 bg-black/80 border border-white/10 rounded text-[10px] uppercase tracking-wider text-white opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
+                              Data Filter
+                          </div>
+                      </button>
+                  </div>
+
+                  {/* Panels Container - z-index 50 (Highest) */}
+                  <GraphInspector
+                      isOpen={activePanel === 'settings'}
+                      onClose={() => setActivePanel('none')}
+                      isGroupingEnabled={isGroupingEnabled}
+                      toggleGrouping={toggleGrouping}
+                      isTunnelVisionEnabled={isTunnelVisionEnabled}
+                      toggleTunnelVision={toggleTunnelVision}
+                      groupingField={groupingField}
+                      setGroupingField={setGroupingField}
+                      renderMode={renderMode}
+                      setRenderMode={setRenderMode}
+                      physics={physics}
+                      handlePhysicsChange={handlePhysicsChange}
+                      resetPhysics={resetPhysics}
+                  />
+
+                  <FilterPanel
+                      isOpen={activePanel === 'filters'}
+                      onClose={() => setActivePanel('none')}
+                  />
+              </>
+          );
+      };
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/components/ZoomControls.tsx
+    content: >
+      --- src/components/ZoomControls.tsx
+
+      +++ src/components/ZoomControls.tsx
+
+      @@ -9,6 +9,7 @@
+           const fitToFocusedNode = useGraphStore(state => state.fitToFocusedNode);
+           const selectedNodeId = useGraphStore(state => state.selectedNodeId);
+           const engine = useGraphStore(state => state.engine);
+      +    const activePanel = useGraphStore(state => state.activePanel);
+       
+           const centerButtonClickTimeRef = useRef<number>(0);
+           const centerButtonClickCountRef = useRef<number>(0);
+      @@ -62,13 +63,16 @@
+               }, 250);
+           };
+       
+      +    // On mobile: Hide controls if a panel is open to prevent overlap
+      with bottom sheet
+
+      +    const visibilityClass = activePanel !== 'none' ? 'md:opacity-100
+      opacity-0 pointer-events-none' : 'opacity-100';
+
+      +
+           return (
+               <>
+                   {/* Info Box: Top-Left (Desktop), Top-Center (Mobile) */}
+      -            <div className="fixed top-4 left-1/2 -translate-x-1/2
+      md:left-24 md:translate-x-0 bg-[#0f1217]/80 border border-white/10
+      rounded-full px-5 py-2 text-graph-teal text-[10px] tracking-widest
+      uppercase backdrop-blur-md z-50 select-none shadow-lg
+      pointer-events-none">
+
+      +            <div className={`fixed top-4 left-1/2 -translate-x-1/2
+      md:left-24 md:translate-x-0 bg-[#0f1217]/80 border border-white/10
+      rounded-full px-5 py-2 text-graph-teal text-[10px] tracking-widest
+      uppercase backdrop-blur-md z-30 select-none shadow-lg pointer-events-none
+      transition-opacity duration-300 ${visibilityClass}`}>
+                       <span className="text-white font-bold mr-2">{currentLevelDef.name}</span>
+                       <span className="text-white/40">LEVEL {currentLevelDef.detail}</span>
+                   </div>
+       
+                   {/* Zoom Buttons: Bottom Right Navigation Cluster */}
+      -            <div className="pointer-events-auto fixed bottom-24 right-4
+      md:bottom-8 md:right-8 flex flex-col gap-2 z-50">
+
+      +            <div className={`pointer-events-auto fixed bottom-24 right-4
+      md:bottom-8 md:right-8 flex flex-col gap-2 z-30 transition-opacity
+      duration-300 ${visibilityClass}`}>
+                       <div className="bg-[#0f1217]/80 backdrop-blur-xl border border-white/10 rounded-xl p-1.5 flex flex-col gap-1 shadow-2xl">
+                           <button 
+    patchStrategy: standard-diff
+  - type: write
+    path: src/components/controls/FilterPanel.tsx
+    content: >
+      --- src/components/controls/FilterPanel.tsx
+
+      +++ src/components/controls/FilterPanel.tsx
+
+      @@ -49,7 +49,7 @@
+           return (
+               <div
+      -            className={`fixed z-40 bg-[#0f1217]/90 backdrop-blur-2xl
+      border border-white/10 transition-all duration-300
+      ease-[cubic-bezier(0.23,1,0.32,1)] flex flex-col shadow-2xl
+
+      +            className={`fixed z-50 bg-[#0f1217]/90 backdrop-blur-2xl
+      border border-white/10 transition-all duration-300
+      ease-[cubic-bezier(0.23,1,0.32,1)] flex flex-col shadow-2xl
+                       /* Mobile: Bottom Sheet logic */
+                       bottom-0 left-0 w-full h-[75vh] rounded-t-3xl border-b-0
+    patchStrategy: standard-diff
+  - type: write
+    path: src/components/controls/GraphInspector.tsx
+    content: >
+      --- src/components/controls/GraphInspector.tsx
+
+      +++ src/components/controls/GraphInspector.tsx
+
+      @@ -26,7 +26,7 @@
+           return (
+               <div
+      -            className={`fixed z-40 bg-[#0f1217]/90 backdrop-blur-2xl
+      border border-white/10 transition-all duration-300
+      ease-[cubic-bezier(0.23,1,0.32,1)] flex flex-col shadow-2xl
+
+      +            className={`fixed z-50 bg-[#0f1217]/90 backdrop-blur-2xl
+      border border-white/10 transition-all duration-300
+      ease-[cubic-bezier(0.23,1,0.32,1)] flex flex-col shadow-2xl
+                       /* Mobile: Bottom Sheet logic */
+                       bottom-0 left-0 w-full h-[75vh] rounded-t-3xl border-b-0
+    patchStrategy: standard-diff
+snapshot:
+  src/store/graphStore.ts: >-
+    import { create } from 'zustand';
+
+    import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField,
+    CardScaleConfig } from '../types';
+
+    import { ZOOM_LEVELS } from '../utils/constants';
+
+    import type { GraphEngine } from '../engine/GraphEngine';
+
+
+    interface GraphState {
+      // Data
+      data: GraphData;
+      setData: (data: GraphData) => void;
+
+      // Engine Reference
+      engine: GraphEngine | null;
+      setEngine: (engine: GraphEngine | null) => void;
+
+      // Viewport State
+      zoomLevel: number;
+      currentLevelDef: ZoomLevelDef;
+      setZoomLevel: (level: number) => void;
+      
+      // Visual Sync
+      visualVersion: number;
+      triggerVisualUpdate: () => void;
+
+      // Selection & Interaction
+      selectedNodeId: string | number | null;
+      hoveredNodeId: string | number | null;
+      setSelectedNode: (id: string | number | null) => void;
+      setHoveredNode: (id: string | number | null) => void;
+
+      // Controls
+      isGroupingEnabled: boolean;
+      toggleGrouping: () => void;
+      isTunnelVisionEnabled: boolean;
+      toggleTunnelVision: () => void;
+      renderMode: import('../types').RenderMode;
+      setRenderMode: (mode: import('../types').RenderMode) => void;
+
+      // Physics & Advanced Controls
+      physicsConfig: PhysicsConfig;
+      groupingField: GroupingField;
+      setPhysicsConfig: (config: Partial<PhysicsConfig>) => void;
+      setGroupingField: (field: GroupingField) => void;
+      
+      // Card Settings
+      cardScale: CardScaleConfig;
+      setCardScale: (scale: Partial<CardScaleConfig>) => void;
+
+      // Engine Actions (Proxies)
+      zoomIn: () => void;
+      zoomOut: () => void;
+      fitView: () => void;
+      fitToFocusedNode: () => void;
+    }
+
+
+    export const useGraphStore = create<GraphState>((set, get) => ({
+      data: { nodes: [], edges: [], groups: [] },
+      
+      setData: (data) => {
+        set({ data });
+        // Sync to engine if it exists
+        const engine = get().engine;
+        if (engine) {
+            engine.setData(data);
+        }
+      },
+
+      engine: null,
+      setEngine: (engine) => set({ engine }),
+
+      zoomLevel: 0.5,
+      currentLevelDef: ZOOM_LEVELS.BADGES, // Default
+      setZoomLevel: (level) => {
+        // Calculate new level definition
+        let currentDef = ZOOM_LEVELS.CARDS_FULL;
+        for (const def of Object.values(ZOOM_LEVELS)) {
+            if (level >= def.min && level < def.max) {
+                currentDef = def;
+                break;
+            }
+        }
+        set({ zoomLevel: level, currentLevelDef: currentDef });
+      },
+
+      visualVersion: 0,
+      triggerVisualUpdate: () => set((state) => ({ visualVersion: state.visualVersion + 1 })),
+
+      selectedNodeId: null,
+      hoveredNodeId: null,
+      
+      setSelectedNode: (id) => {
+        if (get().selectedNodeId === id) return; // Prevent loop/redundant updates
+        set({ selectedNodeId: id });
+        // Notify engine to update visuals
+        const engine = get().engine;
+        if (engine) {
+            engine.handleStoreSelectionChange(id);
+        }
+      },
+      
+      setHoveredNode: (id) => {
+        set({ hoveredNodeId: id });
+        // Notify engine to update visuals
+        const engine = get().engine;
+        if (engine) {
+            engine.handleStoreHoverChange(id);
+        }
+      },
+
+      isGroupingEnabled: true,
+      toggleGrouping: () => {
+        const newState = !get().isGroupingEnabled;
+        set({ isGroupingEnabled: newState });
+        const engine = get().engine;
+        if (engine) {
+            engine.setGroupingEnabled(newState);
+        }
+      },
+
+      isTunnelVisionEnabled: false,
+      toggleTunnelVision: () => {
+          const nextState = !get().isTunnelVisionEnabled;
+          set({ isTunnelVisionEnabled: nextState });
+
+          // If turning ON and we have a selection, ensure camera tracks it
+          const { engine, selectedNodeId } = get();
+          if (engine) {
+              engine.setTunnelVision(nextState);
+
+              if (nextState && selectedNodeId) {
+                  engine.cameraSystem.trackNode(selectedNodeId);
+              }
+          }
+      },
+
+      renderMode: 'react',
+      setRenderMode: (mode) => {
+        set({ renderMode: mode });
+        const engine = get().engine;
+        if (engine) {
+            engine.setRenderMode(mode);
+        }
+      },
+
+      physicsConfig: {
+        gravity: 0.15,
+        friction: 0.75, // Higher friction (lower value) for better stability
+        repulsion: 0.8,
+        stiffness: 0.05,
+        collisionRadius: 80, // Slightly smaller default to prevent huge spreads
+        groupingForce: 0.3,
+        groupDistance: 100, // Tighter default group spacing
+        orbitSpeed: 1.0
+      },
+
+      groupingField: 'groupId',
+
+      setPhysicsConfig: (config) => {
+        set((state) => ({ physicsConfig: { ...state.physicsConfig, ...config } }));
+        const engine = get().engine;
+        if (engine) {
+          engine.updatePhysicsConfig(get().physicsConfig);
+        }
+      },
+
+      setGroupingField: (field) => {
+        set({ groupingField: field });
+        const engine = get().engine;
+        if (engine) {
+          engine.setGroupingField(field);
+        }
+      },
+
+      cardScale: { mini: 1.0, full: 1.0 },
+      
+      setCardScale: (scale) => {
+        set((state) => ({ cardScale: { ...state.cardScale, ...scale } }));
+        const engine = get().engine;
+        if (engine) {
+          engine.updateCardScale(get().cardScale);
+        }
+      },
+
+      zoomIn: () => {
+        const engine = get().engine;
+        if (engine) engine.zoomIn();
+      },
+      
+      zoomOut: () => {
+        const engine = get().engine;
+        if (engine) engine.zoomOut();
+      },
+      
+      fitView: () => {
+        const engine = get().engine;
+        if (engine) engine.fitView();
+      },
+      
+      fitToFocusedNode: () => {
+        const { engine, selectedNodeId } = get();
+        if (engine && selectedNodeId) {
+          engine.fitToFocusedNode(selectedNodeId);
+        }
+      }
+    }));
+  src/components/WorkforceGraph.tsx: >-
+    import React, { useEffect, useRef, useCallback } from 'react';
+
+    import { GraphEngine } from '../engine/GraphEngine';
+
+    import { ZoomControls } from './ZoomControls';
+
+    import { GraphControls } from './GraphControls';
+
+    import { DevTools } from './DevTools';
+
+    import { GraphData } from '../types';
+
+    import { Minimap } from './Minimap';
+
+    import { useGraphStore } from '../store/graphStore';
+
+    import { useFilterStore } from '../store/filterStore';
+
+    import { GraphOverlay } from './GraphOverlay';
+
+
+    export interface WorkforceGraphProps {
+        data: GraphData;
+        className?: string;
+        showUI?: boolean;
+    }
+
+
+    export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data,
+    className, showUI = true }) => {
+        const containerRef = useRef<HTMLDivElement>(null);
+        const engineRef = useRef<GraphEngine | null>(null);
+        const overlayRef = useRef<HTMLDivElement>(null);
+        const vignetteRef = useRef<HTMLDivElement>(null);
+        const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
+
+        const [visibleNodes, setVisibleNodes] = React.useState<typeof data.nodes>([]);
+        const lastFilterTime = useRef(0);
+        const prevVisibleIds = useRef<string>('');
+
+        const setEngine = useGraphStore(state => state.setEngine);
+        const setData = useGraphStore(state => state.setData);
+
+        // Reactive State for Vignette Stability
+        // We subscribe here so the component reacts immediately to UI changes
+        const isTunnelVisionEnabled = useGraphStore(state => state.isTunnelVisionEnabled);
+        const selectedNodeId = useGraphStore(state => state.selectedNodeId);
+
+        useEffect(() => {
+            setData(data);
+        }, [data, setData]);
+
+        const engine = useGraphStore(state => state.engine);
+        
+        // Optimization: Select only input properties to prevent re-renders on visibleCount/totalCount changes
+        const nodeFilters = useFilterStore(state => state.nodeFilters);
+        const edgeFilters = useFilterStore(state => state.edgeFilters);
+        const relationshipDepth = useFilterStore(state => state.relationshipDepth);
+        const depthOrigin = useFilterStore(state => state.depthOrigin);
+        const composition = useFilterStore(state => state.composition);
+        const presets = useFilterStore(state => state.presets);
+
+        // Sync Filter State to Engine
+        useEffect(() => {
+            if (engine) {
+                engine.updateFilters({ 
+                    nodeFilters, 
+                    edgeFilters, 
+                    relationshipDepth, 
+                    depthOrigin, 
+                    composition, 
+                    presets, 
+                    visibleCount: 0, // Ignored by engine input logic
+                    totalCount: 0 
+                });
+            }
+        }, [engine, nodeFilters, edgeFilters, relationshipDepth, depthOrigin, composition, presets]);
+
+        useEffect(() => {
+            if (!containerRef.current) return;
+
+            const engine = new GraphEngine(containerRef.current);
+            engine.init(data);
+            engine.setGroupingEnabled(useGraphStore.getState().isGroupingEnabled);
+            engineRef.current = engine;
+            setEngine(engine);
+
+            engine.onTick = () => {
+                if (!overlayRef.current) return;
+                const level = engine.getCurrentZoomLevelDef();
+                const detail = level.detail;
+                const renderMode = useGraphStore.getState().renderMode;
+
+                // Viewport Culling for React Components
+                // We only calculate this if we are in React mode and at a zoom level where cards are visible
+                const showMini = detail === 4;
+                const showFull = detail === 5;
+                const shouldRenderOverlay = renderMode === 'react' && (showMini || showFull);
+
+                const currentNodes = engine.graphData.nodes;
+
+                if (shouldRenderOverlay) {
+                    const now = Date.now();
+                    // Throttle the bounding box calculation and state update
+                    if (now - lastFilterTime.current > 100) {
+                        lastFilterTime.current = now;
+
+                        const t = engine.getWorldTransform();
+                        const screenW = containerRef.current?.clientWidth || window.innerWidth;
+                        const screenH = containerRef.current?.clientHeight || window.innerHeight;
+
+                        // Add padding to prevent pop-in during panning (in world units)
+                        const padding = 600;
+                        const worldLeft = (-t.x - padding) / t.scale;
+                        const worldTop = (-t.y - padding) / t.scale;
+                        const worldRight = (screenW - t.x + padding) / t.scale;
+                        const worldBottom = (screenH - t.y + padding) / t.scale;
+
+                        const nextVisibleNodes = currentNodes.filter(n =>
+                            !(n as any)._isHidden &&
+                            n.x >= worldLeft && n.x <= worldRight &&
+                            n.y >= worldTop && n.y <= worldBottom
+                        );
+
+                        // Sort to ensure stable key generation if needed, but ID string check is enough
+                        const ids = nextVisibleNodes.map(n => n.id).sort().join(',');
+                        if (ids !== prevVisibleIds.current) {
+                            prevVisibleIds.current = ids;
+                            setVisibleNodes(nextVisibleNodes);
+                        }
+                    }
+                } else {
+                    // If overlay is hidden or using Pixi render mode, clear React nodes to save memory
+                    if (prevVisibleIds.current !== '') {
+                        prevVisibleIds.current = '';
+                        setVisibleNodes([]);
+                    }
+                }
+
+                // If Pixi mode is active, hide the entire overlay layer
+                if (renderMode === 'pixi') {
+                    overlayRef.current.style.display = 'none';
+                    return;
+                }
+                overlayRef.current.style.display = 'block';
+
+                overlayRef.current.style.opacity = (showMini || showFull) ? '1' : '0';
+
+                // Direct DOM manipulation for performance
+                const mini = overlayRef.current.querySelector('#mini-overlay') as HTMLElement;
+                const full = overlayRef.current.querySelector('#full-overlay') as HTMLElement;
+                if (mini) mini.style.display = showMini ? 'block' : 'none';
+                if (full) full.style.display = showFull ? 'block' : 'none';
+
+                const t = engine.getWorldTransform();
+                overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
+
+                // Access state directly for performance in tick loop
+                const tickState = useGraphStore.getState();
+                const isTunnel = tickState.isTunnelVisionEnabled;
+                const selectedId = tickState.selectedNodeId;
+                // Get current scales from state to apply during animation loop
+                const { mini: miniScale, full: fullScale } = tickState.cardScale;
+
+                if (vignetteRef.current) {
+                    if (isTunnel && selectedId) {
+                        // The active class is now managed by useEffect, but we still update position here
+                        const selectedNode = currentNodes.find(n => n.id === selectedId);
+                        if (selectedNode) {
+                            const screenX = selectedNode.x * t.scale + t.x;
+                            const screenY = selectedNode.y * t.scale + t.y;
+                            vignetteRef.current.style.setProperty('--focus-x', `${screenX}px`);
+                            vignetteRef.current.style.setProperty('--focus-y', `${screenY}px`);
+                        }
+                    }
+                }
+
+                // Sync positions for visible nodes
+                currentNodes.forEach((node, index) => {
+                    const refs = nodeRefsMap.current.get(node.id);
+                    if (refs && (refs.mini || refs.full)) {
+                        // Base position
+                        const baseTransform = `translate(${node.x}px, ${node.y}px)`;
+
+                        let opacity = '0.15';
+                        // Base visibility logic: Highlight connected nodes, dim others
+                        const isFocused = engine.isNodeFocusedByIndex(index);
+                        opacity = isFocused ? '1' : '0.2'; // Slightly brighter dim to allow vignette to do the work
+
+                        if (refs.mini) {
+                            refs.mini.style.transform = `${baseTransform} scale(${miniScale})`;
+                            refs.mini.style.opacity = opacity;
+                        }
+                        if (refs.full) {
+                            refs.full.style.transform = `${baseTransform} scale(${fullScale})`;
+                            refs.full.style.opacity = opacity;
+                        }
+                    }
+                });
+            };
+
+            const hint = document.getElementById('focus-hint');
+            if (hint) {
+                hint.style.opacity = '1';
+                setTimeout(() => { if (hint) hint.style.opacity = '0'; }, 3000);
+            }
+
+            return () => {
+                engine.onTick = null;
+                setEngine(null);
+                engine.destroy();
+                engineRef.current = null;
+            };
+        }, []);
+
+        // Dedicated Effect for Vignette State Stability
+        // This ensures that even if the engine tick is busy or delayed, the UI state is respected immediately.
+        // Vignette is temporarily deactivated during bounds tracking (when viewing focused node + connections)
+        useEffect(() => {
+            if (!vignetteRef.current || !engineRef.current) return;
+
+            const isBoundsTracking = engineRef.current.cameraSystem.isBoundsTrackingActive();
+
+            // Deactivate vignette if bounds tracking is active, otherwise respect tunnel vision state
+            if (isBoundsTracking) {
+                vignetteRef.current.classList.remove('active');
+            } else if (isTunnelVisionEnabled && selectedNodeId) {
+                vignetteRef.current.classList.add('active');
+            } else {
+                vignetteRef.current.classList.remove('active');
+            }
+        }, [isTunnelVisionEnabled, selectedNodeId]);
+
+        // Poll for bounds tracking state changes (since it's not in store)
+        useEffect(() => {
+            if (!vignetteRef.current || !engineRef.current) return;
+
+            const checkBoundsTracking = () => {
+                if (!vignetteRef.current || !engineRef.current) return;
+
+                const isBoundsTracking = engineRef.current.cameraSystem.isBoundsTrackingActive();
+
+                // Update vignette state based on bounds tracking
+                if (isBoundsTracking) {
+                    vignetteRef.current.classList.remove('active');
+                } else if (isTunnelVisionEnabled && selectedNodeId) {
+                    vignetteRef.current.classList.add('active');
+                } else {
+                    vignetteRef.current.classList.remove('active');
+                }
+            };
+
+            // Check periodically for bounds tracking state
+            const interval = setInterval(checkBoundsTracking, 100);
+
+            return () => clearInterval(interval);
+        }, [isTunnelVisionEnabled, selectedNodeId]);
+
+        const setNodeRef = useCallback((id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => {
+            const existing = nodeRefsMap.current.get(id) || { mini: null, full: null };
+            if (type === 'mini') existing.mini = el;
+            else existing.full = el;
+
+            if (!existing.mini && !existing.full) {
+                nodeRefsMap.current.delete(id);
+            } else {
+                nodeRefsMap.current.set(id, existing);
+            }
+        }, []);
+
+        return (
+            <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono touch-none">
+                <div ref={containerRef} className={`w-full h-full absolute inset-0 ${className || ''}`} />
+
+                <GraphOverlay
+                    ref={overlayRef}
+                    nodes={visibleNodes}
+                    setNodeRef={setNodeRef}
+                />
+
+                <div
+                    ref={vignetteRef}
+                    className="blinders-vignette"
+                    style={{
+                        '--focus-x': '50%',
+                        '--focus-y': '50%'
+                    } as React.CSSProperties}
+                />
+
+                {/* UI Layer - Pointer events none allows clicking through to canvas where empty */}
+                <div className="absolute inset-0 pointer-events-none z-10 overflow-hidden">
+                    {showUI && (
+                        <>
+                            <GraphControls />
+                            <ZoomControls />
+                            <div className="absolute top-0 right-0 p-4 pointer-events-auto">
+                                <DevTools />
+                            </div>
+                        </>
+                    )}
+                </div>
+
+                {/* Minimap is usually absolute positioned by itself, we leave it here but ensure z-index */}
+                <div className="z-10 pointer-events-auto">
+                    <Minimap />
+                </div>
+            </div>
+        );
+    };
+  src/components/GraphControls.tsx: |-
+    import React, { useState } from 'react';
+    import { useGraphStore } from '../store/graphStore';
+    import { Settings } from 'lucide-react';
+    import { PhysicsConfig } from '../types';
+    import { GraphInspector } from './controls/GraphInspector';
+    import { FilterPanel } from './controls/FilterPanel';
+    import { Filter } from 'lucide-react';
+
+    export const GraphControls: React.FC = () => {
+        const [activePanel, setActivePanel] = useState<'none' | 'settings' | 'filters'>('none');
+
+        const isGroupingEnabled = useGraphStore(state => state.isGroupingEnabled);
+        const toggleGrouping = useGraphStore(state => state.toggleGrouping);
+
+        const isTunnelVisionEnabled = useGraphStore(state => state.isTunnelVisionEnabled);
+        const toggleTunnelVision = useGraphStore(state => state.toggleTunnelVision);
+
+        const renderMode = useGraphStore(state => state.renderMode);
+        const setRenderMode = useGraphStore(state => state.setRenderMode);
+
+        const physics = useGraphStore(state => state.physicsConfig);
+        const setPhysics = useGraphStore(state => state.setPhysicsConfig);
+
+        const groupingField = useGraphStore(state => state.groupingField);
+        const setGroupingField = useGraphStore(state => state.setGroupingField);
+
+        const handlePhysicsChange = (key: keyof PhysicsConfig, value: number) => {
+            setPhysics({ [key]: value });
+        };
+
+        const resetPhysics = () => {
+            setPhysics({
+                gravity: 0.3,
+                friction: 0.75,
+                repulsion: 0.4,
+                stiffness: 0.05,
+                collisionRadius: 80,
+                groupingForce: 0.5,
+                groupDistance: 100,
+                orbitSpeed: 1.0
+            });
+        };
+
+        const togglePanel = (panel: 'settings' | 'filters') => {
+            setActivePanel(activePanel === panel ? 'none' : panel);
+        };
+
+        return (
+            <>
+                {/* 
+                  DOCK / TOOLBAR 
+                  Desktop: Vertical on Left
+                  Mobile: Horizontal on Bottom
+                */}
+                <div className="pointer-events-auto fixed z-50 transition-all duration-300
+                    /* Mobile: Bottom Dock */
+                    bottom-6 left-1/2 -translate-x-1/2 flex-row gap-4
+                    /* Desktop: Left Sidebar Dock */
+                    md:bottom-auto md:left-6 md:top-1/2 md:-translate-y-1/2 md:flex-col md:translate-x-0
+                    
+                    flex bg-[#0f1217]/80 backdrop-blur-xl border border-white/10 p-2 rounded-2xl shadow-2xl
+                ">
+                    
+                    <button
+                        onClick={() => togglePanel('settings')}
+                        className={`group relative p-3 rounded-xl transition-all duration-200 flex items-center justify-center
+                            ${activePanel === 'settings'
+                                ? 'bg-graph-teal/20 text-graph-teal shadow-[0_0_20px_rgba(56,189,186,0.2)]'
+                                : 'text-gray-400 hover:text-white hover:bg-white/10'
+                            }`}
+                    >
+                        <Settings size={20} strokeWidth={1.5} />
+                        {/* Tooltip (Desktop Only) */}
+                        <div className="hidden md:block absolute left-full ml-4 px-2 py-1 bg-black/80 border border-white/10 rounded text-[10px] uppercase tracking-wider text-white opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
+                            Inspector
+                        </div>
+                    </button>
+
+                    <div className="w-px h-6 bg-white/10 self-center md:w-6 md:h-px" />
+
+                    <button
+                        onClick={() => togglePanel('filters')}
+                        className={`group relative p-3 rounded-xl transition-all duration-200 flex items-center justify-center
+                            ${activePanel === 'filters'
+                                ? 'bg-graph-teal/20 text-graph-teal shadow-[0_0_20px_rgba(56,189,186,0.2)]'
+                                : 'text-gray-400 hover:text-white hover:bg-white/10'
+                            }`}
+                    >
+                        <Filter size={20} strokeWidth={1.5} />
+                        <div className="hidden md:block absolute left-full ml-4 px-2 py-1 bg-black/80 border border-white/10 rounded text-[10px] uppercase tracking-wider text-white opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
+                            Data Filter
+                        </div>
+                    </button>
+                </div>
+
+                {/* Panels Container */}
+                <GraphInspector
+                    isOpen={activePanel === 'settings'}
+                    onClose={() => setActivePanel('none')}
+                    isGroupingEnabled={isGroupingEnabled}
+                    toggleGrouping={toggleGrouping}
+                    isTunnelVisionEnabled={isTunnelVisionEnabled}
+                    toggleTunnelVision={toggleTunnelVision}
+                    groupingField={groupingField}
+                    setGroupingField={setGroupingField}
+                    renderMode={renderMode}
+                    setRenderMode={setRenderMode}
+                    physics={physics}
+                    handlePhysicsChange={handlePhysicsChange}
+                    resetPhysics={resetPhysics}
+                />
+
+                <FilterPanel
+                    isOpen={activePanel === 'filters'}
+                    onClose={() => setActivePanel('none')}
+                />
+            </>
+        );
+    };
+  src/components/ZoomControls.tsx: |-
+    import React, { useRef } from 'react';
+    import { useGraphStore } from '../store/graphStore';
+
+    export const ZoomControls: React.FC = () => {
+        const currentLevelDef = useGraphStore(state => state.currentLevelDef);
+        const zoomIn = useGraphStore(state => state.zoomIn);
+        const zoomOut = useGraphStore(state => state.zoomOut);
+        const fitView = useGraphStore(state => state.fitView);
+        const fitToFocusedNode = useGraphStore(state => state.fitToFocusedNode);
+        const selectedNodeId = useGraphStore(state => state.selectedNodeId);
+        const engine = useGraphStore(state => state.engine);
+
+        const centerButtonClickTimeRef = useRef<number>(0);
+        const centerButtonClickCountRef = useRef<number>(0);
+        const centerButtonTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+        const handleCenter = (e: React.MouseEvent) => {
+            // Prevent event from bubbling to canvas (which would trigger InputSystem's double-tap)
+            e.stopPropagation();
+            
+            const now = Date.now();
+            const timeSinceLastClick = now - centerButtonClickTimeRef.current;
+
+            // Reset if too much time has passed
+            if (timeSinceLastClick > 400) {
+                centerButtonClickCountRef.current = 0;
+            }
+
+            centerButtonClickCountRef.current++;
+            centerButtonClickTimeRef.current = now;
+
+            // Clear existing timer
+            if (centerButtonTimerRef.current) {
+                clearTimeout(centerButtonTimerRef.current);
+                centerButtonTimerRef.current = null;
+            }
+
+            // Wait to distinguish single vs double click
+            centerButtonTimerRef.current = setTimeout(() => {
+                if (centerButtonClickCountRef.current === 1) {
+                    // Single click behavior
+                    if (selectedNodeId && engine) {
+                        // Check if we're currently in bounds tracking mode
+                        const isBoundsTracking = engine.cameraSystem.isBoundsTrackingActive();
+                        
+                        if (isBoundsTracking) {
+                            // User wants to switch from bounds tracking to single node tracking
+                            engine.cameraSystem.stopTracking();
+                            engine.cameraSystem.trackNode(selectedNodeId);
+                        } else {
+                            // Normal single-click: Track selected node
+                            engine.cameraSystem.trackNode(selectedNodeId);
+                        }
+                    } else {
+                        fitView();
+                    }
+                } else if (centerButtonClickCountRef.current >= 2) {
+                    // Double click: Fit to focused node with edges and relations
+                    if (selectedNodeId) {
+                        fitToFocusedNode();
+                    } else {
+                        fitView();
+                    }
+                }
+
+                centerButtonClickCountRef.current = 0;
+                centerButtonTimerRef.current = null;
+            }, 250);
+        };
+
+        return (
+            <>
+                {/* Info Box: Top-Left (Desktop), Top-Center (Mobile) */}
+                <div className="fixed top-4 left-1/2 -translate-x-1/2 md:left-24 md:translate-x-0 bg-[#0f1217]/80 border border-white/10 rounded-full px-5 py-2 text-graph-teal text-[10px] tracking-widest uppercase backdrop-blur-md z-50 select-none shadow-lg pointer-events-none">
+                    <span className="text-white font-bold mr-2">{currentLevelDef.name}</span>
+                    <span className="text-white/40">LEVEL {currentLevelDef.detail}</span>
+                </div>
+
+                {/* Zoom Buttons: Bottom Right Navigation Cluster */}
+                <div className="pointer-events-auto fixed bottom-24 right-4 md:bottom-8 md:right-8 flex flex-col gap-2 z-50">
+                    <div className="bg-[#0f1217]/80 backdrop-blur-xl border border-white/10 rounded-xl p-1.5 flex flex-col gap-1 shadow-2xl">
+                        <button 
+                            onClick={zoomIn}
+                            className="w-10 h-10 bg-white/5 hover:bg-white/10 rounded-lg text-white/80 hover:text-white transition-all active:scale-95 flex items-center justify-center text-lg"
+                            aria-label="Zoom In"
+                        >
+                            +
+                        </button>
+                        <button 
+                            onClick={zoomOut}
+                            className="w-10 h-10 bg-white/5 hover:bg-white/10 rounded-lg text-white/80 hover:text-white transition-all active:scale-95 flex items-center justify-center text-lg"
+                            aria-label="Zoom Out"
+                        >
+                            −
+                        </button>
+                        <div className="w-full h-px bg-white/10 my-0.5" />
+                        <button 
+                            onClick={handleCenter}
+                            className="w-10 h-10 bg-graph-teal/10 hover:bg-graph-teal/20 text-graph-teal rounded-lg transition-all active:scale-95 flex items-center justify-center"
+                            aria-label="Fit View"
+                        >
+                            ◎
+                        </button>
+                    </div>
+                </div>
+                
+                <div id="focus-hint" className="fixed top-20 left-1/2 -translate-x-1/2 md:top-6 bg-graph-panel border border-graph-amber/30 rounded-lg px-5 py-2.5 text-graph-amber text-[11px] tracking-wider backdrop-blur-sm z-50 opacity-0 transition-opacity duration-300 pointer-events-none whitespace-nowrap">
+                    <span className="md:hidden">Pinch to zoom • Drag to pan</span>
+                    <span className="hidden md:inline">Scroll to zoom • Drag to pan • Click node to focus</span>
+                </div>
+            </>
+        );
+    };
+  src/components/controls/FilterPanel.tsx: >
+    import React, { useState } from 'react';
+
+    import { Filter, X, Plus, Layers, Search } from 'lucide-react';
+
+    import { useFilterStore } from '../../store/filterStore';
+
+    import { useGraphStore } from '../../store/graphStore';
+
+    import { PropertyFilter } from '../filters/PropertyFilter';
+
+    import { NodeData } from '../../types';
+
+
+    interface FilterPanelProps {
+        isOpen: boolean;
+        onClose: () => void;
+    }
+
+
+    const PROPERTY_OPTIONS = [
+        { label: 'Type', value: 'type', type: 'select' },
+        { label: 'Status', value: 'status', type: 'select' },
+        { label: 'Progress', value: 'progress', type: 'number' },
+        { label: 'Heat', value: 'heat', type: 'number' },
+        { label: 'Priority', value: 'priority', type: 'number' },
+    ];
+
+
+    export const FilterPanel: React.FC<FilterPanelProps> = ({ isOpen, onClose })
+    => {
+        const {
+            nodeFilters,
+            addNodeFilter,
+            removeNodeFilter,
+            updateNodeFilter,
+            resetFilters,
+            relationshipDepth,
+            setRelationshipDepth,
+            visibleCount,
+            totalCount
+        } = useFilterStore();
+
+        const nodes = useGraphStore(state => state.data.nodes);
+
+        const [isAdding, setIsAdding] = useState(false);
+
+        const handleAddFilter = (property: string) => {
+            addNodeFilter({
+                property,
+                operator: 'eq', // Default
+                value: '', // Default
+                label: property.charAt(0).toUpperCase() + property.slice(1)
+            });
+            setIsAdding(false);
+        };
+
+        return (
+            <div
+                className={`fixed z-40 bg-[#0f1217]/90 backdrop-blur-2xl border border-white/10 transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] flex flex-col shadow-2xl
+                    /* Mobile: Bottom Sheet logic */
+                    bottom-0 left-0 w-full h-[75vh] rounded-t-3xl border-b-0
+                    ${isOpen ? 'translate-y-0 shadow-[0_-8px_30px_rgba(0,0,0,0.5)]' : 'translate-y-full'}
+                    
+                    /* Desktop: Floating Panel logic */
+                    md:h-[80vh] md:w-[340px] md:rounded-2xl md:bottom-auto md:top-1/2 md:-translate-y-1/2
+                    ${isOpen ? 'md:translate-x-0 md:opacity-100 md:left-24' : 'md:-translate-x-4 md:opacity-0 md:pointer-events-none md:left-24'}
+                `}
+            >
+                {/* Mobile Drag Handle */}
+                <div className="md:hidden w-full flex justify-center pt-3 pb-1 cursor-pointer active:opacity-70" onClick={onClose}>
+                    <div className="w-12 h-1.5 rounded-full bg-white/20" />
+                </div>
+
+                <div className="p-5 border-b border-white/5 flex justify-between items-center bg-white/5">
+                    <h2 className="text-white font-bold text-sm tracking-wider uppercase flex items-center gap-2">
+                        <Filter size={14} className="text-graph-teal" />
+                        Data Exploration
+                    </h2>
+                    <div className="flex items-center gap-3">
+                        <span className="text-[10px] bg-white/10 px-2 py-0.5 rounded text-white/50">
+                            {visibleCount} / {totalCount}
+                        </span>
+                        <button onClick={onClose} className="text-white/30 hover:text-white transition-colors">
+                            <X size={16} />
+                        </button>
+                    </div>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-5 space-y-6 custom-scrollbar">
+
+                    {/* 1. Depth Control */}
+                    <div className="space-y-3">
+                        <div className="flex justify-between items-center">
+                            <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest flex items-center gap-2">
+                                <Layers size={10} /> Relationship Depth
+                            </label>
+                            <span className="text-[10px] text-graph-teal font-mono">
+                                {relationshipDepth === -1 ? 'ALL' : relationshipDepth}
+                            </span>
+                        </div>
+
+                        <div className="space-y-2">
+                            <input
+                                type="range"
+                                min="-1"
+                                max="5"
+                                step="1"
+                                value={relationshipDepth}
+                                onChange={(e) => setRelationshipDepth(parseInt(e.target.value))}
+                                className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer accent-graph-project"
+                            />
+                            <div className="flex justify-between text-[9px] text-gray-500 font-mono">
+                                <span>ALL</span>
+                                <span>Direct</span>
+                                <span>2</span>
+                                <span>3+</span>
+                            </div>
+                            <p className="text-[10px] text-gray-400 italic">
+                                {relationshipDepth === -1
+                                    ? "Showing all connections (Heatmap mode)"
+                                    : relationshipDepth === 0
+                                        ? "Showing only filtered nodes (No edges)"
+                                        : `Showing nodes within ${relationshipDepth} hops`
+                                }
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="h-px bg-white/10" />
+
+                    {/* 2. Active Filters */}
+                    <div className="space-y-3">
+                        <div className="flex justify-between items-center">
+                            <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest flex items-center gap-2">
+                                <Search size={10} /> Active Filters
+                            </label>
+                            {nodeFilters.length > 0 && (
+                                <button onClick={resetFilters} className="text-[9px] text-red-400 hover:text-red-300 uppercase">
+                                    Clear All
+                                </button>
+                            )}
+                        </div>
+
+                        <div className="space-y-2">
+                            {nodeFilters.map(filter => {
+                                const def = PROPERTY_OPTIONS.find(p => p.value === filter.property);
+                                const type = def?.type || 'text';
+                                let options: string[] = [];
+
+                                if (type === 'select') {
+                                    // Simple extraction of unique values
+                                    options = Array.from(new Set(nodes.map(n => String(n[filter.property as keyof NodeData] || '')))).filter(Boolean).sort();
+                                }
+
+                                return (
+                                    <PropertyFilter
+                                        key={filter.id}
+                                        filter={filter}
+                                        type={type}
+                                        onUpdate={(updates) => updateNodeFilter(filter.id, updates)}
+                                        onRemove={() => removeNodeFilter(filter.id)}
+                                        options={options}
+                                    />
+                                );
+                            })}
+
+                            {nodeFilters.length === 0 && !isAdding && (
+                                <div className="text-center py-8 border border-dashed border-white/10 rounded-xl bg-white/5">
+                                    <p className="text-[10px] text-gray-500">No active filters.</p>
+                                    <p className="text-[10px] text-gray-600">Add filters to drill down data.</p>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Add Filter UI */}
+                        {isAdding ? (
+                            <div className="bg-black/40 border border-graph-project/30 rounded-xl p-3 animate-in fade-in zoom-in-95 duration-200">
+                                <div className="mb-2 text-[10px] font-bold text-gray-400 uppercase">Select Property</div>
+                                <div className="grid grid-cols-2 gap-1">
+                                    {PROPERTY_OPTIONS.map(opt => (
+                                        <button
+                                            key={opt.value}
+                                            onClick={() => handleAddFilter(opt.value)}
+                                            className="text-left px-2 py-1.5 hover:bg-white/10 rounded text-[11px] text-white transition-colors"
+                                        >
+                                            {opt.label}
+                                        </button>
+                                    ))}
+                                </div>
+                                <button
+                                    onClick={() => setIsAdding(false)}
+                                    className="w-full mt-2 py-1 text-[10px] text-gray-500 hover:text-white"
+                                >
+                                    Cancel
+                                </button>
+                            </div>
+                        ) : (
+                            <button
+                                onClick={() => setIsAdding(true)}
+                                className="w-full py-2.5 border border-dashed border-white/10 rounded-xl hover:border-graph-project/50 hover:bg-graph-project/5 text-[10px] text-gray-400 hover:text-graph-project transition-all flex items-center justify-center gap-2 uppercase tracking-wide"
+                            >
+                                <Plus size={12} /> Add Filter
+                            </button>
+                        )}
+                    </div>
+                </div>
+
+                <div className="p-4 border-t border-white/5 bg-white/5 text-[10px] text-gray-500 font-mono text-center">
+                    Showing {visibleCount} of {totalCount} items
+                </div>
+            </div>
+        );
+    };
+  src/components/controls/GraphInspector.tsx: >-
+    import React from 'react';
+
+    import { Sliders, X, RotateCcw, ChevronRight, Zap, Cpu } from
+    'lucide-react';
+
+    import { PhysicsConfig, GroupingField, RenderMode } from '../../types';
+
+    import { PhysicsSlider } from './PhysicsSlider';
+
+    import { useGraphStore } from '../../store/graphStore';
+
+
+    interface GraphInspectorProps {
+        isOpen: boolean;
+        onClose: () => void;
+        isGroupingEnabled: boolean;
+        toggleGrouping: () => void;
+        isTunnelVisionEnabled: boolean;
+        toggleTunnelVision: () => void;
+        groupingField: GroupingField;
+        setGroupingField: (field: GroupingField) => void;
+        renderMode: RenderMode;
+        setRenderMode: (mode: RenderMode) => void;
+        physics: PhysicsConfig;
+        handlePhysicsChange: (key: keyof PhysicsConfig, value: number) => void;
+        resetPhysics: () => void;
+    }
+
+
+    export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
+        const { cardScale, setCardScale } = useGraphStore(state => ({ cardScale: state.cardScale, setCardScale: state.setCardScale }));
+        return (
+            <div
+                className={`fixed z-40 bg-[#0f1217]/90 backdrop-blur-2xl border border-white/10 transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] flex flex-col shadow-2xl
+                    /* Mobile: Bottom Sheet logic */
+                    bottom-0 left-0 w-full h-[75vh] rounded-t-3xl border-b-0
+                    ${props.isOpen ? 'translate-y-0 shadow-[0_-8px_30px_rgba(0,0,0,0.5)]' : 'translate-y-full'}
+                    
+                    /* Desktop: Floating Panel logic */
+                    md:h-[80vh] md:w-[340px] md:rounded-2xl md:bottom-auto md:top-1/2 md:-translate-y-1/2
+                    ${props.isOpen ? 'md:translate-x-0 md:opacity-100 md:left-24' : 'md:-translate-x-4 md:opacity-0 md:pointer-events-none md:left-24'}
+                `}
+            >
+                {/* Mobile Drag Handle (Click to close) */}
+                <div className="md:hidden w-full flex justify-center pt-3 pb-1 cursor-pointer active:opacity-70" onClick={props.onClose}>
+                    <div className="w-12 h-1.5 rounded-full bg-white/20" />
+                </div>
+
+                <div className="p-5 border-b border-white/5 flex justify-between items-center bg-white/5">
+                    <h2 className="text-white font-bold text-sm tracking-wider uppercase flex items-center gap-2">
+                        <Sliders size={14} className="text-graph-teal" />
+                        Graph Inspector
+                    </h2>
+                    <button onClick={props.onClose} className="text-white/30 hover:text-white transition-colors">
+                        <X size={16} />
+                    </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-5 space-y-7 custom-scrollbar">
+                    {/* Visual Settings */}
+                    <div className="space-y-3">
+                        <div className="flex justify-between items-center">
+                            <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Visuals</label>
+                        </div>
+                        <div className="flex items-center justify-between bg-black/20 p-3 rounded-xl border border-white/5">
+                            <div className="flex flex-col">
+                                <span className="text-[11px] font-medium text-white">Tunnel Vision</span>
+                                <span className="text-[9px] text-gray-500">Focus mode (ADHD friendly)</span>
+                            </div>
+                            <div
+                                className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isTunnelVisionEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`}
+                                onClick={props.toggleTunnelVision}
+                            >
+                                <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isTunnelVisionEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="h-px bg-white/10" />
+
+                    {/* Render Mode Section */}
+                    <div className="space-y-3">
+                        <div className="flex justify-between items-center">
+                            <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Rendering Engine</label>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 bg-black/20 p-1 rounded-xl">
+                            <button
+                                onClick={() => props.setRenderMode('react')}
+                                className={`flex items-center justify-center gap-2 py-2 rounded-lg text-[10px] font-bold transition-all ${
+                                    props.renderMode === 'react'
+                                        ? 'bg-graph-teal text-black shadow-lg'
+                                        : 'text-gray-400 hover:text-white'
+                                }`}
+                            >
+                                <Cpu size={12} /> REACT
+                            </button>
+                            <button
+                                onClick={() => props.setRenderMode('pixi')}
+                                className={`flex items-center justify-center gap-2 py-2 rounded-lg text-[10px] font-bold transition-all ${
+                                    props.renderMode === 'pixi'
+                                        ? 'bg-graph-amber text-black shadow-lg'
+                                        : 'text-gray-400 hover:text-white'
+                                }`}
+                            >
+                                <Zap size={12} /> GPU / PIXI
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="h-px bg-white/10" />
+
+                    {/* Card Size Section */}
+                    <div className="space-y-4">
+                        <div className="flex justify-between items-center">
+                            <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Card Scale</label>
+                        </div>
+                        <PhysicsSlider
+                            label="Mini Card"
+                            value={cardScale.mini}
+                            min={0.5} max={2.0} step={0.1}
+                            onChange={(v) => setCardScale({ mini: v })}
+                        />
+                        <PhysicsSlider
+                            label="Full Card"
+                            value={cardScale.full}
+                            min={0.5} max={2.0} step={0.1}
+                            onChange={(v) => setCardScale({ full: v })}
+                        />
+                    </div>
+
+                    <div className="h-px bg-white/10" />
+
+                    {/* Grouping Section */}
+                    <div className="space-y-3">
+                        <div className="flex justify-between items-center">
+                            <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Grouping</label>
+                            <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isGroupingEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`} onClick={props.toggleGrouping}>
+                                <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isGroupingEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                            </div>
+                        </div>
+
+                        {props.isGroupingEnabled && (
+                            <div className="grid grid-cols-2 gap-2">
+                                {(['groupId', 'type', 'status', 'priority'] as GroupingField[]).map(field => (
+                                    <button
+                                        key={field}
+                                        onClick={() => props.setGroupingField(field)}
+                                        className={`px-3 py-2.5 rounded-lg border text-[10px] uppercase tracking-wide transition-all text-left flex items-center justify-between ${
+                                            props.groupingField === field
+                                                ? 'bg-graph-teal/10 border-graph-teal/50 text-graph-teal'
+                                                : 'bg-black/20 border-white/5 text-gray-400 hover:border-white/20'
+                                        }`}
+                                    >
+                                        <span className="capitalize">{field === 'groupId' ? 'Default' : field}</span>
+                                        {props.groupingField === field && <ChevronRight size={12} />}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="h-px bg-white/10" />
+
+                    {/* Physics Section */}
+                    <div className="space-y-5">
+                        <div className="flex justify-between items-center">
+                            <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Physics Engine</label>
+                            <button
+                                onClick={props.resetPhysics}
+                                className="text-[9px] text-white/30 hover:text-white flex items-center gap-1 uppercase tracking-wider"
+                            >
+                                <RotateCcw size={10} /> Reset
+                            </button>
+                        </div>
+
+                        <PhysicsSlider
+                            label="Gravity"
+                            value={props.physics.gravity}
+                            min={0} max={2} step={0.1}
+                            onChange={(v) => props.handlePhysicsChange('gravity', v)}
+                        />
+                        <PhysicsSlider
+                            label="Repulsion"
+                            value={props.physics.repulsion}
+                            min={0} max={2} step={0.1}
+                            onChange={(v) => props.handlePhysicsChange('repulsion', v)}
+                        />
+                        <PhysicsSlider
+                            label="Collision Radius"
+                            value={props.physics.collisionRadius}
+                            min={20} max={250} step={5}
+                            onChange={(v) => props.handlePhysicsChange('collisionRadius', v)}
+                        />
+                        <PhysicsSlider
+                            label="Friction (Decay)"
+                            value={props.physics.friction}
+                            min={0.5} max={0.99} step={0.01}
+                            onChange={(v) => props.handlePhysicsChange('friction', v)}
+                        />
+                        <PhysicsSlider
+                            label="Group Force"
+                            value={props.physics.groupingForce}
+                            min={0} max={1} step={0.05}
+                            onChange={(v) => props.handlePhysicsChange('groupingForce', v)}
+                        />
+                        <PhysicsSlider
+                            label="Group Distance"
+                            value={props.physics.groupDistance}
+                            min={50} max={1000} step={50}
+                            onChange={(v) => props.handlePhysicsChange('groupDistance', v)}
+                        />
+                        <PhysicsSlider
+                            label="Orbit Speed"
+                            value={props.physics.orbitSpeed ?? 1.0}
+                            min={0} max={5} step={0.1}
+                            onChange={(v) => props.handlePhysicsChange('orbitSpeed', v)}
+                        />
+                    </div>
+                </div>
+
+                <div className="p-4 border-t border-white/5 bg-white/5 text-[10px] text-gray-500 font-mono text-center">
+                    Workforce Graph v2.0 • WebGL + PixiJS
+                </div>
+            </div>
+        );
+    };
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 115

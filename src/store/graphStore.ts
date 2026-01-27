@@ -34,6 +34,8 @@ interface GraphState {
   toggleTunnelVision: () => void;
   renderMode: import('../types').RenderMode;
   setRenderMode: (mode: import('../types').RenderMode) => void;
+  activePanel: 'none' | 'settings' | 'filters';
+  setActivePanel: (panel: 'none' | 'settings' | 'filters') => void;
 
   // Physics & Advanced Controls
   physicsConfig: PhysicsConfig;
@@ -140,6 +142,9 @@ export const useGraphStore = create<GraphState>((set, get) => ({
         engine.setRenderMode(mode);
     }
   },
+
+  activePanel: 'none',
+  setActivePanel: (panel) => set({ activePanel: panel }),
 
   physicsConfig: {
     gravity: 0.15,
