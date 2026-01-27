@@ -175,14 +175,45 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
 
     // Dedicated Effect for Vignette State Stability
     // This ensures that even if the engine tick is busy or delayed, the UI state is respected immediately.
+    // Vignette is temporarily deactivated during bounds tracking (when viewing focused node + connections)
     useEffect(() => {
-        if (!vignetteRef.current) return;
+        if (!vignetteRef.current || !engineRef.current) return;
 
-        if (isTunnelVisionEnabled && selectedNodeId) {
+        const isBoundsTracking = engineRef.current.cameraSystem.isBoundsTrackingActive();
+        
+        // Deactivate vignette if bounds tracking is active, otherwise respect tunnel vision state
+        if (isBoundsTracking) {
+            vignetteRef.current.classList.remove('active');
+        } else if (isTunnelVisionEnabled && selectedNodeId) {
             vignetteRef.current.classList.add('active');
         } else {
             vignetteRef.current.classList.remove('active');
         }
+    }, [isTunnelVisionEnabled, selectedNodeId]);
+
+    // Poll for bounds tracking state changes (since it's not in store)
+    useEffect(() => {
+        if (!vignetteRef.current || !engineRef.current) return;
+
+        const checkBoundsTracking = () => {
+            if (!vignetteRef.current || !engineRef.current) return;
+            
+            const isBoundsTracking = engineRef.current.cameraSystem.isBoundsTrackingActive();
+            
+            // Update vignette state based on bounds tracking
+            if (isBoundsTracking) {
+                vignetteRef.current.classList.remove('active');
+            } else if (isTunnelVisionEnabled && selectedNodeId) {
+                vignetteRef.current.classList.add('active');
+            } else {
+                vignetteRef.current.classList.remove('active');
+            }
+        };
+
+        // Check periodically for bounds tracking state
+        const interval = setInterval(checkBoundsTracking, 100);
+        
+        return () => clearInterval(interval);
     }, [isTunnelVisionEnabled, selectedNodeId]);
 
     const setNodeRef = useCallback((id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => {

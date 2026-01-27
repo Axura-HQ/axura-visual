@@ -295,4 +295,8 @@ export class CameraSystem {
     getWorldTransform() {
         return { x: this.worldContainer.x, y: this.worldContainer.y, scale: this.worldContainer.scale.x };
     }
+
+    isBoundsTrackingActive(): boolean {
+        return this.trackingBounds !== null;
+    }
 }

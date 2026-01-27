@@ -38,9 +38,19 @@ export const ZoomControls: React.FC = () => {
         // Wait to distinguish single vs double click
         centerButtonTimerRef.current = setTimeout(() => {
             if (centerButtonClickCountRef.current === 1) {
-                // Single click: Track selected node or fit view
+                // Single click behavior
                 if (selectedNodeId && engine) {
-                    engine.cameraSystem.trackNode(selectedNodeId);
+                    // Check if we're currently in bounds tracking mode
+                    const isBoundsTracking = engine.cameraSystem.isBoundsTrackingActive();
+                    
+                    if (isBoundsTracking) {
+                        // User wants to switch from bounds tracking to single node tracking
+                        engine.cameraSystem.stopTracking();
+                        engine.cameraSystem.trackNode(selectedNodeId);
+                    } else {
+                        // Normal single-click: Track selected node
+                        engine.cameraSystem.trackNode(selectedNodeId);
+                    }
                 } else {
                     fitView();
                 }
