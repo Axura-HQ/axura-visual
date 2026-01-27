@@ -79,6 +79,12 @@ export class GraphEngine {
             // Update Store
             useGraphStore.getState().setSelectedNode(targetId);
         });
+
+        // Register data getter for camera tracking
+        this.cameraSystem.registerNodePositionGetter((id) => {
+            const n = this.graphData.nodes.find(node => node.id === id);
+            return n ? { x: n.x, y: n.y } : undefined;
+        });
     }
     
     async init(data: GraphData) {
@@ -136,19 +142,12 @@ export class GraphEngine {
             const edgePan = this.inputSystem.getEdgePanVelocity(this.app.screen.width, this.app.screen.height);
             
             if (edgePan.x !== 0 || edgePan.y !== 0) {
-                // Apply momentum force (override velocity smoothly)
-                const blend = 0.2;
-                this.cameraSystem.velocity.x += (edgePan.x - this.cameraSystem.velocity.x) * blend;
-                this.cameraSystem.velocity.y += (edgePan.y - this.cameraSystem.velocity.y) * blend;
-
-                this.cameraSystem.trackingNodeId = null;
+                // Manual pan overrides other movements
+                this.cameraSystem.pan(edgePan.x, edgePan.y);
             }
 
-            // 2. Camera
-            this.cameraSystem.update(1, (id) => {
-                const n = this.graphData.nodes.find(node => node.id === id);
-                return n ? { x: n.x, y: n.y } : undefined;
-            });
+            // 2. Camera (Now handled via GSAP internal ticker, just sync if needed)
+            // Nothing to do here explicitly for camera update
             
             // 3. Render
             this.renderSystem.syncSprites(this.graphData.nodes);
@@ -218,10 +217,9 @@ export class GraphEngine {
         this.updateGroupStructure();
     }
 
-    setTunnelVision(enabled: boolean) {
-        // When Tunnel Vision is on, we lock the camera tightly to the node
-        // to prevent "swimming" of the vignette
-        this.cameraSystem.trackingFactor = enabled ? 0.9 : 0.1;
+    setTunnelVision(_enabled: boolean) {
+        // Logic moved to camera system or not needed if tracking is GSAP based
+        // We can adjust tween duration in CameraSystem if we want 'tight' vs 'loose'
     }
 
     setRenderMode(mode: import('../types').RenderMode) {
@@ -252,6 +250,9 @@ export class GraphEngine {
         const level = this.cameraSystem.getCurrentZoomLevelDef();
         const detail = level.detail;
         
+        // Expanded hit radii for easier interaction with moving nodes
+        const hitPadding = 15; // Extra pixels of forgiveness
+        
         for (let i = this.graphData.nodes.length - 1; i >= 0; i--) {
             const node = this.graphData.nodes[i];
             const dx = wx - node.x;
@@ -259,12 +260,16 @@ export class GraphEngine {
             
             let isHit = false;
             if (detail <= 3) {
-                const radius = detail === 1 ? 15 : (detail === 2 ? 25 : 28);
+                const radius = (detail === 1 ? 15 : (detail === 2 ? 25 : 28)) + hitPadding;
                 if (dx * dx + dy * dy <= radius * radius) isHit = true;
             } else if (detail === 4) {
-                if (dx >= -70 && dx <= 70 && dy >= -24 && dy <= 24) isHit = true;
+                // Card is 140x48. Expand by padding.
+                if (dx >= -70 - hitPadding && dx <= 70 + hitPadding && 
+                    dy >= -24 - hitPadding && dy <= 24 + hitPadding) isHit = true;
             } else {
-                if (dx >= -100 && dx <= 100 && dy >= -50 && dy <= 70) isHit = true;
+                // Full card approx 200x120
+                if (dx >= -100 - hitPadding && dx <= 100 + hitPadding && 
+                    dy >= -50 - hitPadding && dy <= 70 + hitPadding) isHit = true;
             }
             if (isHit) return node.id;
         }

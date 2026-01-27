@@ -30,6 +30,9 @@ export class InputSystem {
     private dragVelocity = { x: 0, y: 0 };
     private lastDragTime = 0;
     
+    // Hit Testing State
+    private pressedNodeId: string | number | null = null;
+
     // Pinch State
     private pinchStartDist = 0;
     private pinchStartZoom = 0;
@@ -117,11 +120,19 @@ export class InputSystem {
     }
 
     handlePointerDown() {
+        // Immediate hit test on interaction start (crucial for moving nodes)
+        if (this.activePointers.size === 1) {
+            const p = this.activePointers.values().next().value;
+            if (p) {
+                this.pressedNodeId = this.hitTestNode(p.x, p.y);
+            }
+        }
+
         if (this.activePointers.size === 0) return;
         this.isDragging = true;
         this.camera.trackNode(null); // Stop tracking on interact
         this.app.canvas.style.cursor = 'grabbing';
-        this.camera.velocity = { x: 0, y: 0 }; // Kill inertia
+        // this.camera.velocity = { x: 0, y: 0 }; // Velocity removed in favor of GSAP
         this.dragVelocity = { x: 0, y: 0 };
         this.lastCentroid = this.getCentroid();
         
@@ -173,7 +184,7 @@ export class InputSystem {
             
             // Apply momentum if the fling was recent (within 50ms)
             if (Date.now() - this.lastDragTime < 50) {
-                this.camera.velocity = { ...this.dragVelocity };
+                this.camera.throwMomentum(this.dragVelocity.x, this.dragVelocity.y);
             }
         } else {
             this.lastCentroid = this.getCentroid();
@@ -223,12 +234,18 @@ export class InputSystem {
     }
 
     handleSingleTap(x: number, y: number) {
-        const foundNodeId = this.hitTestNode(x, y);
+        // Use the node we pressed on, OR check if we clicked a new one (rare, but if node moved INTO cursor)
+        // Prioritize pressedNodeId to solve "fast moving node" issue
+        let targetId = this.pressedNodeId;
+        if (targetId === null) {
+             targetId = this.hitTestNode(x, y);
+        }
+
         const currentSelected = useGraphStore.getState().selectedNodeId;
 
-        if (foundNodeId !== null) {
-            if (currentSelected !== foundNodeId) {
-                useGraphStore.getState().setSelectedNode(foundNodeId);
+        if (targetId !== null) {
+            if (currentSelected !== targetId) {
+                useGraphStore.getState().setSelectedNode(targetId);
             } else {
                 useGraphStore.getState().setSelectedNode(null);
             }
@@ -238,12 +255,13 @@ export class InputSystem {
     }
 
     handleDoubleTap(x: number, y: number) {
-        const foundNodeId = this.hitTestNode(x, y);
-        if (foundNodeId !== null) {
-            // We need actual node position, which we can get if we assume GraphEngine provides it
-            // For now, let's just zoom in at pointer
+        // Logic same as single tap for target resolution
+        let targetId = this.pressedNodeId;
+        if (targetId === null) targetId = this.hitTestNode(x, y);
+
+        if (targetId !== null) {
             this.zoomStep(x, y, 1);
-            useGraphStore.getState().setSelectedNode(foundNodeId);
+            useGraphStore.getState().setSelectedNode(targetId);
             return;
         }
         this.zoomStep(x, y, 1);

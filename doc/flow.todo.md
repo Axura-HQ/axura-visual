@@ -1,4 +1,9 @@
-replace all lerp based with GSAP
+Lets make the codebase DRY for less LOC without regression
+
+=== DONE
+
+1. replace all lerp based with GSAP
+2. its hard to capture tap/click of fast moving nodes
 
 === DONE
 

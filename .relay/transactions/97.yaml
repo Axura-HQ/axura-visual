@@ -1,0 +1,745 @@
+uuid: 18f8e7a6-3c9d-4e8b-9a1f-5d2c6b4a8e3d
+projectId: quackgraph-visual
+createdAt: '2026-01-27T02:21:15.333Z'
+gitCommitMsg: 'fix(types): resolve compilation errors in InputSystem and GraphEngine'
+promptSummary: >-
+  Fixed TypeScript errors by removing unused variables, safeguarding undefined
+  values, and removing references to deleted properties.
+reasoning:
+  - Here are the fixes for the TypeScript errors.
+  - '### Fixes'
+  - '1.  **InputSystem.ts**:'
+  - '*   Removed the unused `rect`.'
+  - '*   Added a check for `p` to satisfy the strict null check.'
+  - '*   Removed the reference to the deleted `camera.velocity` property.'
+  - '2.  **GraphEngine.ts**:'
+  - >-
+    *   Prefixed the unused `enabled` parameter with `_` to suppress the unused
+    variable error (keeping the method signature compatible with the store).
+operations:
+  - type: write
+    path: src/engine/systems/InputSystem.ts
+    content: |
+      <<<<<<< SEARCH
+          handlePointerDown() {
+              // Immediate hit test on interaction start (crucial for moving nodes)
+              if (this.activePointers.size === 1) {
+                  const p = this.activePointers.values().next().value;
+                  const rect = this.app.canvas.getBoundingClientRect();
+                  this.pressedNodeId = this.hitTestNode(p.x, p.y);
+              }
+
+              if (this.activePointers.size === 0) return;
+              this.isDragging = true;
+              this.camera.trackNode(null); // Stop tracking on interact
+              this.app.canvas.style.cursor = 'grabbing';
+              this.camera.velocity = { x: 0, y: 0 }; // Kill inertia
+              this.dragVelocity = { x: 0, y: 0 };
+              this.lastCentroid = this.getCentroid();
+      =======
+          handlePointerDown() {
+              // Immediate hit test on interaction start (crucial for moving nodes)
+              if (this.activePointers.size === 1) {
+                  const p = this.activePointers.values().next().value;
+                  if (p) {
+                      this.pressedNodeId = this.hitTestNode(p.x, p.y);
+                  }
+              }
+
+              if (this.activePointers.size === 0) return;
+              this.isDragging = true;
+              this.camera.trackNode(null); // Stop tracking on interact
+              this.app.canvas.style.cursor = 'grabbing';
+              // this.camera.velocity = { x: 0, y: 0 }; // Velocity removed in favor of GSAP
+              this.dragVelocity = { x: 0, y: 0 };
+              this.lastCentroid = this.getCentroid();
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/engine/GraphEngine.ts
+    content: |
+      <<<<<<< SEARCH
+          setTunnelVision(enabled: boolean) {
+              // Logic moved to camera system or not needed if tracking is GSAP based
+              // We can adjust tween duration in CameraSystem if we want 'tight' vs 'loose'
+          }
+      =======
+          setTunnelVision(_enabled: boolean) {
+              // Logic moved to camera system or not needed if tracking is GSAP based
+              // We can adjust tween duration in CameraSystem if we want 'tight' vs 'loose'
+          }
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+snapshot:
+  src/engine/systems/InputSystem.ts: |-
+    import * as PIXI from 'pixi.js';
+    import { CameraSystem } from './CameraSystem';
+    import { ZOOM_LEVELS } from '../../utils/constants';
+    import { useGraphStore } from '../../store/graphStore';
+
+    export interface HitTestCallback {
+        (x: number, y: number): string | number | null;
+    }
+
+    export class InputSystem {
+        private app: PIXI.Application;
+        private camera: CameraSystem;
+        private hitTestNode: HitTestCallback;
+        
+        // Interaction State
+        isDragging: boolean = false;
+        private hasMoved: boolean = false;
+        private dragThreshold: number = 5;
+
+        // Edge Panning
+        private lastMouseX: number | null = null;
+        private lastMouseY: number | null = null;
+
+        // Pointer State
+        private activePointers = new Map<number, { x: number, y: number }>();
+        private startPointerPos = new Map<number, { x: number, y: number }>();
+        private lastCentroid = { x: 0, y: 0 };
+
+        // Velocity Tracking
+        private dragVelocity = { x: 0, y: 0 };
+        private lastDragTime = 0;
+        
+        // Hit Testing State
+        private pressedNodeId: string | number | null = null;
+
+        // Pinch State
+        private pinchStartDist = 0;
+        private pinchStartZoom = 0;
+        
+        // Double Tap State
+        private lastTapTime = 0;
+        private lastTapPos = { x: 0, y: 0 };
+        private tapCount = 0;
+        private tapTimer: any = null;
+        private shouldIgnoreNextTap = false;
+
+        constructor(app: PIXI.Application, camera: CameraSystem, hitTestNode: HitTestCallback) {
+            this.app = app;
+            this.camera = camera;
+            this.hitTestNode = hitTestNode;
+        }
+
+        bindEvents() {
+            const canvas = this.app.canvas;
+
+            canvas.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                const rect = canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                const delta = e.deltaY > 0 ? 0.9 : 1.1;
+                this.camera.setZoom(this.camera.currentZoom * delta, x, y);
+            }, { passive: false });
+            
+            canvas.addEventListener('pointerdown', (e) => {
+                canvas.setPointerCapture(e.pointerId);
+                const rect = canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+
+                this.activePointers.set(e.pointerId, { x, y });
+                this.startPointerPos.set(e.pointerId, { x, y });
+                this.hasMoved = false;
+                this.handlePointerDown();
+            });
+            
+            canvas.addEventListener('pointermove', (e) => {
+                if (e.pointerType === 'mouse') {
+                    const rect = canvas.getBoundingClientRect();
+                    this.lastMouseX = e.clientX - rect.left;
+                    this.lastMouseY = e.clientY - rect.top;
+                }
+
+                if (!this.activePointers.has(e.pointerId)) return;
+                const rect = canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+
+                this.activePointers.set(e.pointerId, { x, y });
+                
+                const start = this.startPointerPos.get(e.pointerId);
+                if (start && Math.hypot(x - start.x, y - start.y) > this.dragThreshold) {
+                    this.hasMoved = true;
+                }
+                this.handlePointerMove();
+            });
+            
+            const onPointerUp = (e: PointerEvent) => {
+                canvas.releasePointerCapture(e.pointerId);
+                if (this.activePointers.size === 1 && !this.hasMoved) {
+                    const rect = canvas.getBoundingClientRect();
+                    this.handleTap(e.clientX - rect.left, e.clientY - rect.top);
+                }
+                this.activePointers.delete(e.pointerId);
+                this.startPointerPos.delete(e.pointerId);
+                this.handlePointerUp();
+            };
+
+            const onPointerLeave = (e: PointerEvent) => {
+                if (e.pointerType === 'mouse') {
+                    this.lastMouseX = null;
+                    this.lastMouseY = null;
+                }
+                onPointerUp(e);
+            };
+
+            canvas.addEventListener('pointerup', onPointerUp);
+            canvas.addEventListener('pointercancel', onPointerUp);
+            canvas.addEventListener('pointerleave', onPointerLeave);
+        }
+
+        handlePointerDown() {
+            // Immediate hit test on interaction start (crucial for moving nodes)
+            if (this.activePointers.size === 1) {
+                const p = this.activePointers.values().next().value;
+                const rect = this.app.canvas.getBoundingClientRect();
+                this.pressedNodeId = this.hitTestNode(p.x, p.y);
+            }
+
+            if (this.activePointers.size === 0) return;
+            this.isDragging = true;
+            this.camera.trackNode(null); // Stop tracking on interact
+            this.app.canvas.style.cursor = 'grabbing';
+            this.camera.velocity = { x: 0, y: 0 }; // Kill inertia
+            this.dragVelocity = { x: 0, y: 0 };
+            this.lastCentroid = this.getCentroid();
+            
+            if (this.activePointers.size === 2) {
+                const points = Array.from(this.activePointers.values());
+                this.pinchStartDist = Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y);
+                this.pinchStartZoom = this.camera.currentZoom; 
+            }
+        }
+
+        handlePointerMove() {
+            if (this.activePointers.size === 0) return;
+            const currentCentroid = this.getCentroid();
+
+            if (this.activePointers.size >= 2) {
+                const points = Array.from(this.activePointers.values());
+                const dist = Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y);
+                
+                if (this.pinchStartDist > 0) {
+                    const scale = dist / this.pinchStartDist;
+                    const newZoom = Math.max(0.1, Math.min(5, this.pinchStartZoom * scale));
+                    
+                    const t = this.camera.getWorldTransform();
+                    const worldX = (currentCentroid.x - t.x) / t.scale;
+                    const worldY = (currentCentroid.y - t.y) / t.scale;
+                    
+                    this.camera.setZoom(newZoom, currentCentroid.x, currentCentroid.y);
+                    // Force immediate update for smooth pinch
+                    this.camera.currentZoom = newZoom;
+                    this.camera.worldContainer.scale.set(newZoom);
+                    this.camera.worldContainer.x = currentCentroid.x - worldX * newZoom;
+                    this.camera.worldContainer.y = currentCentroid.y - worldY * newZoom;
+                }
+            } else {
+                const dx = currentCentroid.x - this.lastCentroid.x;
+                const dy = currentCentroid.y - this.lastCentroid.y;
+                this.camera.worldContainer.x += dx;
+                this.camera.worldContainer.y += dy;
+                this.dragVelocity = { x: dx, y: dy };
+                this.lastDragTime = Date.now();
+            }
+            this.lastCentroid = currentCentroid;
+        }
+
+        handlePointerUp() {
+            if (this.activePointers.size === 0) {
+                this.isDragging = false;
+                this.app.canvas.style.cursor = 'grab';
+                
+                // Apply momentum if the fling was recent (within 50ms)
+                if (Date.now() - this.lastDragTime < 50) {
+                    this.camera.throwMomentum(this.dragVelocity.x, this.dragVelocity.y);
+                }
+            } else {
+                this.lastCentroid = this.getCentroid();
+            }
+        }
+
+        cancelTap() {
+            this.tapCount = 0;
+            this.shouldIgnoreNextTap = true;
+            if (this.tapTimer) {
+                clearTimeout(this.tapTimer);
+                this.tapTimer = null;
+            }
+        }
+
+        handleTap(x: number, y: number) {
+            if (this.shouldIgnoreNextTap) {
+                this.shouldIgnoreNextTap = false;
+                return;
+            }
+
+            const now = Date.now();
+            if (now - this.lastTapTime > 400 || Math.hypot(x - this.lastTapPos.x, y - this.lastTapPos.y) > 40) {
+                this.tapCount = 0;
+            }
+            
+            this.tapCount++;
+            this.lastTapTime = now;
+            this.lastTapPos = { x, y };
+            
+            if (this.tapTimer) {
+                clearTimeout(this.tapTimer);
+                this.tapTimer = null;
+            }
+            
+            if (this.tapCount === 3) {
+                this.zoomStep(x, y, -1);
+                this.tapCount = 0;
+            } else {
+                this.tapTimer = setTimeout(() => {
+                    if (this.tapCount === 1) this.handleSingleTap(x, y);
+                    else if (this.tapCount === 2) this.handleDoubleTap(x, y);
+                    this.tapCount = 0;
+                    this.tapTimer = null;
+                }, 300);
+            }
+        }
+
+        handleSingleTap(x: number, y: number) {
+            // Use the node we pressed on, OR check if we clicked a new one (rare, but if node moved INTO cursor)
+            // Prioritize pressedNodeId to solve "fast moving node" issue
+            let targetId = this.pressedNodeId;
+            if (targetId === null) {
+                 targetId = this.hitTestNode(x, y);
+            }
+
+            const currentSelected = useGraphStore.getState().selectedNodeId;
+
+            if (targetId !== null) {
+                if (currentSelected !== targetId) {
+                    useGraphStore.getState().setSelectedNode(targetId);
+                } else {
+                    useGraphStore.getState().setSelectedNode(null);
+                }
+            } else if (currentSelected !== null) {
+                useGraphStore.getState().setSelectedNode(null);
+            }
+        }
+
+        handleDoubleTap(x: number, y: number) {
+            // Logic same as single tap for target resolution
+            let targetId = this.pressedNodeId;
+            if (targetId === null) targetId = this.hitTestNode(x, y);
+
+            if (targetId !== null) {
+                this.zoomStep(x, y, 1);
+                useGraphStore.getState().setSelectedNode(targetId);
+                return;
+            }
+            this.zoomStep(x, y, 1);
+        }
+
+        zoomStep(x: number, y: number, dir: 1 | -1) {
+            const levels = Object.values(ZOOM_LEVELS).sort((a, b) => a.min - b.min);
+            const currentDef = this.camera.getCurrentZoomLevelDef();
+            const idx = levels.findIndex(l => l.name === currentDef.name);
+            
+            let targetZoom = this.camera.currentZoom;
+            
+            if (dir === 1) {
+                if (idx < levels.length - 1) {
+                    const next = levels[idx + 1];
+                    targetZoom = (next.min + next.max) / 2;
+                } else {
+                    targetZoom = this.camera.currentZoom * 1.5;
+                }
+            } else {
+                if (idx > 0) {
+                    const prev = levels[idx - 1];
+                    targetZoom = (prev.min + prev.max) / 2;
+                } else {
+                    targetZoom = this.camera.currentZoom * 0.7;
+                }
+            }
+            this.camera.setZoom(targetZoom, x, y);
+        }
+
+        getCentroid() {
+            let x = 0, y = 0;
+            this.activePointers.forEach(p => { x += p.x; y += p.y; });
+            const size = this.activePointers.size || 1;
+            return { x: x / size, y: y / size };
+        }
+
+        getEdgePanVelocity(width: number, height: number): { x: number, y: number } {
+            // Disable if dragging camera or if mouse is not over canvas
+            if (this.isDragging || this.lastMouseX === null || this.lastMouseY === null) {
+                return { x: 0, y: 0 };
+            }
+
+            const margin = 75; // Distance from edge to start panning
+            const maxSpeed = 25; // Max speed at the very edge
+            const power = 2; // Easing power (squared) for smoother gradient
+            
+            let vx = 0;
+            let vy = 0;
+
+            const ease = (t: number) => Math.pow(t, power);
+
+            // X axis
+            if (this.lastMouseX < margin) {
+                const t = (margin - this.lastMouseX) / margin;
+                vx = maxSpeed * ease(t);
+            } else if (this.lastMouseX > width - margin) {
+                const t = (this.lastMouseX - (width - margin)) / margin;
+                vx = -maxSpeed * ease(t);
+            }
+
+            // Y axis
+            if (this.lastMouseY < margin) {
+                const t = (margin - this.lastMouseY) / margin;
+                vy = maxSpeed * ease(t);
+            } else if (this.lastMouseY > height - margin) {
+                const t = (this.lastMouseY - (height - margin)) / margin;
+                vy = -maxSpeed * ease(t);
+            }
+
+            return { x: vx, y: vy };
+        }
+    }
+  src/engine/GraphEngine.ts: >-
+    import * as PIXI from 'pixi.js';
+
+    import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef } from
+    '../types';
+
+    import { COLORS } from '../utils/constants';
+
+    import { useGraphStore } from '../store/graphStore';
+
+
+    // Systems
+
+    import { GroupSystem } from './systems/GroupSystem';
+
+    import { PhysicsSystem } from './systems/PhysicsSystem';
+
+    import { CameraSystem } from './systems/CameraSystem';
+
+    import { InputSystem } from './systems/InputSystem';
+
+    import { RenderSystem } from './systems/RenderSystem';
+
+
+    export class GraphEngine {
+        app: PIXI.Application;
+        container: HTMLElement;
+        worldContainer: PIXI.Container;
+        overlayContainer: PIXI.Container;
+
+        // Systems
+        groupSystem: GroupSystem;
+        physicsSystem: PhysicsSystem;
+        cameraSystem: CameraSystem;
+        inputSystem: InputSystem;
+        renderSystem: RenderSystem;
+        
+        // Data & Config
+        graphData: GraphData;
+        physicsConfig: PhysicsConfig;
+        groupingField: GroupingField = 'groupId';
+        isGroupingEnabled: boolean = true;
+        
+        // Sync
+        public onTick: (() => void) | null = null;
+        private isInitialized = false;
+        private isDestroyed = false;
+
+        constructor(container: HTMLElement) {
+            this.container = container;
+            this.app = new PIXI.Application();
+            this.graphData = { nodes: [], edges: [], groups: [] };
+            
+            this.worldContainer = new PIXI.Container();
+            this.overlayContainer = new PIXI.Container();
+
+            const state = useGraphStore.getState();
+            this.physicsConfig = state.physicsConfig;
+            this.groupingField = state.groupingField;
+            this.isGroupingEnabled = state.isGroupingEnabled;
+
+            // Initialize Systems
+            this.groupSystem = new GroupSystem();
+            this.physicsSystem = new PhysicsSystem();
+            this.cameraSystem = new CameraSystem(this.app, this.worldContainer);
+            this.renderSystem = new RenderSystem(this.app, this.worldContainer, this.overlayContainer);
+
+            // Init render mode from store
+            this.renderSystem.setRenderMode(useGraphStore.getState().renderMode, this.cameraSystem);
+
+            // Input system needs access to hit testing which is now visual
+            this.inputSystem = new InputSystem(
+                this.app, 
+                this.cameraSystem,
+                this.hitTestNode.bind(this)
+            );
+
+            // Restore Tunnel Vision state if active
+            if (state.isTunnelVisionEnabled) {
+                this.setTunnelVision(true);
+                if (state.selectedNodeId) {
+                    this.cameraSystem.trackNode(state.selectedNodeId);
+                }
+            }
+
+            // Navigation Handler (Clicking an arrow guide)
+            this.renderSystem.setNavigationHandler((targetId) => {
+                // Prevent the tap from being registered as a background click
+                this.inputSystem.cancelTap();
+                
+                // Update Store
+                useGraphStore.getState().setSelectedNode(targetId);
+            });
+
+            // Register data getter for camera tracking
+            this.cameraSystem.registerNodePositionGetter((id) => {
+                const n = this.graphData.nodes.find(node => node.id === id);
+                return n ? { x: n.x, y: n.y } : undefined;
+            });
+        }
+        
+        async init(data: GraphData) {
+            if (this.isDestroyed) return;
+
+            await this.app.init({
+                background: COLORS.bg, 
+                resizeTo: this.container,
+                antialias: true,
+                resolution: Math.max(window.devicePixelRatio, 2),
+                autoDensity: true,
+            });
+            
+            if (this.isDestroyed) {
+                this.app.destroy(true, { children: true });
+                return;
+            }
+
+            this.isInitialized = true;
+            this.app.canvas.style.width = '100%';
+            this.app.canvas.style.height = '100%';
+            this.app.canvas.style.touchAction = 'none';
+            this.container.appendChild(this.app.canvas);
+            this.app.stage.addChild(this.worldContainer);
+            // Ensure overlay is always on top
+            this.app.stage.addChild(this.overlayContainer);
+            
+            this.worldContainer.eventMode = 'static';
+            this.overlayContainer.eventMode = 'none'; // Click-through
+
+            this.cameraSystem.init();
+            this.setData(data);
+            this.inputSystem.bindEvents();
+            useGraphStore.getState().setZoomLevel(0.5);
+
+            window.addEventListener('resize', () => {
+                 if (this.isInitialized) this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+            });
+
+            this.app.ticker.add(() => {
+                if (this.isDestroyed) return;
+                
+                // 1. Physics
+                this.physicsSystem.applyPhysics(
+                    this.graphData, 
+                    this.groupSystem, 
+                    this.physicsConfig, 
+                    this.isGroupingEnabled, 
+                    this.groupingField
+                );
+                this.physicsSystem.resolveCollisions(this.graphData, this.physicsConfig);
+                this.groupSystem.applyGroupForces(this.physicsConfig);
+
+                // 1.5 Edge Panning
+                const edgePan = this.inputSystem.getEdgePanVelocity(this.app.screen.width, this.app.screen.height);
+                
+                if (edgePan.x !== 0 || edgePan.y !== 0) {
+                    // Manual pan overrides other movements
+                    this.cameraSystem.pan(edgePan.x, edgePan.y);
+                }
+
+                // 2. Camera (Now handled via GSAP internal ticker, just sync if needed)
+                // Nothing to do here explicitly for camera update
+                
+                // 3. Render
+                this.renderSystem.syncSprites(this.graphData.nodes);
+                this.renderSystem.render(
+                    this.graphData, 
+                    this.groupSystem, 
+                    this.cameraSystem, 
+                    this.isGroupingEnabled
+                );
+                
+                this.onTick?.();
+            });
+        }
+
+        setData(data: GraphData) {
+            this.graphData = data;
+            this.graphData.nodes.forEach(node => {
+                if (typeof node.vx === 'undefined') node.vx = 0;
+                if (typeof node.vy === 'undefined') node.vy = 0;
+                (node as any).isSleeping = false;
+            });
+
+            this.renderSystem.setData(data, (id) => {
+                if (!this.inputSystem.isDragging) {
+                    useGraphStore.getState().setHoveredNode(id);
+                }
+            });
+
+            this.updateGroupStructure();
+            this.warmup();
+        }
+        
+        warmup() {
+            const originalGravity = this.physicsConfig.gravity;
+            const originalFriction = this.physicsConfig.friction;
+            this.physicsConfig.gravity = 1.0; 
+            this.physicsConfig.friction = 0.5;
+
+            for (let i = 0; i < 120; i++) {
+                this.groupSystem.applyGroupForces(this.physicsConfig);
+                this.physicsSystem.applyPhysics(this.graphData, this.groupSystem, this.physicsConfig, this.isGroupingEnabled, this.groupingField);
+                this.physicsSystem.resolveCollisions(this.graphData, this.physicsConfig);
+            }
+
+            this.physicsConfig.gravity = originalGravity;
+            this.physicsConfig.friction = originalFriction;
+        }
+
+        updateGroupStructure() {
+            this.groupSystem.recomputeGroups(
+                this.graphData, 
+                this.groupingField, 
+                this.isGroupingEnabled, 
+                this.physicsConfig.collisionRadius
+            );
+            this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+        }
+
+        setGroupingEnabled(enabled: boolean) {
+            this.isGroupingEnabled = enabled;
+            this.updateGroupStructure();
+        }
+
+        setGroupingField(field: GroupingField) {
+            if (this.groupingField === field) return;
+            this.groupingField = field;
+            this.updateGroupStructure();
+        }
+
+        setTunnelVision(enabled: boolean) {
+            // Logic moved to camera system or not needed if tracking is GSAP based
+            // We can adjust tween duration in CameraSystem if we want 'tight' vs 'loose'
+        }
+
+        setRenderMode(mode: import('../types').RenderMode) {
+            this.renderSystem.setRenderMode(mode, this.cameraSystem);
+        }
+
+        updatePhysicsConfig(config: PhysicsConfig) {
+            const prevRadius = this.physicsConfig.collisionRadius;
+            this.physicsConfig = config;
+
+            // Only recompute structure if collisionRadius changes (affects group size).
+            // Other physics changes (orbit, gravity) are applied continuously.
+            if (this.isGroupingEnabled && Math.abs(prevRadius - config.collisionRadius) > 0.1) {
+                this.updateGroupStructure();
+            } else {
+                this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+            }
+        }
+
+        hitTestNode(x: number, y: number): string | number | null {
+            // Delegate to RenderSystem's sprites via basic hit logic or pass to RenderSystem if complex
+            // For now, duplicate basic logic here or move hit logic to RenderSystem?
+            // Let's implement hit logic here using camera transform and detail level
+            const t = this.cameraSystem.getWorldTransform();
+            const wx = (x - t.x) / t.scale;
+            const wy = (y - t.y) / t.scale;
+            
+            const level = this.cameraSystem.getCurrentZoomLevelDef();
+            const detail = level.detail;
+            
+            // Expanded hit radii for easier interaction with moving nodes
+            const hitPadding = 15; // Extra pixels of forgiveness
+            
+            for (let i = this.graphData.nodes.length - 1; i >= 0; i--) {
+                const node = this.graphData.nodes[i];
+                const dx = wx - node.x;
+                const dy = wy - node.y;
+                
+                let isHit = false;
+                if (detail <= 3) {
+                    const radius = (detail === 1 ? 15 : (detail === 2 ? 25 : 28)) + hitPadding;
+                    if (dx * dx + dy * dy <= radius * radius) isHit = true;
+                } else if (detail === 4) {
+                    // Card is 140x48. Expand by padding.
+                    if (dx >= -70 - hitPadding && dx <= 70 + hitPadding && 
+                        dy >= -24 - hitPadding && dy <= 24 + hitPadding) isHit = true;
+                } else {
+                    // Full card approx 200x120
+                    if (dx >= -100 - hitPadding && dx <= 100 + hitPadding && 
+                        dy >= -50 - hitPadding && dy <= 70 + hitPadding) isHit = true;
+                }
+                if (isHit) return node.id;
+            }
+            return null;
+        }
+        
+        handleStoreSelectionChange(nodeId: string | number | null) {
+            this.cameraSystem.trackNode(nodeId);
+            this.renderSystem.updateSelectionState(
+                nodeId, 
+                useGraphStore.getState().hoveredNodeId, 
+                this.graphData.nodes, 
+                this.graphData.edges
+            );
+        }
+
+        handleStoreHoverChange(nodeId: string | number | null) {
+            this.renderSystem.updateSelectionState(
+                useGraphStore.getState().selectedNodeId, 
+                nodeId, 
+                this.graphData.nodes, 
+                this.graphData.edges
+            );
+        }
+        
+        zoomIn() { this.cameraSystem.zoomIn(); }
+        zoomOut() { this.cameraSystem.zoomOut(); }
+        fitView() { this.cameraSystem.fitView(); }
+        panTo(x: number, y: number) { this.cameraSystem.panTo(x, y); }
+        getCurrentZoomLevelDef(): ZoomLevelDef { return this.cameraSystem.getCurrentZoomLevelDef(); }
+        getWorldTransform() { return this.cameraSystem.getWorldTransform(); }
+        get currentZoom() { return this.cameraSystem.currentZoom; }
+        get computedGroups() { return this.groupSystem.computedGroups; }
+        isNodeFocusedByIndex(index: number) {
+            return this.renderSystem.isNodeFocused(index);
+        }
+
+        destroy() {
+            this.isDestroyed = true;
+            if (this.isInitialized) {
+                this.app.destroy(true, { children: true });
+            }
+        }
+    }
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 97

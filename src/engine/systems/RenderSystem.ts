@@ -31,6 +31,9 @@ export class RenderSystem {
     private hoveredNodeSprite: PIXI.Container | null = null;
     private connectedNodes: Set<number> = new Set();
 
+    // Group Visuals Cache (GSAP managed)
+    private groupVisuals: Map<string, { x: number, y: number, radius: number }> = new Map();
+
     // Guide/Navigation State
     private activeGuides: PIXI.Container[] = [];
     private guidePool: PIXI.Container[] = [];
@@ -109,6 +112,7 @@ export class RenderSystem {
         this.nodesContainer.removeChildren();
         this.groupLabels.removeChildren();
         this.nodeSprites = [];
+        this.groupVisuals.clear();
         this.groupTextMap.clear();
         this.selectedNodeSprite = null;
         this.hoveredNodeSprite = null;
@@ -339,16 +343,22 @@ export class RenderSystem {
         groupSystem.computedGroups.forEach(group => {
             if (group.nodes.length === 0) return;
 
-            let visual = groupSystem.visualGroupBounds.get(group.id);
+            let visual = this.groupVisuals.get(group.id);
             if (!visual) {
                 visual = { x: group.x, y: group.y, radius: group.radius };
-                groupSystem.visualGroupBounds.set(group.id, visual);
-            } else {
-                const t = 0.1;
-                visual.x += (group.x - visual.x) * t;
-                visual.y += (group.y - visual.y) * t;
-                visual.radius += (group.radius - visual.radius) * t;
+                this.groupVisuals.set(group.id, visual);
             }
+            
+            // Use GSAP to smooth the visual coordinates
+            // We use overwriting tweens which acts like a "lag" or "follow"
+            gsap.to(visual, {
+                x: group.x,
+                y: group.y,
+                radius: group.radius,
+                duration: 0.3, 
+                overwrite: 'auto',
+                ease: "power1.out"
+            });
 
             const alpha = zoomLevel.detail >= 4 ? 0.03 : 0.08;
             const borderAlpha = zoomLevel.detail >= 4 ? 0.08 : 0.2;

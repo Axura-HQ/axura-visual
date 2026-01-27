@@ -30,12 +30,7 @@
   "include": 
     
 [
-  "src/components/WorkforceGraph.tsx",
-  "src/index.css",
-  "src/engine/systems/CameraSystem.ts",
-  "src/store/graphStore.ts",
-  "src/engine/GraphEngine.ts",
-  "src/components/controls/GraphInspector.tsx"
+ 
 ]
 ,
   "ignore": {
