@@ -6,6 +6,7 @@ import { DevTools } from './DevTools';
 import { GraphData } from '../types';
 import { Minimap } from './Minimap';
 import { useGraphStore } from '../store/graphStore';
+import { useFilterStore } from '../store/filterStore';
 import { GraphOverlay } from './GraphOverlay';
 
 export interface WorkforceGraphProps {
@@ -20,7 +21,7 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
     const overlayRef = useRef<HTMLDivElement>(null);
     const vignetteRef = useRef<HTMLDivElement>(null);
     const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
-    
+
     const [visibleNodes, setVisibleNodes] = React.useState<typeof data.nodes>([]);
     const lastFilterTime = useRef(0);
     const prevVisibleIds = useRef<string>('');
@@ -37,9 +38,19 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
         setData(data);
     }, [data, setData]);
 
+    const engine = useGraphStore(state => state.engine);
+    const { nodeFilters, edgeFilters, relationshipDepth, depthOrigin, composition, presets, visibleCount, totalCount } = useFilterStore();
+
+    // Sync Filter State to Engine
+    useEffect(() => {
+        if (engine) {
+            engine.updateFilters({ nodeFilters, edgeFilters, relationshipDepth, depthOrigin, composition, presets, visibleCount, totalCount });
+        }
+    }, [engine, nodeFilters, edgeFilters, relationshipDepth, depthOrigin, composition, presets]);
+
     useEffect(() => {
         if (!containerRef.current) return;
-        
+
         const engine = new GraphEngine(containerRef.current);
         engine.init(data);
         engine.setGroupingEnabled(useGraphStore.getState().isGroupingEnabled);
@@ -65,19 +76,20 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
                 // Throttle the bounding box calculation and state update
                 if (now - lastFilterTime.current > 100) {
                     lastFilterTime.current = now;
-                    
+
                     const t = engine.getWorldTransform();
                     const screenW = containerRef.current?.clientWidth || window.innerWidth;
                     const screenH = containerRef.current?.clientHeight || window.innerHeight;
-                    
+
                     // Add padding to prevent pop-in during panning (in world units)
-                    const padding = 600; 
+                    const padding = 600;
                     const worldLeft = (-t.x - padding) / t.scale;
                     const worldTop = (-t.y - padding) / t.scale;
                     const worldRight = (screenW - t.x + padding) / t.scale;
                     const worldBottom = (screenH - t.y + padding) / t.scale;
 
-                    const nextVisibleNodes = currentNodes.filter(n => 
+                    const nextVisibleNodes = currentNodes.filter(n =>
+                        !(n as any)._isHidden &&
                         n.x >= worldLeft && n.x <= worldRight &&
                         n.y >= worldTop && n.y <= worldBottom
                     );
@@ -96,16 +108,16 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
                     setVisibleNodes([]);
                 }
             }
-            
+
             // If Pixi mode is active, hide the entire overlay layer
             if (renderMode === 'pixi') {
                 overlayRef.current.style.display = 'none';
                 return;
             }
             overlayRef.current.style.display = 'block';
-            
+
             overlayRef.current.style.opacity = (showMini || showFull) ? '1' : '0';
-            
+
             // Direct DOM manipulation for performance
             const mini = overlayRef.current.querySelector('#mini-overlay') as HTMLElement;
             const full = overlayRef.current.querySelector('#full-overlay') as HTMLElement;
@@ -158,11 +170,11 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
                 }
             });
         };
-        
+
         const hint = document.getElementById('focus-hint');
         if (hint) {
             hint.style.opacity = '1';
-            setTimeout(() => { if(hint) hint.style.opacity = '0'; }, 3000);
+            setTimeout(() => { if (hint) hint.style.opacity = '0'; }, 3000);
         }
 
         return () => {
@@ -180,7 +192,7 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
         if (!vignetteRef.current || !engineRef.current) return;
 
         const isBoundsTracking = engineRef.current.cameraSystem.isBoundsTrackingActive();
-        
+
         // Deactivate vignette if bounds tracking is active, otherwise respect tunnel vision state
         if (isBoundsTracking) {
             vignetteRef.current.classList.remove('active');
@@ -197,9 +209,9 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
 
         const checkBoundsTracking = () => {
             if (!vignetteRef.current || !engineRef.current) return;
-            
+
             const isBoundsTracking = engineRef.current.cameraSystem.isBoundsTrackingActive();
-            
+
             // Update vignette state based on bounds tracking
             if (isBoundsTracking) {
                 vignetteRef.current.classList.remove('active');
@@ -212,7 +224,7 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
 
         // Check periodically for bounds tracking state
         const interval = setInterval(checkBoundsTracking, 100);
-        
+
         return () => clearInterval(interval);
     }, [isTunnelVisionEnabled, selectedNodeId]);
 
@@ -220,7 +232,7 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
         const existing = nodeRefsMap.current.get(id) || { mini: null, full: null };
         if (type === 'mini') existing.mini = el;
         else existing.full = el;
-        
+
         if (!existing.mini && !existing.full) {
             nodeRefsMap.current.delete(id);
         } else {
@@ -231,20 +243,20 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
     return (
         <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono touch-none">
             <div ref={containerRef} className={`w-full h-full absolute inset-0 ${className || ''}`} />
-            
-            <GraphOverlay 
-                ref={overlayRef} 
-                nodes={visibleNodes} 
-                setNodeRef={setNodeRef} 
+
+            <GraphOverlay
+                ref={overlayRef}
+                nodes={visibleNodes}
+                setNodeRef={setNodeRef}
             />
-            
-            <div 
-                ref={vignetteRef} 
+
+            <div
+                ref={vignetteRef}
                 className="blinders-vignette"
                 style={{
                     '--focus-x': '50%',
                     '--focus-y': '50%'
-                } as React.CSSProperties} 
+                } as React.CSSProperties}
             />
 
             {showUI && (

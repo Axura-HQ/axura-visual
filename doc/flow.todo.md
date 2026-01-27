@@ -77,11 +77,12 @@ while aim for DRY , each file should be 650 token at max. so please breakdown to
 
 there must be advanced dev tools that hide and showable... like showing fps etc. 
 
-===
+=== DOING
 
-create amazing grouping feature.
+create amazing filtering (data exploration) feature that way more better UX than neo4j bloom.
 1. so has super granular data filtering like neo4j bloom.
-2. also in future, LOD zooming should not only on node full detail, but also about relationship level depth. why not combine with filter feature?
+2. also in future, LOD zooming should not only on node full detail, but also about relationship level depth. why not combine with this filter feature?
+3. user loves high levels to details flow
 
 === DONE
 

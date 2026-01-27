@@ -2,12 +2,12 @@ import { GraphData, PhysicsConfig, GroupingField } from '../../types';
 import { GroupSystem } from './GroupSystem';
 
 export class PhysicsSystem {
-    
+
     applyPhysics(
-        data: GraphData, 
-        groupSystem: GroupSystem, 
-        config: PhysicsConfig, 
-        isGroupingEnabled: boolean, 
+        data: GraphData,
+        groupSystem: GroupSystem,
+        config: PhysicsConfig,
+        isGroupingEnabled: boolean,
         groupingField: GroupingField
     ) {
         const { gravity, friction, stiffness } = config;
@@ -21,6 +21,7 @@ export class PhysicsSystem {
                 const n1 = data.nodes[edge.source];
                 const n2 = data.nodes[edge.target];
                 if (!n1 || !n2) continue;
+                if ((n1 as any)._isHidden || (n2 as any)._isHidden) continue;
 
                 const g1 = String(n1[groupingField] || 'Unassigned');
                 const g2 = String(n2[groupingField] || 'Unassigned');
@@ -50,9 +51,9 @@ export class PhysicsSystem {
         // 2. Node Forces
         data.nodes.forEach(node => {
             const speedSq = (node.vx || 0) ** 2 + (node.vy || 0) ** 2;
-            
-            // Sleep check
-            if ((node as any).isSleeping) return;
+
+            // Sleep check or Filter check
+            if ((node as any).isSleeping || (node as any)._isHidden) return;
 
             // Aggressive sleep threshold
             if (speedSq < 0.002 && speedSq > 0) {
@@ -75,7 +76,7 @@ export class PhysicsSystem {
                     const dist = Math.sqrt(dx * dx + dy * dy);
 
                     // Centripetal: Pull to group center
-                    const gForce = gravity * (config.groupingForce ?? 0.2); 
+                    const gForce = gravity * (config.groupingForce ?? 0.2);
                     fx += dx * gForce;
                     fy += dy * gForce;
 
@@ -93,7 +94,7 @@ export class PhysicsSystem {
             }
 
             const appliedFriction = isGroupingEnabled ? friction * 0.9 : friction;
-            
+
             node.vx = (node.vx || 0) * appliedFriction + fx;
             node.vy = (node.vy || 0) * appliedFriction + fy;
 
@@ -116,7 +117,7 @@ export class PhysicsSystem {
                     const dx = node.x - group.x;
                     const dy = node.y - group.y;
                     const distSq = dx * dx + dy * dy;
-                    const limitRadius = group.radius; 
+                    const limitRadius = group.radius;
 
                     if (distSq > limitRadius * limitRadius) {
                         const angle = Math.atan2(dy, dx);
@@ -126,7 +127,7 @@ export class PhysicsSystem {
                         const nx = Math.cos(angle);
                         const ny = Math.sin(angle);
                         const vRadial = node.vx * nx + node.vy * ny;
-                        
+
                         if (vRadial > 0) {
                             node.vx -= vRadial * nx;
                             node.vy -= vRadial * ny;
@@ -148,7 +149,7 @@ export class PhysicsSystem {
 
             for (let i = 0; i < nodes.length; i++) {
                 const node = nodes[i];
-                if ((node as any).isSleeping) continue;
+                if ((node as any).isSleeping || (node as any)._isHidden) continue;
 
                 const key = `${Math.floor(node.x / gridSize)},${Math.floor(node.y / gridSize)}`;
                 if (!grid.has(key)) grid.set(key, []);
@@ -159,7 +160,7 @@ export class PhysicsSystem {
 
             for (let i = 0; i < nodes.length; i++) {
                 const n1 = nodes[i];
-                if ((n1 as any).isSleeping) continue;
+                if ((n1 as any).isSleeping || (n1 as any)._isHidden) continue;
 
                 const gx = Math.floor(n1.x / gridSize);
                 const gy = Math.floor(n1.y / gridSize);

@@ -79,7 +79,7 @@ export class RenderSystem {
             guide = new PIXI.Container();
             guide.eventMode = 'static';
             guide.cursor = 'pointer';
-            
+
             // Hit Area / Background
             const bg = new PIXI.Graphics();
             bg.circle(0, 0, 11);
@@ -165,13 +165,13 @@ export class RenderSystem {
         // Background Circle
         badgeGfx.circle(0, 0, badgeRadius);
         badgeGfx.fill({ color: COLORS.bgLight });
-        
+
         // Progress Track (Dimmed) & Value (Active)
         badgeGfx.stroke({ color: badgeColor, width: 3, alpha: 0.2 }); // Track
-        
+
         const startAngle = -Math.PI / 2;
         const endAngle = startAngle + ((Math.PI * 2) * (node.progress / 100));
-        
+
         if (node.progress > 0) {
             badgeGfx.beginPath();
             badgeGfx.arc(0, 0, badgeRadius, startAngle, endAngle);
@@ -191,7 +191,7 @@ export class RenderSystem {
         });
         badgeIcon.anchor.set(0.5);
         badge.addChild(badgeIcon); // Add text on top of graphics
-        
+
         badge.label = 'badge';
         badge.visible = false;
         container.addChild(badge);
@@ -259,8 +259,19 @@ export class RenderSystem {
     syncSprites(nodes: NodeData[]) {
         nodes.forEach((node, i) => {
             if (this.nodeSprites[i]) {
-                this.nodeSprites[i].x = node.x;
-                this.nodeSprites[i].y = node.y;
+                const sprite = this.nodeSprites[i];
+                sprite.x = node.x;
+                sprite.y = node.y;
+
+                // Visibility Check
+                const shouldBeVisible = !(node as any)._isHidden;
+                if (sprite.visible !== shouldBeVisible) {
+                    sprite.visible = shouldBeVisible;
+                    // Reset alpha/scale if becoming visible? 
+                    // No, updateDetailLevel handles alphas. 
+                    // But if we toggle visibility, we might need to reset 'interactive' status?
+                    // Pixi handles interactive on visible=false automatically.
+                }
             }
         });
     }
@@ -280,7 +291,7 @@ export class RenderSystem {
 
     updateSelectionState(selectedId: string | number | null, hoveredId: string | number | null, nodes: NodeData[], edges: any[]) {
         this.connectedNodes.clear();
-        
+
         // Return old guides to pool
         this.activeGuides.forEach(g => {
             g.visible = false;
@@ -311,11 +322,14 @@ export class RenderSystem {
 
                     if (targetIndex !== -1) {
                         const targetNode = nodes[targetIndex];
+                        // Don't show guides to hidden nodes
+                        if ((targetNode as any)._isHidden) return;
+
                         const guide = this.getGuideFromPool();
                         (guide as any).targetIndex = targetIndex;
                         (guide as any).targetId = targetNode.id;
                         (guide as any).sourceIndex = index;
-                        
+
                         this.guidesContainer.addChild(guide);
                         this.activeGuides.push(guide);
 
@@ -335,7 +349,7 @@ export class RenderSystem {
 
         // Force update detail to refresh dimming state
         if (this.lastCameraSystem) {
-             this.updateDetailLevel(this.lastCameraSystem, true);
+            this.updateDetailLevel(this.lastCameraSystem, true);
         }
     }
 
@@ -364,14 +378,14 @@ export class RenderSystem {
                 visual = { x: group.x, y: group.y, radius: group.radius };
                 this.groupVisuals.set(group.id, visual);
             }
-            
+
             // Use GSAP to smooth the visual coordinates
             // We use overwriting tweens which acts like a "lag" or "follow"
             gsap.to(visual, {
                 x: group.x,
                 y: group.y,
                 radius: group.radius,
-                duration: 0.3, 
+                duration: 0.3,
                 overwrite: 'auto',
                 ease: "power1.out"
             });
@@ -420,6 +434,8 @@ export class RenderSystem {
             const source = data.nodes[edge.source];
             const target = data.nodes[edge.target];
 
+            if ((source as any)._isHidden || (target as any)._isHidden) return;
+
             const isHighlighted =
                 (this.selectedNodeSprite && ((this.selectedNodeSprite as any).nodeIndex === edge.source || (this.selectedNodeSprite as any).nodeIndex === edge.target)) ||
                 (this.hoveredNodeSprite && ((this.hoveredNodeSprite as any).nodeIndex === edge.source || (this.hoveredNodeSprite as any).nodeIndex === edge.target));
@@ -446,7 +462,7 @@ export class RenderSystem {
             if (!source || !target) return;
 
             const angle = Math.atan2(target.y - source.y, target.x - source.x);
-            
+
             guide.x = source.x + Math.cos(angle) * offsetDist;
             guide.y = source.y + Math.sin(angle) * offsetDist;
             guide.rotation = angle;
@@ -481,10 +497,10 @@ export class RenderSystem {
             currentHitArea = new PIXI.Circle(0, 0, radius);
         } else if (detail === 4) {
             const { w, h } = { w: CARD_DIMENSIONS.MINI.w * this.cardScale.mini, h: CARD_DIMENSIONS.MINI.h * this.cardScale.mini };
-            currentHitArea = new PIXI.Rectangle(-w/2, -h/2, w, h);
+            currentHitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
         } else {
             const { w, h } = { w: CARD_DIMENSIONS.FULL.w * this.cardScale.full, h: CARD_DIMENSIONS.FULL.h * this.cardScale.full };
-            currentHitArea = new PIXI.Rectangle(-w/2, -h/2, w, h);
+            currentHitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
         }
 
         this.nodeSprites.forEach((sprite, index) => {
@@ -546,8 +562,8 @@ export class RenderSystem {
 
     private updateSelectionRings(currentZoom: number) {
         this.nodeSprites.forEach((sprite) => {
-             const selectionRing = sprite.getChildByLabel('selectionRing') as PIXI.Graphics;
-             if (sprite === this.selectedNodeSprite || sprite === this.hoveredNodeSprite) {
+            const selectionRing = sprite.getChildByLabel('selectionRing') as PIXI.Graphics;
+            if (sprite === this.selectedNodeSprite || sprite === this.hoveredNodeSprite) {
                 selectionRing.visible = true;
                 const ringSize = this.getInterpolatedRingSize(currentZoom);
                 selectionRing.clear();
@@ -577,7 +593,7 @@ export class RenderSystem {
             { zoom: 2.0, size: 90 },
             { zoom: 5.0, size: 120 },
         ];
-        
+
         for (let i = 0; i < zoomPoints.length - 1; i++) {
             if (zoom >= zoomPoints[i].zoom && zoom < zoomPoints[i + 1].zoom) {
                 const t = (zoom - zoomPoints[i].zoom) / (zoomPoints[i + 1].zoom - zoomPoints[i].zoom);

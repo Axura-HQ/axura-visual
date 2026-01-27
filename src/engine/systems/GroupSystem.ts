@@ -16,18 +16,20 @@ export interface ComputedGroup {
 
 export class GroupSystem {
     computedGroups: Map<string, ComputedGroup> = new Map();
-    visualGroupBounds: Map<string, {x: number, y: number, radius: number}> = new Map();
-    
+    visualGroupBounds: Map<string, { x: number, y: number, radius: number }> = new Map();
+
     recomputeGroups(data: GraphData, groupingField: GroupingField, isGroupingEnabled: boolean, collisionRadius: number) {
         this.computedGroups.clear();
         this.visualGroupBounds.clear();
-        
+
         if (!isGroupingEnabled) return;
 
         // 1. Group nodes by the selected field
         const tempGroups = new Map<string, NodeData[]>();
 
         data.nodes.forEach(node => {
+            if ((node as any)._isHidden) return;
+
             let key = String(node[groupingField]);
             if (!key || key === 'undefined') key = 'Unassigned';
 
@@ -61,7 +63,7 @@ export class GroupSystem {
             const cy = groupCount === 1 ? 0 : Math.sin(angle) * layoutRadius;
 
             // Use current collision radius to determine group size
-            const nodeRadius = collisionRadius || 80; 
+            const nodeRadius = collisionRadius || 80;
             const requiredRadius = Math.max(250, Math.sqrt(nodes.length) * nodeRadius * 1.1);
 
             this.computedGroups.set(key, {
@@ -122,7 +124,7 @@ export class GroupSystem {
 
                     const r1 = this.visualGroupBounds.get(g1.id)?.radius || g1.radius;
                     const r2 = this.visualGroupBounds.get(g2.id)?.radius || g2.radius;
-                    
+
                     const minDist = r1 + r2 + spacingPadding;
 
                     if (dist < minDist) {
@@ -138,7 +140,7 @@ export class GroupSystem {
                         g1.y += ty;
                         g2.x -= tx;
                         g2.y -= ty;
-                        
+
                         g1.vx *= 0.9;
                         g1.vy *= 0.9;
                         g2.vx *= 0.9;

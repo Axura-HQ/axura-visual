@@ -3,9 +3,11 @@ import { useGraphStore } from '../store/graphStore';
 import { Settings } from 'lucide-react';
 import { PhysicsConfig } from '../types';
 import { GraphInspector } from './controls/GraphInspector';
+import { FilterPanel } from './controls/FilterPanel';
+import { Filter } from 'lucide-react';
 
 export const GraphControls: React.FC = () => {
-    const [isOpen, setIsOpen] = useState(false);
+    const [activePanel, setActivePanel] = useState<'none' | 'settings' | 'filters'>('none');
 
     const isGroupingEnabled = useGraphStore(state => state.isGroupingEnabled);
     const toggleGrouping = useGraphStore(state => state.toggleGrouping);
@@ -43,21 +45,31 @@ export const GraphControls: React.FC = () => {
         <>
             <div className="fixed top-4 left-4 z-50 flex gap-2">
                 <button
-                    onClick={() => setIsOpen(!isOpen)}
-                    className={`flex items-center gap-2 px-3 py-3 md:py-2 rounded-lg border backdrop-blur-md transition-all shadow-lg text-xs font-bold tracking-wider uppercase ${
-                        isOpen
+                    onClick={() => setActivePanel(activePanel === 'settings' ? 'none' : 'settings')}
+                    className={`flex items-center gap-2 px-3 py-3 md:py-2 rounded-lg border backdrop-blur-md transition-all shadow-lg text-xs font-bold tracking-wider uppercase ${activePanel === 'settings'
                         ? 'bg-graph-teal/10 border-graph-teal text-graph-teal shadow-[0_0_15px_rgba(56,189,186,0.2)]'
                         : 'bg-graph-panel border-white/10 text-graph-muted hover:border-white/30'
-                    }`}
+                        }`}
                 >
                     <Settings size={14} />
                     <span className="hidden md:inline">Controls</span>
                 </button>
+
+                <button
+                    onClick={() => setActivePanel(activePanel === 'filters' ? 'none' : 'filters')}
+                    className={`flex items-center gap-2 px-3 py-3 md:py-2 rounded-lg border backdrop-blur-md transition-all shadow-lg text-xs font-bold tracking-wider uppercase ${activePanel === 'filters'
+                        ? 'bg-graph-teal/10 border-graph-teal text-graph-teal shadow-[0_0_15px_rgba(56,189,186,0.2)]'
+                        : 'bg-graph-panel border-white/10 text-graph-muted hover:border-white/30'
+                        }`}
+                >
+                    <Filter size={14} />
+                    <span className="hidden md:inline">Filters</span>
+                </button>
             </div>
 
             <GraphInspector
-                isOpen={isOpen}
-                onClose={() => setIsOpen(false)}
+                isOpen={activePanel === 'settings'}
+                onClose={() => setActivePanel('none')}
                 isGroupingEnabled={isGroupingEnabled}
                 toggleGrouping={toggleGrouping}
                 isTunnelVisionEnabled={isTunnelVisionEnabled}
@@ -69,6 +81,11 @@ export const GraphControls: React.FC = () => {
                 physics={physics}
                 handlePhysicsChange={handlePhysicsChange}
                 resetPhysics={resetPhysics}
+            />
+
+            <FilterPanel
+                isOpen={activePanel === 'filters'}
+                onClose={() => setActivePanel('none')}
             />
         </>
     );

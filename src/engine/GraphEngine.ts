@@ -1,7 +1,9 @@
+
 import * as PIXI from 'pixi.js';
 import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef, CardScaleConfig } from '../types';
 import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII } from '../utils/constants';
 import { useGraphStore } from '../store/graphStore';
+import { useFilterStore } from '../store/filterStore';
 
 // Systems
 import { GroupSystem } from './systems/GroupSystem';
@@ -9,6 +11,8 @@ import { PhysicsSystem } from './systems/PhysicsSystem';
 import { CameraSystem } from './systems/CameraSystem';
 import { InputSystem } from './systems/InputSystem';
 import { RenderSystem } from './systems/RenderSystem';
+import { FilterEngine } from './FilterEngine';
+import { FilterState } from '../types/filter';
 
 export class GraphEngine {
     app: PIXI.Application;
@@ -22,13 +26,14 @@ export class GraphEngine {
     cameraSystem: CameraSystem;
     inputSystem: InputSystem;
     renderSystem: RenderSystem;
-    
+    filterEngine: FilterEngine;
+
     // Data & Config
     graphData: GraphData;
     physicsConfig: PhysicsConfig;
     groupingField: GroupingField = 'groupId';
     isGroupingEnabled: boolean = true;
-    
+
     // Sync
     public onTick: (() => void) | null = null;
     private isInitialized = false;
@@ -38,7 +43,7 @@ export class GraphEngine {
         this.container = container;
         this.app = new PIXI.Application();
         this.graphData = { nodes: [], edges: [], groups: [] };
-        
+
         this.worldContainer = new PIXI.Container();
         this.overlayContainer = new PIXI.Container();
 
@@ -52,6 +57,7 @@ export class GraphEngine {
         this.physicsSystem = new PhysicsSystem();
         this.cameraSystem = new CameraSystem(this.app, this.worldContainer);
         this.renderSystem = new RenderSystem(this.app, this.worldContainer, this.overlayContainer);
+        this.filterEngine = new FilterEngine();
 
         this.renderSystem.updateCardScale(state.cardScale);
         // Init render mode from store
@@ -59,7 +65,7 @@ export class GraphEngine {
 
         // Input system needs access to hit testing which is now visual
         this.inputSystem = new InputSystem(
-            this.app, 
+            this.app,
             this.cameraSystem,
             this.hitTestNode.bind(this)
         );
@@ -76,7 +82,7 @@ export class GraphEngine {
         this.renderSystem.setNavigationHandler((targetId) => {
             // Prevent the tap from being registered as a background click
             this.inputSystem.cancelTap();
-            
+
             // Update Store
             useGraphStore.getState().setSelectedNode(targetId);
         });
@@ -90,18 +96,18 @@ export class GraphEngine {
         // Register all nodes getter for bounds tracking
         this.cameraSystem.registerAllNodesGetter(() => this.graphData.nodes);
     }
-    
+
     async init(data: GraphData) {
         if (this.isDestroyed) return;
 
         await this.app.init({
-            background: COLORS.bg, 
+            background: COLORS.bg,
             resizeTo: this.container,
             antialias: true,
             resolution: Math.max(window.devicePixelRatio, 2),
             autoDensity: true,
         });
-        
+
         if (this.isDestroyed) {
             this.app.destroy(true, { children: true });
             return;
@@ -118,7 +124,7 @@ export class GraphEngine {
 
         // Explicit resize to ensure mobile viewport is caught immediately
         this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
-        
+
         this.worldContainer.eventMode = 'static';
         this.overlayContainer.eventMode = 'none'; // Click-through
 
@@ -128,16 +134,16 @@ export class GraphEngine {
         useGraphStore.getState().setZoomLevel(0.5);
 
         window.addEventListener('resize', () => {
-             if (this.isInitialized) this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+            if (this.isInitialized) this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
         });
 
         this.app.ticker.add(() => {
             if (this.isDestroyed) return;
 
             this.stepPhysics();
-            
+
             const edgePan = this.inputSystem.getEdgePanVelocity(this.app.screen.width, this.app.screen.height);
-            
+
             if (edgePan.x !== 0 || edgePan.y !== 0) {
                 // Manual pan overrides other movements
                 this.cameraSystem.pan(edgePan.x, edgePan.y);
@@ -145,16 +151,16 @@ export class GraphEngine {
 
             // 2. Camera (Now handled via GSAP internal ticker, just sync if needed)
             // Nothing to do here explicitly for camera update
-            
+
             // 3. Render
             this.renderSystem.syncSprites(this.graphData.nodes);
             this.renderSystem.render(
-                this.graphData, 
-                this.groupSystem, 
-                this.cameraSystem, 
+                this.graphData,
+                this.groupSystem,
+                this.cameraSystem,
                 this.isGroupingEnabled
             );
-            
+
             this.onTick?.();
         });
 
@@ -164,6 +170,7 @@ export class GraphEngine {
 
     setData(data: GraphData) {
         this.graphData = data;
+        this.filterEngine.setData(data);
         this.graphData.nodes.forEach(node => {
             if (typeof node.vx === 'undefined') node.vx = 0;
             if (typeof node.vy === 'undefined') node.vy = 0;
@@ -172,23 +179,26 @@ export class GraphEngine {
 
         this.renderSystem.setData(data, (id) => {
             if (this.inputSystem.isDragging) return;
-            
+
             const state = useGraphStore.getState();
             // If Tunnel Vision is ON and a node is selected, ignore hovers on other nodes
             if (state.isTunnelVisionEnabled && state.selectedNodeId) {
-                return; 
+                return;
             }
             state.setHoveredNode(id);
         });
 
         this.updateGroupStructure();
         this.warmup();
+
+        // Initialize counts
+        useFilterStore.getState().setVisibleCount(data.nodes.length, data.nodes.length);
     }
-    
+
     warmup() {
         const originalGravity = this.physicsConfig.gravity;
         const originalFriction = this.physicsConfig.friction;
-        this.physicsConfig.gravity = 1.0; 
+        this.physicsConfig.gravity = 1.0;
         this.physicsConfig.friction = 0.5;
 
         for (let i = 0; i < 120; i++) {
@@ -207,9 +217,9 @@ export class GraphEngine {
 
     updateGroupStructure() {
         this.groupSystem.recomputeGroups(
-            this.graphData, 
-            this.groupingField, 
-            this.isGroupingEnabled, 
+            this.graphData,
+            this.groupingField,
+            this.isGroupingEnabled,
             this.physicsConfig.collisionRadius
         );
         this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
@@ -252,6 +262,35 @@ export class GraphEngine {
         this.renderSystem.updateCardScale(scale);
     }
 
+    updateFilters(state: FilterState) {
+        const { visibleNodes } = this.filterEngine.computeVisibleSet(state);
+        const selectedId = useGraphStore.getState().selectedNodeId;
+
+        let visibleCount = 0;
+        this.graphData.nodes.forEach(node => {
+            let isHidden = !visibleNodes.has(node.id);
+            // Force show selected node so context isn't lost
+            if (node.id === selectedId) {
+                isHidden = false;
+            }
+            (node as any)._isHidden = isHidden;
+            if (!isHidden) visibleCount++;
+
+            // Wake up physics if visibility changes?
+            // Safer to wake up everything to settle new layout
+            (node as any).isSleeping = false;
+        });
+
+        // Update count in store for UI
+        useFilterStore.getState().setVisibleCount(visibleCount, this.graphData.nodes.length);
+
+        // Recompute groups because empty groups should disappear
+        this.updateGroupStructure();
+
+        // Force visual sync immediately (optional, but good for responsiveness)
+        this.renderSystem.syncSprites(this.graphData.nodes);
+    }
+
     hitTestNode(x: number, y: number): string | number | null {
         // Delegate to RenderSystem's sprites via basic hit logic or pass to RenderSystem if complex
         // For now, duplicate basic logic here or move hit logic to RenderSystem?
@@ -259,17 +298,19 @@ export class GraphEngine {
         const t = this.cameraSystem.getWorldTransform();
         const wx = (x - t.x) / t.scale;
         const wy = (y - t.y) / t.scale;
-        
+
         const level = this.cameraSystem.getCurrentZoomLevelDef();
         const detail = level.detail;
         const hitPadding = NODE_HIT_RADII.PADDING;
         const scale = useGraphStore.getState().cardScale;
-        
+
         for (let i = this.graphData.nodes.length - 1; i >= 0; i--) {
             const node = this.graphData.nodes[i];
+            if ((node as any)._isHidden) continue;
+
             const dx = wx - node.x;
             const dy = wy - node.y;
-            
+
             let isHit = false;
             if (detail <= 3) {
                 const baseRadius = detail === 1 ? NODE_HIT_RADII.HEAT : (detail === 2 ? NODE_HIT_RADII.DOTS : NODE_HIT_RADII.BADGES);
@@ -290,31 +331,36 @@ export class GraphEngine {
         }
         return null;
     }
-    
+
     handleStoreSelectionChange(nodeId: string | number | null) {
         this.cameraSystem.trackNode(nodeId);
+
+        // Sync Depth Origin to Selection
+        // This enables "Focus + Depth" exploration flow
+        useFilterStore.getState().setDepthOrigin(nodeId);
+
         this.renderSystem.updateSelectionState(
-            nodeId, 
-            useGraphStore.getState().hoveredNodeId, 
-            this.graphData.nodes, 
+            nodeId,
+            useGraphStore.getState().hoveredNodeId,
+            this.graphData.nodes,
             this.graphData.edges
         );
     }
 
     handleStoreHoverChange(nodeId: string | number | null) {
         this.renderSystem.updateSelectionState(
-            useGraphStore.getState().selectedNodeId, 
-            nodeId, 
-            this.graphData.nodes, 
+            useGraphStore.getState().selectedNodeId,
+            nodeId,
+            this.graphData.nodes,
             this.graphData.edges
         );
     }
-    
+
     zoomIn() { this.cameraSystem.zoomIn(); }
     zoomOut() { this.cameraSystem.zoomOut(); }
     fitView() { this.cameraSystem.fitView(); }
-    fitToFocusedNode(nodeId: string | number) { 
-        this.cameraSystem.fitToFocusedNode(nodeId, this.graphData.nodes, this.graphData.edges); 
+    fitToFocusedNode(nodeId: string | number) {
+        this.cameraSystem.fitToFocusedNode(nodeId, this.graphData.nodes, this.graphData.edges);
     }
     panTo(x: number, y: number) { this.cameraSystem.panTo(x, y); }
     getCurrentZoomLevelDef(): ZoomLevelDef { return this.cameraSystem.getCurrentZoomLevelDef(); }

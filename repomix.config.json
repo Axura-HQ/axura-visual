@@ -30,15 +30,17 @@
   "include": 
     
 [
-  "src/types.ts",
   "src/store/graphStore.ts",
-  "src/components/controls/GraphInspector.tsx",
-  "src/components/GraphOverlay.tsx",
-  "src/components/GraphCard.tsx",
-  "src/components/MiniCard.tsx",
-  "src/engine/systems/RenderSystem.ts",
+  "src/types.ts",
   "src/engine/GraphEngine.ts",
-  "src/components/WorkforceGraph.tsx"
+  "src/engine/systems/PhysicsSystem.ts",
+  "src/engine/systems/RenderSystem.ts",
+  "src/engine/systems/GroupSystem.ts",
+  "src/utils/constants.ts",
+  "src/utils/helpers.ts",
+  "src/components/controls/GraphInspector.tsx",
+  "src/components/WorkforceGraph.tsx",
+  "src/components/controls/FilterPanel.tsx"
 ]
 ,
   "ignore": {
