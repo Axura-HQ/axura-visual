@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField } from '../types';
+import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField, CardScaleConfig } from '../types';
 import { ZOOM_LEVELS } from '../utils/constants';
 import type { GraphEngine } from '../engine/GraphEngine';
 
@@ -36,6 +36,10 @@ interface GraphState {
   groupingField: GroupingField;
   setPhysicsConfig: (config: Partial<PhysicsConfig>) => void;
   setGroupingField: (field: GroupingField) => void;
+  
+  // Card Settings
+  cardScale: CardScaleConfig;
+  setCardScale: (scale: Partial<CardScaleConfig>) => void;
 
   // Engine Actions (Proxies)
   zoomIn: () => void;
@@ -156,6 +160,16 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     const engine = get().engine;
     if (engine) {
       engine.setGroupingField(field);
+    }
+  },
+
+  cardScale: { mini: 1.0, full: 1.0 },
+  
+  setCardScale: (scale) => {
+    set((state) => ({ cardScale: { ...state.cardScale, ...scale } }));
+    const engine = get().engine;
+    if (engine) {
+      engine.updateCardScale(get().cardScale);
     }
   },
 

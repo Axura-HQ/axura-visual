@@ -2,6 +2,7 @@ import React from 'react';
 import { Sliders, X, RotateCcw, ChevronRight, Zap, Cpu } from 'lucide-react';
 import { PhysicsConfig, GroupingField, RenderMode } from '../../types';
 import { PhysicsSlider } from './PhysicsSlider';
+import { useGraphStore } from '../../store/graphStore';
 
 interface GraphInspectorProps {
     isOpen: boolean;
@@ -20,6 +21,7 @@ interface GraphInspectorProps {
 }
 
 export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
+    const { cardScale, setCardScale } = useGraphStore(state => ({ cardScale: state.cardScale, setCardScale: state.setCardScale }));
     return (
         <div
             className={`fixed z-40 bg-[#0f1217]/95 backdrop-blur-xl border-white/10 transition-transform duration-300 ease-out flex flex-col
@@ -97,6 +99,27 @@ export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
                             <Zap size={12} /> GPU / PIXI
                         </button>
                     </div>
+                </div>
+
+                <div className="h-px bg-white/10" />
+
+                {/* Card Size Section */}
+                <div className="space-y-4">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Card Scale</label>
+                    </div>
+                    <PhysicsSlider
+                        label="Mini Card"
+                        value={cardScale.mini}
+                        min={0.5} max={2.0} step={0.1}
+                        onChange={(v) => setCardScale({ mini: v })}
+                    />
+                    <PhysicsSlider
+                        label="Full Card"
+                        value={cardScale.full}
+                        min={0.5} max={2.0} step={0.1}
+                        onChange={(v) => setCardScale({ full: v })}
+                    />
                 </div>
 
                 <div className="h-px bg-white/10" />

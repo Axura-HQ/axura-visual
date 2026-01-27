@@ -1,5 +1,5 @@
 import * as PIXI from 'pixi.js';
-import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef } from '../types';
+import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef, CardScaleConfig } from '../types';
 import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII } from '../utils/constants';
 import { useGraphStore } from '../store/graphStore';
 
@@ -53,6 +53,7 @@ export class GraphEngine {
         this.cameraSystem = new CameraSystem(this.app, this.worldContainer);
         this.renderSystem = new RenderSystem(this.app, this.worldContainer, this.overlayContainer);
 
+        this.renderSystem.updateCardScale(state.cardScale);
         // Init render mode from store
         this.renderSystem.setRenderMode(useGraphStore.getState().renderMode, this.cameraSystem);
 
@@ -247,6 +248,10 @@ export class GraphEngine {
         }
     }
 
+    updateCardScale(scale: CardScaleConfig) {
+        this.renderSystem.updateCardScale(scale);
+    }
+
     hitTestNode(x: number, y: number): string | number | null {
         // Delegate to RenderSystem's sprites via basic hit logic or pass to RenderSystem if complex
         // For now, duplicate basic logic here or move hit logic to RenderSystem?
@@ -258,6 +263,7 @@ export class GraphEngine {
         const level = this.cameraSystem.getCurrentZoomLevelDef();
         const detail = level.detail;
         const hitPadding = NODE_HIT_RADII.PADDING;
+        const scale = useGraphStore.getState().cardScale;
         
         for (let i = this.graphData.nodes.length - 1; i >= 0; i--) {
             const node = this.graphData.nodes[i];
@@ -271,13 +277,13 @@ export class GraphEngine {
                 if (dx * dx + dy * dy <= radius * radius) isHit = true;
             } else if (detail === 4) {
                 const { w, h } = CARD_DIMENSIONS.MINI;
-                const hw = w / 2 + hitPadding;
-                const hh = h / 2 + hitPadding;
+                const hw = (w * scale.mini) / 2 + hitPadding;
+                const hh = (h * scale.mini) / 2 + hitPadding;
                 if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) isHit = true;
             } else {
                 const { w, h } = CARD_DIMENSIONS.FULL;
-                const hw = w / 2 + hitPadding;
-                const hh = h / 2 + hitPadding;
+                const hw = (w * scale.full) / 2 + hitPadding;
+                const hh = (h * scale.full) / 2 + hitPadding;
                 if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) isHit = true;
             }
             if (isHit) return node.id;

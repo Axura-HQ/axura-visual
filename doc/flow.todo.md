@@ -2,7 +2,7 @@
 
 center/fit button in ZoomControls, double click/tap it should act as zoom to fit the focused node with its edges and relation nodes.. make sure not conflict with else double click behaviour
 
-===
+=== DONE
 
 add card zoom feature (mini & full) (react & pixi) in control UI so that user can configure the size of the card 
 
@@ -45,7 +45,7 @@ lets make the project as bun monorepo in packages/ and apps/web as the consumer 
 
 centerIconButton in zoom control UI should act as camera center on focused node active, or camera data center on canvas on focused node inactive  
 
-=== DOING
+=== DONE
 
 1. hide zoom control UI on mobile view
 2. fix minimap feature on mobile view because often not working at initial, map show but content is blank
@@ -56,7 +56,7 @@ centerIconButton in zoom control UI should act as camera center on focused node 
 
 add feature to UI control wether the mini card and full detail card be as react or as pixi.js... even as pixi.js the UI look should be very identical. this way, the consumer can have control to switch for full pixi.js performance...
 
-===
+=== DONE
 
 modifying physic control should not redraw everything, especially orbit speed
 
@@ -79,7 +79,9 @@ there must be advanced dev tools that hide and showable... like showing fps etc.
 
 ===
 
-LOD zooming should not only on node detail, but also about relationship level depth. why not combine with filter feature?
+create amazing grouping feature.
+1. so has super granular data filtering like neo4j bloom.
+2. also in future, LOD zooming should not only on node full detail, but also about relationship level depth. why not combine with filter feature?
 
 === DONE
 
@@ -190,6 +192,6 @@ cards items is so ugly. should be real production ready quality. also text still
 5. On focused node web should darken the other unrelated
 6. cards items is so ugly. should be real production ready quality. also text still blur
 
-===
+=== DONE
 
 make sure no UI UX degrading while;  1. setup the proper project structure 2. no cdn 3. use vite + swc + react + tailwind + zustand + pixi.js 4.  main project purpose is as highly customizable npm lib for another project

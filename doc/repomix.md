@@ -2,121 +2,483 @@
 ```
 src/
   components/
+    controls/
+      GraphInspector.tsx
+    GraphCard.tsx
+    GraphOverlay.tsx
+    MiniCard.tsx
     WorkforceGraph.tsx
-    ZoomControls.tsx
   engine/
     systems/
       RenderSystem.ts
     GraphEngine.ts
   store/
     graphStore.ts
+  types.ts
 ```
 
 # Files
 
-## File: src/components/ZoomControls.tsx
+## File: src/components/GraphOverlay.tsx
 ```typescript
-import React, { useRef } from 'react';
-import { useGraphStore } from '../store/graphStore';
+import { forwardRef } from 'react';
+import { NodeData } from '../types';
+import { GraphCard } from './GraphCard';
+import { MiniCard } from './MiniCard';
 
-export const ZoomControls: React.FC = () => {
-    const currentLevelDef = useGraphStore(state => state.currentLevelDef);
-    const zoomIn = useGraphStore(state => state.zoomIn);
-    const zoomOut = useGraphStore(state => state.zoomOut);
-    const fitView = useGraphStore(state => state.fitView);
-    const fitToFocusedNode = useGraphStore(state => state.fitToFocusedNode);
-    const selectedNodeId = useGraphStore(state => state.selectedNodeId);
-    const engine = useGraphStore(state => state.engine);
+interface GraphOverlayProps {
+    nodes: NodeData[];
+    setNodeRef: (id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => void;
+}
 
-    const centerButtonClickTimeRef = useRef<number>(0);
-    const centerButtonClickCountRef = useRef<number>(0);
-    const centerButtonTimerRef = useRef<NodeJS.Timeout | null>(null);
-
-    const handleCenter = (e: React.MouseEvent) => {
-        // Prevent event from bubbling to canvas (which would trigger InputSystem's double-tap)
-        e.stopPropagation();
-        
-        const now = Date.now();
-        const timeSinceLastClick = now - centerButtonClickTimeRef.current;
-
-        // Reset if too much time has passed
-        if (timeSinceLastClick > 400) {
-            centerButtonClickCountRef.current = 0;
-        }
-
-        centerButtonClickCountRef.current++;
-        centerButtonClickTimeRef.current = now;
-
-        // Clear existing timer
-        if (centerButtonTimerRef.current) {
-            clearTimeout(centerButtonTimerRef.current);
-            centerButtonTimerRef.current = null;
-        }
-
-        // Wait to distinguish single vs double click
-        centerButtonTimerRef.current = setTimeout(() => {
-            if (centerButtonClickCountRef.current === 1) {
-                // Single click: Track selected node or fit view
-                if (selectedNodeId && engine) {
-                    engine.cameraSystem.trackNode(selectedNodeId);
-                } else {
-                    fitView();
-                }
-            } else if (centerButtonClickCountRef.current >= 2) {
-                // Double click: Fit to focused node with edges and relations
-                if (selectedNodeId) {
-                    fitToFocusedNode();
-                } else {
-                    fitView();
-                }
-            }
-
-            centerButtonClickCountRef.current = 0;
-            centerButtonTimerRef.current = null;
-        }, 250);
-    };
-
+export const GraphOverlay = forwardRef<HTMLDivElement, GraphOverlayProps>(({ nodes, setNodeRef }, ref) => {
     return (
-        <>
-            {/* Info Box: Top-Center on Mobile, Bottom-Left on Desktop */}
-            <div className="fixed top-4 left-1/2 -translate-x-1/2 md:translate-x-0 md:top-auto md:bottom-6 md:left-6 md:right-auto bg-graph-panel border border-graph-teal/30 rounded-lg p-3 text-graph-teal text-[11px] tracking-wider uppercase backdrop-blur-sm z-50 select-none shadow-lg transition-all whitespace-nowrap">
-                <div className="text-sm font-bold text-graph-text mb-1 text-center md:text-left">{currentLevelDef.name}</div>
-                <div className="text-[10px] text-graph-muted text-center md:text-left">Detail Level</div>
-            </div>
-
-            {/* Zoom Buttons: Bottom-Right on Mobile (larger), Center-Right on Desktop */}
-            <div className="fixed bottom-8 right-4 md:bottom-auto md:top-1/2 md:right-6 md:-translate-y-1/2 bg-graph-panel border border-graph-teal/20 rounded-lg p-2 z-50 backdrop-blur-sm flex flex-col gap-2 shadow-lg transition-all">
-                <button 
-                    onClick={zoomIn}
-                    className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
-                    aria-label="Zoom In"
-                >
-                    +
-                </button>
-                <button 
-                    onClick={zoomOut}
-                    className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
-                    aria-label="Zoom Out"
-                >
-                    −
-                </button>
-                <button 
-                    onClick={handleCenter}
-                    className="w-11 h-11 md:w-9 md:h-9 bg-graph-teal/10 border border-graph-teal/30 rounded-md text-graph-teal text-xl hover:bg-graph-teal/20 hover:border-graph-teal transition-all active:scale-95 flex items-center justify-center"
-                    aria-label={selectedNodeId ? "Center Selection (Double-click to fit with connections)" : "Fit View"}
-                    title={selectedNodeId ? "Single-click: Track node\nDouble-click: Fit with connections" : "Fit entire view"}
-                >
-                    ◎
-                </button>
+        <div
+            ref={ref}
+            className="absolute top-0 left-0 w-full h-full pointer-events-none origin-top-left will-change-transform opacity-0 transition-opacity duration-200"
+        >
+            <div id="mini-overlay" style={{ display: 'none' }}>
+                {nodes.map(node => (
+                    <MiniCard
+                        key={`mini-${node.id}`}
+                        node={node}
+                        ref={(el) => setNodeRef(node.id, 'mini', el)}
+                        style={{ transform: `translate(${node.x}px, ${node.y}px)` }}
+                    />
+                ))}
             </div>
             
-            <div id="focus-hint" className="fixed top-20 left-1/2 -translate-x-1/2 md:top-6 bg-graph-panel border border-graph-amber/30 rounded-lg px-5 py-2.5 text-graph-amber text-[11px] tracking-wider backdrop-blur-sm z-50 opacity-0 transition-opacity duration-300 pointer-events-none whitespace-nowrap">
-                <span className="md:hidden">Pinch to zoom • Drag to pan</span>
-                <span className="hidden md:inline">Scroll to zoom • Drag to pan • Click node to focus</span>
+            <div id="full-overlay" style={{ display: 'none' }}>
+                {nodes.map(node => (
+                    <GraphCard
+                        key={`full-${node.id}`}
+                        node={node}
+                        ref={(el) => setNodeRef(node.id, 'full', el)}
+                        style={{ transform: `translate(${node.x}px, ${node.y}px)` }}
+                    />
+                ))}
             </div>
-        </>
+        </div>
+    );
+});
+GraphOverlay.displayName = 'GraphOverlay';
+```
+
+## File: src/components/GraphCard.tsx
+```typescript
+import React from 'react';
+import { NodeData } from '../types';
+import { getColorString } from '../utils/helpers';
+
+interface GraphCardProps {
+    node: NodeData;
+    style?: React.CSSProperties;
+    scale?: number;
+}
+
+export const GraphCard = React.forwardRef<HTMLDivElement, GraphCardProps>(({ node, style }, ref) => {
+    const colorString = getColorString(node.type);
+
+    return (
+        <div
+            ref={ref}
+            className="absolute top-0 left-0 w-[200px] -ml-[100px] -mt-[50px] pointer-events-none select-none transition-opacity duration-200"
+            style={style}
+        >
+            <div className="relative group bg-[#0f1217] rounded-lg border border-white/10 shadow-xl overflow-hidden">
+                {/* Top colored bar */}
+                <div
+                    className="h-1 w-full"
+                    style={{ backgroundColor: colorString }}
+                />
+
+                <div className="p-3">
+                    <div className="flex justify-between items-start mb-2">
+                        <span
+                            className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                            style={{
+                                color: colorString,
+                                backgroundColor: `${colorString}20`
+                            }}
+                        >
+                            {node.type}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                            <span className="text-[8px] text-gray-500 uppercase">{node.status}</span>
+                            <div
+                                className={`w-2 h-2 rounded-full ${node.status === 'active' ? 'animate-pulse' : ''}`}
+                                style={{ backgroundColor: colorString }}
+                            />
+                        </div>
+                    </div>
+
+                    <h3 className="text-white font-semibold text-xs leading-tight mb-2 truncate">
+                        {node.name}
+                    </h3>
+
+                    <div className="flex gap-3 mb-2 text-[9px] text-gray-400">
+                        <div>
+                            <span className="text-gray-500">Assignees: </span>
+                            <span className="text-white font-medium">{node.assignees}</span>
+                        </div>
+                        <div>
+                            <span className="text-gray-500">P</span>
+                            <span className="text-white font-medium">{node.priority}</span>
+                        </div>
+                        <div>
+                            <span className="text-white font-medium">{node.progress}%</span>
+                        </div>
+                    </div>
+
+                    <div className="relative h-1 w-full bg-gray-800/50 rounded-full overflow-hidden">
+                        <div
+                            className="absolute top-0 left-0 h-full rounded-full"
+                            style={{
+                                width: `${node.progress}%`,
+                                backgroundColor: colorString
+                            }}
+                        />
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+});
+GraphCard.displayName = 'GraphCard';
+```
+
+## File: src/components/MiniCard.tsx
+```typescript
+import React from 'react';
+import { NodeData } from '../types';
+import { getTypeIcon, getColorString } from '../utils/helpers';
+
+interface MiniCardProps {
+    node: NodeData;
+    style?: React.CSSProperties;
+}
+
+export const MiniCard = React.forwardRef<HTMLDivElement, MiniCardProps>(({ node, style }, ref) => {
+    const colorString = getColorString(node.type);
+
+    return (
+        <div
+            ref={ref}
+            className="absolute top-0 left-0 w-[140px] -ml-[70px] -mt-[24px] pointer-events-none select-none transition-opacity duration-200"
+            style={style}
+        >
+            <div className="relative group bg-[#0f1217] rounded-lg border border-white/10 shadow-lg overflow-hidden">
+                {/* Colored left edge */}
+                <div 
+                    className="absolute left-0 top-0 bottom-0 w-1" 
+                    style={{ backgroundColor: colorString }} 
+                />
+                
+                <div className="px-3 py-2 pl-4 flex items-center gap-2">
+                    {/* Icon */}
+                    <div 
+                        className="text-lg leading-none"
+                        style={{ color: colorString }}
+                    >
+                        {getTypeIcon(node.type)}
+                    </div>
+                    
+                    {/* Content */}
+                    <div className="flex-1 min-w-0">
+                        <div className="text-white text-xs font-medium truncate leading-tight">
+                            {node.name}
+                        </div>
+                        <div 
+                            className="text-[9px] font-mono uppercase tracking-wider mt-0.5"
+                            style={{ color: colorString }}
+                        >
+                            {node.type}
+                        </div>
+                    </div>
+                    
+                    {/* Status dot */}
+                    <div 
+                        className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${node.status === 'active' ? 'animate-pulse' : ''}`}
+                        style={{ backgroundColor: colorString }}
+                    />
+                </div>
+            </div>
+        </div>
+    );
+});
+MiniCard.displayName = 'MiniCard';
+```
+
+## File: src/components/controls/GraphInspector.tsx
+```typescript
+import React from 'react';
+import { Sliders, X, RotateCcw, ChevronRight, Zap, Cpu } from 'lucide-react';
+import { PhysicsConfig, GroupingField, RenderMode } from '../../types';
+import { PhysicsSlider } from './PhysicsSlider';
+
+interface GraphInspectorProps {
+    isOpen: boolean;
+    onClose: () => void;
+    isGroupingEnabled: boolean;
+    toggleGrouping: () => void;
+    isTunnelVisionEnabled: boolean;
+    toggleTunnelVision: () => void;
+    groupingField: GroupingField;
+    setGroupingField: (field: GroupingField) => void;
+    renderMode: RenderMode;
+    setRenderMode: (mode: RenderMode) => void;
+    physics: PhysicsConfig;
+    handlePhysicsChange: (key: keyof PhysicsConfig, value: number) => void;
+    resetPhysics: () => void;
+}
+
+export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
+    return (
+        <div
+            className={`fixed z-40 bg-[#0f1217]/95 backdrop-blur-xl border-white/10 transition-transform duration-300 ease-out flex flex-col
+                /* Mobile: Bottom Sheet logic */
+                bottom-0 left-0 w-full h-[75vh] rounded-t-2xl border-t border-r-0
+                ${props.isOpen ? 'translate-y-0 shadow-[0_-8px_30px_rgba(0,0,0,0.5)]' : 'translate-y-full'}
+                
+                /* Desktop: Left Sidebar logic (overrides mobile) */
+                md:top-0 md:bottom-auto md:h-full md:w-[320px] md:rounded-none md:border-r md:border-t-0
+                md:translate-y-0
+                ${props.isOpen ? 'md:translate-x-0' : 'md:-translate-x-full'}
+            `}
+        >
+            {/* Mobile Drag Handle (Click to close) */}
+            <div className="md:hidden w-full flex justify-center pt-3 pb-1 cursor-pointer active:opacity-70" onClick={props.onClose}>
+                <div className="w-12 h-1.5 rounded-full bg-white/20" />
+            </div>
+
+            <div className="p-4 border-b border-white/10 flex justify-between items-center bg-black/20">
+                <h2 className="text-white font-bold text-sm tracking-wider uppercase flex items-center gap-2">
+                    <Sliders size={14} className="text-graph-teal" />
+                    Graph Inspector
+                </h2>
+                <button onClick={props.onClose} className="text-white/30 hover:text-white transition-colors">
+                    <X size={16} />
+                </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar">
+                {/* Visual Settings */}
+                <div className="space-y-3">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Visuals</label>
+                    </div>
+                    <div className="flex items-center justify-between bg-white/5 p-2 rounded-lg border border-white/5">
+                        <div className="flex flex-col">
+                            <span className="text-[11px] font-medium text-white">Tunnel Vision</span>
+                            <span className="text-[9px] text-gray-500">Focus mode (ADHD friendly)</span>
+                        </div>
+                        <div
+                            className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isTunnelVisionEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`}
+                            onClick={props.toggleTunnelVision}
+                        >
+                            <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isTunnelVisionEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                        </div>
+                    </div>
+                </div>
+
+                <div className="h-px bg-white/10" />
+
+                {/* Render Mode Section */}
+                <div className="space-y-3">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Rendering Engine</label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 bg-white/5 p-1 rounded-lg">
+                        <button
+                            onClick={() => props.setRenderMode('react')}
+                            className={`flex items-center justify-center gap-2 py-2 rounded text-[10px] font-bold transition-all ${
+                                props.renderMode === 'react'
+                                    ? 'bg-graph-teal text-black shadow-lg'
+                                    : 'text-gray-400 hover:text-white'
+                            }`}
+                        >
+                            <Cpu size={12} /> REACT
+                        </button>
+                        <button
+                            onClick={() => props.setRenderMode('pixi')}
+                            className={`flex items-center justify-center gap-2 py-2 rounded text-[10px] font-bold transition-all ${
+                                props.renderMode === 'pixi'
+                                    ? 'bg-graph-amber text-black shadow-lg'
+                                    : 'text-gray-400 hover:text-white'
+                            }`}
+                        >
+                            <Zap size={12} /> GPU / PIXI
+                        </button>
+                    </div>
+                </div>
+
+                <div className="h-px bg-white/10" />
+
+                {/* Grouping Section */}
+                <div className="space-y-3">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-graph-teal tracking-widest">Grouping</label>
+                        <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isGroupingEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`} onClick={props.toggleGrouping}>
+                            <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isGroupingEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                        </div>
+                    </div>
+
+                    {props.isGroupingEnabled && (
+                        <div className="grid grid-cols-2 gap-2">
+                            {(['groupId', 'type', 'status', 'priority'] as GroupingField[]).map(field => (
+                                <button
+                                    key={field}
+                                    onClick={() => props.setGroupingField(field)}
+                                    className={`px-3 py-2 rounded border text-[11px] font-mono transition-all text-left flex items-center justify-between ${
+                                        props.groupingField === field
+                                            ? 'bg-graph-teal/20 border-graph-teal text-graph-teal'
+                                            : 'bg-white/5 border-white/5 text-gray-400 hover:border-white/20'
+                                    }`}
+                                >
+                                    <span className="capitalize">{field === 'groupId' ? 'Default' : field}</span>
+                                    {props.groupingField === field && <ChevronRight size={12} />}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </div>
+
+                <div className="h-px bg-white/10" />
+
+                {/* Physics Section */}
+                <div className="space-y-5">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-graph-amber tracking-widest">Physics Engine</label>
+                        <button
+                            onClick={props.resetPhysics}
+                            className="text-[9px] text-white/30 hover:text-white flex items-center gap-1 uppercase tracking-wider"
+                        >
+                            <RotateCcw size={10} /> Reset
+                        </button>
+                    </div>
+
+                    <PhysicsSlider
+                        label="Gravity"
+                        value={props.physics.gravity}
+                        min={0} max={2} step={0.1}
+                        onChange={(v) => props.handlePhysicsChange('gravity', v)}
+                    />
+                    <PhysicsSlider
+                        label="Repulsion"
+                        value={props.physics.repulsion}
+                        min={0} max={2} step={0.1}
+                        onChange={(v) => props.handlePhysicsChange('repulsion', v)}
+                    />
+                    <PhysicsSlider
+                        label="Collision Radius"
+                        value={props.physics.collisionRadius}
+                        min={20} max={250} step={5}
+                        onChange={(v) => props.handlePhysicsChange('collisionRadius', v)}
+                    />
+                    <PhysicsSlider
+                        label="Friction (Decay)"
+                        value={props.physics.friction}
+                        min={0.5} max={0.99} step={0.01}
+                        onChange={(v) => props.handlePhysicsChange('friction', v)}
+                    />
+                    <PhysicsSlider
+                        label="Group Force"
+                        value={props.physics.groupingForce}
+                        min={0} max={1} step={0.05}
+                        onChange={(v) => props.handlePhysicsChange('groupingForce', v)}
+                    />
+                    <PhysicsSlider
+                        label="Group Distance"
+                        value={props.physics.groupDistance}
+                        min={50} max={1000} step={50}
+                        onChange={(v) => props.handlePhysicsChange('groupDistance', v)}
+                    />
+                    <PhysicsSlider
+                        label="Orbit Speed"
+                        value={props.physics.orbitSpeed ?? 1.0}
+                        min={0} max={5} step={0.1}
+                        onChange={(v) => props.handlePhysicsChange('orbitSpeed', v)}
+                    />
+                </div>
+            </div>
+
+            <div className="p-3 border-t border-white/10 bg-black/20 text-[10px] text-gray-500 font-mono text-center">
+                Workforce Graph v2.0 • WebGL + PixiJS
+            </div>
+        </div>
     );
 };
+```
+
+## File: src/types.ts
+```typescript
+export type NodeType = 'project' | 'task' | 'person' | 'milestone' | 'blocker';
+export type NodeStatus = 'active' | 'pending' | 'completed' | 'blocked';
+
+export interface NodeData {
+  id: number | string;
+  x: number;
+  y: number;
+  vx?: number;
+  vy?: number;
+  type: NodeType;
+  status: NodeStatus;
+  name: string;
+  priority: number;
+  progress: number;
+  assignees: number;
+  heat: number;
+  groupId?: string;
+  [key: string]: any;
+}
+
+export interface EdgeData {
+  source: number; // Index in nodes array
+  target: number; // Index in nodes array
+  strength: number;
+}
+
+export interface GroupStats {
+  totalNodes: number;
+  avgProgress: number;
+  avgHeat: number;
+}
+
+export interface GroupData {
+  id: string;
+  name: string;
+  color: number; // Hex color
+  stats?: GroupStats;
+  [key: string]: any;
+}
+
+export interface GraphData {
+  nodes: NodeData[];
+  edges: EdgeData[];
+  groups: GroupData[];
+}
+
+export interface PhysicsConfig {
+  gravity: number;
+  friction: number;
+  repulsion: number;
+  stiffness: number;
+  collisionRadius: number;
+  groupingForce: number;
+  groupDistance: number;
+  orbitSpeed: number;
+}
+
+export type GroupingField = 'type' | 'status' | 'priority' | 'groupId';
+
+export type RenderMode = 'react' | 'pixi';
+
+export interface ZoomLevelDef {
+  min: number;
+  max: number;
+  name: string;
+  detail: number;
+}
 ```
 
 ## File: src/engine/systems/RenderSystem.ts
@@ -318,6 +680,12 @@ export class RenderSystem {
         badge.visible = false;
         container.addChild(badge);
 
+        // Selection ring (Moved before cards so it renders behind them)
+        const selectionRing = new PIXI.Graphics();
+        selectionRing.label = 'selectionRing';
+        selectionRing.visible = false;
+        container.addChild(selectionRing);
+
         // Level 4: Pixi Mini Card (Hidden by default)
         const miniCard = createPixiMiniCard(node);
         miniCard.label = 'miniCard';
@@ -329,12 +697,6 @@ export class RenderSystem {
         fullCard.label = 'fullCard';
         fullCard.visible = false;
         container.addChild(fullCard);
-
-        // Selection ring
-        const selectionRing = new PIXI.Graphics();
-        selectionRing.label = 'selectionRing';
-        selectionRing.visible = false;
-        container.addChild(selectionRing);
 
         container.on('pointerover', () => {
             onHover(node.id);
@@ -1231,6 +1593,9 @@ export class GraphEngine {
         this.app.stage.addChild(this.worldContainer);
         // Ensure overlay is always on top
         this.app.stage.addChild(this.overlayContainer);
+
+        // Explicit resize to ensure mobile viewport is caught immediately
+        this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
         
         this.worldContainer.eventMode = 'static';
         this.overlayContainer.eventMode = 'none'; // Click-through
@@ -1270,6 +1635,9 @@ export class GraphEngine {
             
             this.onTick?.();
         });
+
+        // Force an initial render so Minimap has content to grab immediately
+        this.app.render();
     }
 
     setData(data: GraphData) {
@@ -1281,9 +1649,14 @@ export class GraphEngine {
         });
 
         this.renderSystem.setData(data, (id) => {
-            if (!this.inputSystem.isDragging) {
-                useGraphStore.getState().setHoveredNode(id);
+            if (this.inputSystem.isDragging) return;
+            
+            const state = useGraphStore.getState();
+            // If Tunnel Vision is ON and a node is selected, ignore hovers on other nodes
+            if (state.isTunnelVisionEnabled && state.selectedNodeId) {
+                return; 
             }
+            state.setHoveredNode(id);
         });
 
         this.updateGroupStructure();

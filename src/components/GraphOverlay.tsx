@@ -2,6 +2,7 @@ import { forwardRef } from 'react';
 import { NodeData } from '../types';
 import { GraphCard } from './GraphCard';
 import { MiniCard } from './MiniCard';
+import { useGraphStore } from '../store/graphStore';
 
 interface GraphOverlayProps {
     nodes: NodeData[];
@@ -9,6 +10,7 @@ interface GraphOverlayProps {
 }
 
 export const GraphOverlay = forwardRef<HTMLDivElement, GraphOverlayProps>(({ nodes, setNodeRef }, ref) => {
+    const { mini, full } = useGraphStore(state => state.cardScale);
     return (
         <div
             ref={ref}
@@ -20,7 +22,7 @@ export const GraphOverlay = forwardRef<HTMLDivElement, GraphOverlayProps>(({ nod
                         key={`mini-${node.id}`}
                         node={node}
                         ref={(el) => setNodeRef(node.id, 'mini', el)}
-                        style={{ transform: `translate(${node.x}px, ${node.y}px)` }}
+                        style={{ transform: `translate(${node.x}px, ${node.y}px) scale(${mini})` }}
                     />
                 ))}
             </div>
@@ -31,7 +33,7 @@ export const GraphOverlay = forwardRef<HTMLDivElement, GraphOverlayProps>(({ nod
                         key={`full-${node.id}`}
                         node={node}
                         ref={(el) => setNodeRef(node.id, 'full', el)}
-                        style={{ transform: `translate(${node.x}px, ${node.y}px)` }}
+                        style={{ transform: `translate(${node.x}px, ${node.y}px) scale(${full})` }}
                     />
                 ))}
             </div>

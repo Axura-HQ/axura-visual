@@ -30,12 +30,15 @@
   "include": 
     
 [
-  "src/components/ZoomControls.tsx",
-  "src/components/Minimap.tsx",
-  "src/components/WorkforceGraph.tsx",
-  "src/engine/GraphEngine.ts",
+  "src/types.ts",
+  "src/store/graphStore.ts",
+  "src/components/controls/GraphInspector.tsx",
+  "src/components/GraphOverlay.tsx",
+  "src/components/GraphCard.tsx",
+  "src/components/MiniCard.tsx",
   "src/engine/systems/RenderSystem.ts",
-  "src/store/graphStore.ts"
+  "src/engine/GraphEngine.ts",
+  "src/components/WorkforceGraph.tsx"
 ]
 ,
   "ignore": {

@@ -59,6 +59,11 @@ export type GroupingField = 'type' | 'status' | 'priority' | 'groupId';
 
 export type RenderMode = 'react' | 'pixi';
 
+export interface CardScaleConfig {
+  mini: number;
+  full: number;
+}
+
 export interface ZoomLevelDef {
   min: number;
   max: number;

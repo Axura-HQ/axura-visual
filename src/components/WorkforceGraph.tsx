@@ -119,6 +119,8 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
             const tickState = useGraphStore.getState();
             const isTunnel = tickState.isTunnelVisionEnabled;
             const selectedId = tickState.selectedNodeId;
+            // Get current scales from state to apply during animation loop
+            const { mini: miniScale, full: fullScale } = tickState.cardScale;
 
             if (vignetteRef.current) {
                 if (isTunnel && selectedId) {
@@ -137,7 +139,8 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
             currentNodes.forEach((node, index) => {
                 const refs = nodeRefsMap.current.get(node.id);
                 if (refs && (refs.mini || refs.full)) {
-                    const transform = `translate(${node.x}px, ${node.y}px)`;
+                    // Base position
+                    const baseTransform = `translate(${node.x}px, ${node.y}px)`;
 
                     let opacity = '0.15';
                     // Base visibility logic: Highlight connected nodes, dim others
@@ -145,11 +148,11 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
                     opacity = isFocused ? '1' : '0.2'; // Slightly brighter dim to allow vignette to do the work
 
                     if (refs.mini) {
-                        refs.mini.style.transform = transform;
+                        refs.mini.style.transform = `${baseTransform} scale(${miniScale})`;
                         refs.mini.style.opacity = opacity;
                     }
                     if (refs.full) {
-                        refs.full.style.transform = transform;
+                        refs.full.style.transform = `${baseTransform} scale(${fullScale})`;
                         refs.full.style.opacity = opacity;
                     }
                 }

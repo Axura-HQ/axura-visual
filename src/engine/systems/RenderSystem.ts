@@ -1,6 +1,6 @@
 import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
-import { GraphData, NodeData, RenderMode } from '../../types';
+import { GraphData, NodeData, RenderMode, CardScaleConfig } from '../../types';
 import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII } from '../../utils/constants';
 import { lerpColor, getTypeIcon } from '../../utils/helpers';
 import { GroupSystem } from './GroupSystem';
@@ -25,6 +25,7 @@ export class RenderSystem {
     nodeSprites: PIXI.Container[] = [];
     groupTextMap: Map<string, PIXI.Text> = new Map();
     renderMode: RenderMode = 'react';
+    cardScale: CardScaleConfig = { mini: 1.0, full: 1.0 };
 
     // Selection State (Synced from Engine/Store)
     private selectedNodeSprite: PIXI.Container | null = null;
@@ -204,12 +205,14 @@ export class RenderSystem {
         // Level 4: Pixi Mini Card (Hidden by default)
         const miniCard = createPixiMiniCard(node);
         miniCard.label = 'miniCard';
+        miniCard.scale.set(this.cardScale.mini);
         miniCard.visible = false;
         container.addChild(miniCard);
 
         // Level 5: Pixi Full Card (Hidden by default)
         const fullCard = createPixiFullCard(node);
         fullCard.label = 'fullCard';
+        fullCard.scale.set(this.cardScale.full);
         fullCard.visible = false;
         container.addChild(fullCard);
 
@@ -260,6 +263,19 @@ export class RenderSystem {
                 this.nodeSprites[i].y = node.y;
             }
         });
+    }
+
+    updateCardScale(scale: CardScaleConfig) {
+        this.cardScale = scale;
+        // Update existing sprites
+        this.nodeSprites.forEach(sprite => {
+            const mini = sprite.getChildByLabel('miniCard');
+            const full = sprite.getChildByLabel('fullCard');
+            if (mini) mini.scale.set(scale.mini);
+            if (full) full.scale.set(scale.full);
+        });
+        // Re-calculate hit areas immediately
+        if (this.lastCameraSystem) this.updateDetailLevel(this.lastCameraSystem, true);
     }
 
     updateSelectionState(selectedId: string | number | null, hoveredId: string | number | null, nodes: NodeData[], edges: any[]) {
@@ -464,10 +480,10 @@ export class RenderSystem {
             const radius = detail === 1 ? NODE_HIT_RADII.HEAT : (detail === 2 ? NODE_HIT_RADII.DOTS : NODE_HIT_RADII.BADGES);
             currentHitArea = new PIXI.Circle(0, 0, radius);
         } else if (detail === 4) {
-            const { w, h } = CARD_DIMENSIONS.MINI;
+            const { w, h } = { w: CARD_DIMENSIONS.MINI.w * this.cardScale.mini, h: CARD_DIMENSIONS.MINI.h * this.cardScale.mini };
             currentHitArea = new PIXI.Rectangle(-w/2, -h/2, w, h);
         } else {
-            const { w, h } = CARD_DIMENSIONS.FULL;
+            const { w, h } = { w: CARD_DIMENSIONS.FULL.w * this.cardScale.full, h: CARD_DIMENSIONS.FULL.h * this.cardScale.full };
             currentHitArea = new PIXI.Rectangle(-w/2, -h/2, w, h);
         }
 
