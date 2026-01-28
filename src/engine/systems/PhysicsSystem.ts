@@ -23,11 +23,14 @@ export class PhysicsSystem {
                 if (!n1 || !n2) continue;
                 if ((n1 as any)._isHidden || (n2 as any)._isHidden) continue;
 
-                const g1 = String(n1[groupingField] || 'Unassigned');
-                const g2 = String(n2[groupingField] || 'Unassigned');
+                const v1 = n1[groupingField];
+                const v2 = n2[groupingField];
+                
+                const isValid1 = v1 !== undefined && v1 !== null && v1 !== '' && String(v1) !== 'undefined';
+                const isValid2 = v2 !== undefined && v2 !== null && v2 !== '' && String(v2) !== 'undefined';
 
-                // Only apply edge forces within the same group
-                if (g1 === g2) {
+                // Only apply edge forces within the same valid group
+                if (isValid1 && isValid2 && String(v1) === String(v2)) {
                     const dx = n1.x - n2.x;
                     const dy = n1.y - n2.y;
                     const dist = Math.sqrt(dx * dx + dy * dy);
@@ -66,31 +69,54 @@ export class PhysicsSystem {
             let fx = 0;
             let fy = 0;
 
+            let group = null;
             if (isGroupingEnabled) {
-                const groupKey = String(node[groupingField] || 'Unassigned');
-                const group = groupSystem.computedGroups.get(groupKey);
+                const val = node[groupingField];
+                if (val !== undefined && val !== null && val !== '' && String(val) !== 'undefined') {
+                    group = groupSystem.computedGroups.get(String(val));
+                }
+            }
 
-                if (group) {
-                    const dx = group.x - node.x;
-                    const dy = group.y - node.y;
-                    const dist = Math.sqrt(dx * dx + dy * dy);
+            if (group) {
+                const dx = group.x - node.x;
+                const dy = group.y - node.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
 
-                    // Centripetal: Pull to group center
-                    const gForce = gravity * (config.groupingForce ?? 0.2);
-                    fx += dx * gForce;
-                    fy += dy * gForce;
+                // Centripetal: Pull to group center
+                const gForce = gravity * (config.groupingForce ?? 0.2);
+                fx += dx * gForce;
+                fy += dy * gForce;
 
-                    // Tangential: Orbital Rotation
-                    if (dist > 10) {
-                        const orbitSpeed = 0.003 * (config.orbitSpeed ?? 1);
-                        fx += -dy * orbitSpeed;
-                        fy += dx * orbitSpeed;
-                    }
+                // Tangential: Orbital Rotation
+                if (dist > 10) {
+                    const orbitSpeed = 0.003 * (config.orbitSpeed ?? 1);
+                    fx += -dy * orbitSpeed;
+                    fy += dx * orbitSpeed;
                 }
             } else {
-                // Loose center drift if grouping off
+                // Loose center drift if grouping off OR node is ungrouped
                 fx += -node.x * 0.001;
                 fy += -node.y * 0.001;
+
+                // Repel from all groups if grouping is enabled to keep space clear
+                if (isGroupingEnabled) {
+                    for (const g of groupSystem.computedGroups.values()) {
+                        if (!g.visible) continue;
+                        const dx = node.x - g.x;
+                        const dy = node.y - g.y;
+                        const distSq = dx * dx + dy * dy;
+                        const avoidR = g.radius + 150; // Soft buffer (Increased to prevent visual crowding)
+
+                        if (distSq < avoidR * avoidR) {
+                             const dist = Math.sqrt(distSq);
+                             const force = (avoidR - dist) * 0.05; // Stronger repulsion force
+                             const nx = dist > 0 ? dx / dist : 1;
+                             const ny = dist > 0 ? dy / dist : 0;
+                             fx += nx * force;
+                             fy += ny * force;
+                        }
+                    }
+                }
             }
 
             const appliedFriction = isGroupingEnabled ? friction * 0.9 : friction;
@@ -110,30 +136,55 @@ export class PhysicsSystem {
             node.y += node.vy;
 
             // Hard Group Boundary Constraint
-            if (isGroupingEnabled) {
-                const groupKey = String(node[groupingField] || 'Unassigned');
-                const group = groupSystem.computedGroups.get(groupKey);
-                if (group) {
-                    const dx = node.x - group.x;
-                    const dy = node.y - group.y;
-                    const distSq = dx * dx + dy * dy;
-                    const limitRadius = group.radius;
+            if (group) {
+                const dx = node.x - group.x;
+                const dy = node.y - group.y;
+                const distSq = dx * dx + dy * dy;
+                const limitRadius = group.radius;
 
-                    if (distSq > limitRadius * limitRadius) {
-                        const angle = Math.atan2(dy, dx);
-                        node.x = group.x + Math.cos(angle) * limitRadius;
-                        node.y = group.y + Math.sin(angle) * limitRadius;
+                if (distSq > limitRadius * limitRadius) {
+                    const angle = Math.atan2(dy, dx);
+                    node.x = group.x + Math.cos(angle) * limitRadius;
+                    node.y = group.y + Math.sin(angle) * limitRadius;
 
-                        const nx = Math.cos(angle);
-                        const ny = Math.sin(angle);
-                        const vRadial = node.vx * nx + node.vy * ny;
+                    const nx = Math.cos(angle);
+                    const ny = Math.sin(angle);
+                    const nodeVX: number = node.vx || 0;
+                    const nodeVY: number = node.vy || 0;
+                    const vRadial: number = nodeVX * nx + nodeVY * ny;
 
-                        if (vRadial > 0) {
-                            node.vx -= vRadial * nx;
-                            node.vy -= vRadial * ny;
-                        }
+                    if (vRadial > 0) {
+                        node.vx = nodeVX - vRadial * nx;
+                        node.vy = nodeVY - vRadial * ny;
                     }
                 }
+            } else if (isGroupingEnabled) {
+                // Hard keep-out for ungrouped nodes
+                 for (const g of groupSystem.computedGroups.values()) {
+                    if (!g.visible) continue;
+                    const dx = node.x - g.x;
+                    const dy = node.y - g.y;
+                    const distSq = dx * dx + dy * dy;
+                    const limitR = g.radius + 60; // Hard buffer (Strict visual separation)
+
+                    if (distSq < limitR * limitR) {
+                        const dist = Math.sqrt(distSq);
+                        const penetration = limitR - dist;
+                        const nx = dist > 0 ? dx / dist : 1;
+                        const ny = dist > 0 ? dy / dist : 0;
+                        
+                        node.x += nx * penetration;
+                        node.y += ny * penetration;
+                        
+                        const nodeVX: number = node.vx || 0;
+                        const nodeVY: number = node.vy || 0;
+                        const vRadial: number = nodeVX * nx + nodeVY * ny;
+                        if (vRadial < 0) {
+                            node.vx = nodeVX - vRadial * nx;
+                            node.vy = nodeVY - vRadial * ny;
+                        }
+                    }
+                 }
             }
         });
     }

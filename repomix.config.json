@@ -30,11 +30,10 @@
   "include": 
     
 [
-  "src/components/Minimap.tsx",
-  "src/components/WorkforceGraph.tsx",
+  "src/engine/systems/PhysicsSystem.ts",
+  "src/engine/systems/GroupSystem.ts",
   "src/engine/GraphEngine.ts",
-  "src/engine/systems/CameraSystem.ts",
-  "src/store/graphStore.ts"
+  "src/types.ts"
 ]
 ,
   "ignore": {

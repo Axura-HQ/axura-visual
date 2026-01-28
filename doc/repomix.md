@@ -1,844 +1,522 @@
 # Directory Structure
 ```
 src/
-  components/
-    WorkforceGraph.tsx
   engine/
     systems/
-      CameraSystem.ts
+      GroupSystem.ts
+      PhysicsSystem.ts
     GraphEngine.ts
-  store/
-    graphStore.ts
+  types.ts
 ```
 
 # Files
 
-## File: src/engine/systems/CameraSystem.ts
+## File: src/engine/systems/PhysicsSystem.ts
 ```typescript
-import * as PIXI from 'pixi.js';
-import gsap from 'gsap';
-import { ZoomLevelDef } from '../../types';
-import { ZOOM_LEVELS } from '../../utils/constants';
-import { useGraphStore } from '../../store/graphStore';
-
-export class CameraSystem {
-    public worldContainer: PIXI.Container;
-    private app: PIXI.Application;
-
-    currentZoom: number = 0.5;
-    lastLevelName = '';
-
-    trackingNodeId: string | number | null = null;
-    trackingBounds: { nodeIds: (string | number)[], edges: any[] } | null = null;
-
-    // GSAP Ticker reference for tracking
-    private tickListener: ((time: number, deltaTime: number, frame: number) => void) | null = null;
-    private getNodePos: ((id: string | number) => {x: number, y: number} | undefined) | null = null;
-    private getAllNodes: (() => any[]) | null = null;
-
-    constructor(app: PIXI.Application, worldContainer: PIXI.Container) {
-        this.app = app;
-        this.worldContainer = worldContainer;
-    }
-
-    init() {
-        // Initial set
-        this.worldContainer.scale.set(0.5);
-        this.worldContainer.x = this.app.screen.width / 2;
-        this.worldContainer.y = this.app.screen.height / 2;
-        this.currentZoom = 0.5;
-    }
-
-    setZoom(zoom: number, centerX = this.app.screen.width / 2, centerY = this.app.screen.height / 2) {
-        const newZoom = Math.max(0.1, Math.min(5, zoom));
-        if (Math.abs(newZoom - this.currentZoom) < 0.001) return;
-
-        // Determine pivot point in world space
-        const worldPointX = (centerX - this.worldContainer.x) / this.currentZoom;
-        const worldPointY = (centerY - this.worldContainer.y) / this.currentZoom;
-
-        // Stop tracking if manually zooming (optional preference, but cleaner)
-        this.stopTracking();
-
-        // Kill any existing zoom tweens to avoid conflicts
-        gsap.killTweensOf(this, 'currentZoom');
-
-        gsap.to(this, {
-            currentZoom: newZoom,
-            duration: 0.6,
-            ease: "power2.out",
-            onUpdate: () => {
-                this.worldContainer.scale.set(this.currentZoom);
-                this.worldContainer.x = centerX - worldPointX * this.currentZoom;
-                this.worldContainer.y = centerY - worldPointY * this.currentZoom;
-                this.syncZoomLevel();
-            }
-        });
-    }
-
-    zoomIn() { this.setZoom(this.currentZoom * 1.5); }
-    zoomOut() { this.setZoom(this.currentZoom * 0.7); }
-
-    fitView() {
-        // Reset zoom and center at (0,0) world coordinates
-        this.stopTracking();
-        const centerX = this.app.screen.width / 2;
-        const centerY = this.app.screen.height / 2;
-
-        // Parallel animations for zoom and position
-        gsap.to(this, {
-            currentZoom: 0.5,
-            duration: 0.8,
-            ease: "power2.inOut",
-            onUpdate: () => {
-                this.worldContainer.scale.set(this.currentZoom);
-                this.syncZoomLevel();
-            }
-        });
-
-        gsap.to(this.worldContainer, {
-            x: centerX,
-            y: centerY,
-            duration: 0.8,
-            ease: "power2.inOut"
-        });
-    }
-
-    fitToFocusedNode(nodeId: string | number, nodes: any[], edges: any[]) {
-        // Find the focused node
-        const focusedNode = nodes.find(n => n.id === nodeId);
-        if (!focusedNode) return;
-
-        this.stopTracking();
-
-        // Find all connected node indices and IDs
-        const connectedIndices = new Set<number>();
-        const focusedIndex = nodes.findIndex(n => n.id === nodeId);
-        
-        edges.forEach(edge => {
-            if (edge.source === focusedIndex) {
-                connectedIndices.add(edge.target);
-            }
-            if (edge.target === focusedIndex) {
-                connectedIndices.add(edge.source);
-            }
-        });
-
-        // Collect all node IDs to track (focused + connected)
-        const nodeIdsToTrack: (string | number)[] = [nodeId];
-        connectedIndices.forEach(idx => {
-            const node = nodes[idx];
-            if (node) {
-                nodeIdsToTrack.push(node.id);
-            }
-        });
-
-        // Set up bounds tracking with the node IDs
-        this.trackingBounds = {
-            nodeIds: nodeIdsToTrack,
-            edges: edges
-        };
-
-        // Start the tracking ticker if not already running
-        if (!this.tickListener) {
-            this.tickListener = this.updateTracking.bind(this);
-            gsap.ticker.add(this.tickListener);
-        }
-    }
-
-    panTo(x: number, y: number) {
-        this.stopTracking();
-        const centerX = this.app.screen.width / 2;
-        const centerY = this.app.screen.height / 2;
-
-        const targetX = centerX - x * this.currentZoom;
-        const targetY = centerY - y * this.currentZoom;
-
-        gsap.to(this.worldContainer, {
-            x: targetX,
-            y: targetY,
-            duration: 0.8,
-            ease: "power2.out"
-        });
-    }
-
-    trackNode(nodeId: string | number | null) {
-        if (nodeId !== null) {
-            // Kill manual pan tweens
-            gsap.killTweensOf(this.worldContainer);
-            
-            this.trackingNodeId = nodeId;
-            
-            // Start ticker if not running
-            if (!this.tickListener) {
-                this.tickListener = this.updateTracking.bind(this);
-                gsap.ticker.add(this.tickListener);
-            }
-        } else {
-            this.stopTracking();
-        }
-    }
-
-    stopTracking() {
-        this.trackingNodeId = null;
-        this.trackingBounds = null;
-        if (this.tickListener) {
-            gsap.ticker.remove(this.tickListener);
-            this.tickListener = null;
-        }
-    }
-
-    registerNodePositionGetter(fn: (id: string | number) => {x: number, y: number} | undefined) {
-        this.getNodePos = fn;
-    }
-
-    registerAllNodesGetter(fn: () => any[]) {
-        this.getAllNodes = fn;
-    }
-
-    private updateTracking() {
-        // Track bounds (fit to area with connected nodes)
-        if (this.trackingBounds && this.getAllNodes) {
-            const allNodes = this.getAllNodes();
-            const { nodeIds } = this.trackingBounds;
-
-            // Calculate current bounds
-            let minX = Infinity, maxX = -Infinity;
-            let minY = Infinity, maxY = -Infinity;
-            let foundAny = false;
-
-            nodeIds.forEach(id => {
-                const node = allNodes.find(n => n.id === id);
-                if (node) {
-                    foundAny = true;
-                    minX = Math.min(minX, node.x);
-                    maxX = Math.max(maxX, node.x);
-                    minY = Math.min(minY, node.y);
-                    maxY = Math.max(maxY, node.y);
-                }
-            });
-
-            if (!foundAny) return;
-
-            // Add padding
-            const padding = 200;
-            minX -= padding;
-            maxX += padding;
-            minY -= padding;
-            maxY += padding;
-
-            const boundsWidth = maxX - minX;
-            const boundsHeight = maxY - minY;
-            const centerWorldX = (minX + maxX) / 2;
-            const centerWorldY = (minY + maxY) / 2;
-
-            // Calculate target zoom
-            const screenW = this.app.screen.width;
-            const screenH = this.app.screen.height;
-            const viewportMargin = 0.8;
-            const targetZoomX = (screenW * viewportMargin) / boundsWidth;
-            const targetZoomY = (screenH * viewportMargin) / boundsHeight;
-            const targetZoom = Math.max(0.1, Math.min(5, Math.min(targetZoomX, targetZoomY)));
-
-            // Calculate target position
-            const centerX = screenW / 2;
-            const centerY = screenH / 2;
-            const targetWCX = centerX - centerWorldX * targetZoom;
-            const targetWCY = centerY - centerWorldY * targetZoom;
-
-            // Smooth lerp for both position and zoom
-            const lerp = 0.08;
-            this.currentZoom += (targetZoom - this.currentZoom) * lerp;
-            this.worldContainer.scale.set(this.currentZoom);
-            this.worldContainer.x += (targetWCX - this.worldContainer.x) * lerp;
-            this.worldContainer.y += (targetWCY - this.worldContainer.y) * lerp;
-            this.syncZoomLevel();
-            
-            return;
-        }
-
-        // Track single node (original behavior)
-        if (this.trackingNodeId && this.getNodePos) {
-            const pos = this.getNodePos(this.trackingNodeId);
-            if (pos) {
-                const screenW = this.app.screen.width;
-                const screenH = this.app.screen.height;
-                const targetWCX = (screenW / 2) - pos.x * this.currentZoom;
-                const targetWCY = (screenH / 2) - pos.y * this.currentZoom;
-
-                const lerp = 0.1;
-                this.worldContainer.x += (targetWCX - this.worldContainer.x) * lerp;
-                this.worldContainer.y += (targetWCY - this.worldContainer.y) * lerp;
-            }
-        }
-    }
-
-    pan(dx: number, dy: number) {
-        if (dx === 0 && dy === 0) return;
-        this.stopTracking();
-        // Kill automated movements
-        gsap.killTweensOf(this.worldContainer);
-        this.worldContainer.x += dx;
-        this.worldContainer.y += dy;
-    }
-
-    throwMomentum(vx: number, vy: number) {
-        this.stopTracking();
-        gsap.to(this.worldContainer, {
-            x: `+=${vx * 10}`,
-            y: `+=${vy * 10}`,
-            duration: 0.8,
-            ease: "power2.out"
-        });
-    }
-
-    getCurrentZoomLevelDef(): ZoomLevelDef {
-        for (const def of Object.values(ZOOM_LEVELS)) {
-            if (this.currentZoom >= def.min && this.currentZoom < def.max) {
-                return def;
-            }
-        }
-        return ZOOM_LEVELS.CARDS_FULL;
-    }
-    
-    syncZoomLevel() {
-        const currentLevelDef = this.getCurrentZoomLevelDef();
-        if (currentLevelDef.name !== this.lastLevelName) {
-            this.lastLevelName = currentLevelDef.name;
-            useGraphStore.getState().setZoomLevel(this.currentZoom);
-        }
-    }
-    
-    getWorldTransform() {
-        return { x: this.worldContainer.x, y: this.worldContainer.y, scale: this.worldContainer.scale.x };
-    }
-
-    isBoundsTrackingActive(): boolean {
-        return this.trackingBounds !== null;
-    }
-}
-```
-
-## File: src/store/graphStore.ts
-```typescript
-import { create } from 'zustand';
-import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField, CardScaleConfig } from '../types';
-import { ZOOM_LEVELS } from '../utils/constants';
-import type { GraphEngine } from '../engine/GraphEngine';
-
-interface GraphState {
-  // Data
-  data: GraphData;
-  setData: (data: GraphData) => void;
-
-  // Engine Reference
-  engine: GraphEngine | null;
-  setEngine: (engine: GraphEngine | null) => void;
-
-  // Viewport State
-  zoomLevel: number;
-  currentLevelDef: ZoomLevelDef;
-  setZoomLevel: (level: number) => void;
-  
-  // Visual Sync
-  visualVersion: number;
-  triggerVisualUpdate: () => void;
-
-  // Selection & Interaction
-  selectedNodeId: string | number | null;
-  hoveredNodeId: string | number | null;
-  setSelectedNode: (id: string | number | null) => void;
-  setHoveredNode: (id: string | number | null) => void;
-
-  // Controls
-  isGroupingEnabled: boolean;
-  toggleGrouping: () => void;
-  isTunnelVisionEnabled: boolean;
-  toggleTunnelVision: () => void;
-  renderMode: import('../types').RenderMode;
-  setRenderMode: (mode: import('../types').RenderMode) => void;
-  activePanel: 'none' | 'settings' | 'filters';
-  setActivePanel: (panel: 'none' | 'settings' | 'filters') => void;
-
-  // Physics & Advanced Controls
-  physicsConfig: PhysicsConfig;
-  groupingField: GroupingField;
-  setPhysicsConfig: (config: Partial<PhysicsConfig>) => void;
-  setGroupingField: (field: GroupingField) => void;
-  
-  // Card Settings
-  cardScale: CardScaleConfig;
-  setCardScale: (scale: Partial<CardScaleConfig>) => void;
-
-  // Engine Actions (Proxies)
-  zoomIn: () => void;
-  zoomOut: () => void;
-  fitView: () => void;
-  fitToFocusedNode: () => void;
-}
-
-export const useGraphStore = create<GraphState>((set, get) => ({
-  data: { nodes: [], edges: [], groups: [] },
-  
-  setData: (data) => {
-    set({ data });
-    // Sync to engine if it exists
-    const engine = get().engine;
-    if (engine) {
-        engine.setData(data);
-    }
-  },
-
-  engine: null,
-  setEngine: (engine) => set({ engine }),
-
-  zoomLevel: 0.5,
-  currentLevelDef: ZOOM_LEVELS.BADGES, // Default
-  setZoomLevel: (level) => {
-    // Calculate new level definition
-    let currentDef = ZOOM_LEVELS.CARDS_FULL;
-    for (const def of Object.values(ZOOM_LEVELS)) {
-        if (level >= def.min && level < def.max) {
-            currentDef = def;
-            break;
-        }
-    }
-    set({ zoomLevel: level, currentLevelDef: currentDef });
-  },
-
-  visualVersion: 0,
-  triggerVisualUpdate: () => set((state) => ({ visualVersion: state.visualVersion + 1 })),
-
-  selectedNodeId: null,
-  hoveredNodeId: null,
-  
-  setSelectedNode: (id) => {
-    if (get().selectedNodeId === id) return; // Prevent loop/redundant updates
-    set({ selectedNodeId: id });
-    // Notify engine to update visuals
-    const engine = get().engine;
-    if (engine) {
-        engine.handleStoreSelectionChange(id);
-    }
-  },
-  
-  setHoveredNode: (id) => {
-    set({ hoveredNodeId: id });
-    // Notify engine to update visuals
-    const engine = get().engine;
-    if (engine) {
-        engine.handleStoreHoverChange(id);
-    }
-  },
-
-  isGroupingEnabled: true,
-  toggleGrouping: () => {
-    const newState = !get().isGroupingEnabled;
-    set({ isGroupingEnabled: newState });
-    const engine = get().engine;
-    if (engine) {
-        engine.setGroupingEnabled(newState);
-    }
-  },
-
-  isTunnelVisionEnabled: false,
-  toggleTunnelVision: () => {
-      const nextState = !get().isTunnelVisionEnabled;
-      set({ isTunnelVisionEnabled: nextState });
-
-      // If turning ON and we have a selection, ensure camera tracks it
-      const { engine, selectedNodeId } = get();
-      if (engine) {
-          engine.setTunnelVision(nextState);
-
-          if (nextState && selectedNodeId) {
-              engine.cameraSystem.trackNode(selectedNodeId);
-          }
-      }
-  },
-
-  renderMode: 'react',
-  setRenderMode: (mode) => {
-    set({ renderMode: mode });
-    const engine = get().engine;
-    if (engine) {
-        engine.setRenderMode(mode);
-    }
-  },
-
-  activePanel: 'none',
-  setActivePanel: (panel) => set({ activePanel: panel }),
-
-  physicsConfig: {
-    gravity: 0.15,
-    friction: 0.75, // Higher friction (lower value) for better stability
-    repulsion: 0.8,
-    stiffness: 0.05,
-    collisionRadius: 80, // Slightly smaller default to prevent huge spreads
-    groupingForce: 0.3,
-    groupDistance: 100, // Tighter default group spacing
-    orbitSpeed: 1.0
-  },
-
-  groupingField: 'groupId',
-
-  setPhysicsConfig: (config) => {
-    set((state) => ({ physicsConfig: { ...state.physicsConfig, ...config } }));
-    const engine = get().engine;
-    if (engine) {
-      engine.updatePhysicsConfig(get().physicsConfig);
-    }
-  },
-
-  setGroupingField: (field) => {
-    set({ groupingField: field });
-    const engine = get().engine;
-    if (engine) {
-      engine.setGroupingField(field);
-    }
-  },
-
-  cardScale: { mini: 1.0, full: 1.0 },
-  
-  setCardScale: (scale) => {
-    set((state) => ({ cardScale: { ...state.cardScale, ...scale } }));
-    const engine = get().engine;
-    if (engine) {
-      engine.updateCardScale(get().cardScale);
-    }
-  },
-
-  zoomIn: () => {
-    const engine = get().engine;
-    if (engine) engine.zoomIn();
-  },
-  
-  zoomOut: () => {
-    const engine = get().engine;
-    if (engine) engine.zoomOut();
-  },
-  
-  fitView: () => {
-    const engine = get().engine;
-    if (engine) engine.fitView();
-  },
-  
-  fitToFocusedNode: () => {
-    const { engine, selectedNodeId } = get();
-    if (engine && selectedNodeId) {
-      engine.fitToFocusedNode(selectedNodeId);
-    }
-  }
-}));
-```
-
-## File: src/components/WorkforceGraph.tsx
-```typescript
-import React, { useEffect, useRef, useCallback } from 'react';
-import { GraphEngine } from '../engine/GraphEngine';
-import { ZoomControls } from './ZoomControls';
-import { GraphControls } from './GraphControls';
-import { DevTools } from './DevTools';
-import { GraphData } from '../types';
-import { Minimap } from './Minimap';
-import { useGraphStore } from '../store/graphStore';
-import { useFilterStore } from '../store/filterStore';
-import { GraphOverlay } from './GraphOverlay';
-
-export interface WorkforceGraphProps {
-    data: GraphData;
-    className?: string;
-    showUI?: boolean;
-}
-
-export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className, showUI = true }) => {
-    const containerRef = useRef<HTMLDivElement>(null);
-    const engineRef = useRef<GraphEngine | null>(null);
-    const overlayRef = useRef<HTMLDivElement>(null);
-    const vignetteRef = useRef<HTMLDivElement>(null);
-    const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
-
-    const [visibleNodes, setVisibleNodes] = React.useState<typeof data.nodes>([]);
-    const lastFilterTime = useRef(0);
-    const prevVisibleIds = useRef<string>('');
-
-    const setEngine = useGraphStore(state => state.setEngine);
-    const setData = useGraphStore(state => state.setData);
-
-    // Reactive State for Vignette Stability
-    // We subscribe here so the component reacts immediately to UI changes
-    const isTunnelVisionEnabled = useGraphStore(state => state.isTunnelVisionEnabled);
-    const selectedNodeId = useGraphStore(state => state.selectedNodeId);
-
-    useEffect(() => {
-        setData(data);
-    }, [data, setData]);
-
-    const engine = useGraphStore(state => state.engine);
-    
-    // Optimization: Select only input properties to prevent re-renders on visibleCount/totalCount changes
-    const nodeFilters = useFilterStore(state => state.nodeFilters);
-    const edgeFilters = useFilterStore(state => state.edgeFilters);
-    const relationshipDepth = useFilterStore(state => state.relationshipDepth);
-    const depthOrigin = useFilterStore(state => state.depthOrigin);
-    const composition = useFilterStore(state => state.composition);
-    const presets = useFilterStore(state => state.presets);
-
-    // Sync Filter State to Engine
-    useEffect(() => {
-        if (engine) {
-            engine.updateFilters({ 
-                nodeFilters, 
-                edgeFilters, 
-                relationshipDepth, 
-                depthOrigin, 
-                composition, 
-                presets, 
-                visibleCount: 0, // Ignored by engine input logic
-                totalCount: 0 
-            });
-        }
-    }, [engine, nodeFilters, edgeFilters, relationshipDepth, depthOrigin, composition, presets]);
-
-    useEffect(() => {
-        if (!containerRef.current) return;
-
-        const engine = new GraphEngine(containerRef.current);
-        engine.init(data);
-        engine.setGroupingEnabled(useGraphStore.getState().isGroupingEnabled);
-        engineRef.current = engine;
-        setEngine(engine);
-
-        engine.onTick = () => {
-            if (!overlayRef.current) return;
-            const level = engine.getCurrentZoomLevelDef();
-            const detail = level.detail;
-            const renderMode = useGraphStore.getState().renderMode;
-
-            // Viewport Culling for React Components
-            // We only calculate this if we are in React mode and at a zoom level where cards are visible
-            const showMini = detail === 4;
-            const showFull = detail === 5;
-            const shouldRenderOverlay = renderMode === 'react' && (showMini || showFull);
-
-            const currentNodes = engine.graphData.nodes;
-
-            if (shouldRenderOverlay) {
-                const now = Date.now();
-                // Throttle the bounding box calculation and state update
-                if (now - lastFilterTime.current > 100) {
-                    lastFilterTime.current = now;
-
-                    const t = engine.getWorldTransform();
-                    const screenW = containerRef.current?.clientWidth || window.innerWidth;
-                    const screenH = containerRef.current?.clientHeight || window.innerHeight;
-
-                    // Add padding to prevent pop-in during panning (in world units)
-                    const padding = 600;
-                    const worldLeft = (-t.x - padding) / t.scale;
-                    const worldTop = (-t.y - padding) / t.scale;
-                    const worldRight = (screenW - t.x + padding) / t.scale;
-                    const worldBottom = (screenH - t.y + padding) / t.scale;
-
-                    const nextVisibleNodes = currentNodes.filter(n =>
-                        !(n as any)._isHidden &&
-                        n.x >= worldLeft && n.x <= worldRight &&
-                        n.y >= worldTop && n.y <= worldBottom
-                    );
-
-                    // Sort to ensure stable key generation if needed, but ID string check is enough
-                    const ids = nextVisibleNodes.map(n => n.id).sort().join(',');
-                    if (ids !== prevVisibleIds.current) {
-                        prevVisibleIds.current = ids;
-                        setVisibleNodes(nextVisibleNodes);
-                    }
-                }
-            } else {
-                // If overlay is hidden or using Pixi render mode, clear React nodes to save memory
-                if (prevVisibleIds.current !== '') {
-                    prevVisibleIds.current = '';
-                    setVisibleNodes([]);
+import { GraphData, PhysicsConfig, GroupingField } from '../../types';
+import { GroupSystem } from './GroupSystem';
+
+export class PhysicsSystem {
+
+    applyPhysics(
+        data: GraphData,
+        groupSystem: GroupSystem,
+        config: PhysicsConfig,
+        isGroupingEnabled: boolean,
+        groupingField: GroupingField
+    ) {
+        const { gravity, friction, stiffness } = config;
+
+        // 1. Apply Edge Springs (Intra-group only)
+        if (isGroupingEnabled) {
+            const springLength = 100;
+            const springStrength = 0.005 * (stiffness || 1);
+
+            for (const edge of data.edges) {
+                const n1 = data.nodes[edge.source];
+                const n2 = data.nodes[edge.target];
+                if (!n1 || !n2) continue;
+                if ((n1 as any)._isHidden || (n2 as any)._isHidden) continue;
+
+                const v1 = n1[groupingField];
+                const v2 = n2[groupingField];
+                
+                const isValid1 = v1 !== undefined && v1 !== null && v1 !== '' && String(v1) !== 'undefined';
+                const isValid2 = v2 !== undefined && v2 !== null && v2 !== '' && String(v2) !== 'undefined';
+
+                // Only apply edge forces within the same valid group
+                if (isValid1 && isValid2 && String(v1) === String(v2)) {
+                    const dx = n1.x - n2.x;
+                    const dy = n1.y - n2.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist === 0) continue;
+
+                    const displacement = dist - springLength;
+                    const force = displacement * springStrength;
+
+                    const fx = (dx / dist) * force;
+                    const fy = (dy / dist) * force;
+
+                    n1.vx = (n1.vx || 0) - fx;
+                    n1.vy = (n1.vy || 0) - fy;
+                    n2.vx = (n2.vx || 0) + fx;
+                    n2.vy = (n2.vy || 0) + fy;
                 }
             }
+        }
 
-            // If Pixi mode is active, hide the entire overlay layer
-            if (renderMode === 'pixi') {
-                overlayRef.current.style.display = 'none';
+        // 2. Node Forces
+        data.nodes.forEach(node => {
+            const speedSq = (node.vx || 0) ** 2 + (node.vy || 0) ** 2;
+
+            // Sleep check or Filter check
+            if ((node as any).isSleeping || (node as any)._isHidden) return;
+
+            // Aggressive sleep threshold
+            if (speedSq < 0.002 && speedSq > 0) {
+                (node as any).isSleeping = true;
+                node.vx = 0;
+                node.vy = 0;
                 return;
             }
-            overlayRef.current.style.display = 'block';
 
-            overlayRef.current.style.opacity = (showMini || showFull) ? '1' : '0';
+            let fx = 0;
+            let fy = 0;
 
-            // Direct DOM manipulation for performance
-            const mini = overlayRef.current.querySelector('#mini-overlay') as HTMLElement;
-            const full = overlayRef.current.querySelector('#full-overlay') as HTMLElement;
-            if (mini) mini.style.display = showMini ? 'block' : 'none';
-            if (full) full.style.display = showFull ? 'block' : 'none';
-
-            const t = engine.getWorldTransform();
-            overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
-
-            // Access state directly for performance in tick loop
-            const tickState = useGraphStore.getState();
-            const isTunnel = tickState.isTunnelVisionEnabled;
-            const selectedId = tickState.selectedNodeId;
-            // Get current scales from state to apply during animation loop
-            const { mini: miniScale, full: fullScale } = tickState.cardScale;
-
-            if (vignetteRef.current) {
-                if (isTunnel && selectedId) {
-                    // The active class is now managed by useEffect, but we still update position here
-                    const selectedNode = currentNodes.find(n => n.id === selectedId);
-                    if (selectedNode) {
-                        const screenX = selectedNode.x * t.scale + t.x;
-                        const screenY = selectedNode.y * t.scale + t.y;
-                        vignetteRef.current.style.setProperty('--focus-x', `${screenX}px`);
-                        vignetteRef.current.style.setProperty('--focus-y', `${screenY}px`);
-                    }
+            let group = null;
+            if (isGroupingEnabled) {
+                const val = node[groupingField];
+                if (val !== undefined && val !== null && val !== '' && String(val) !== 'undefined') {
+                    group = groupSystem.computedGroups.get(String(val));
                 }
             }
 
-            // Sync positions for visible nodes
-            currentNodes.forEach((node, index) => {
-                const refs = nodeRefsMap.current.get(node.id);
-                if (refs && (refs.mini || refs.full)) {
-                    // Base position
-                    const baseTransform = `translate(${node.x}px, ${node.y}px)`;
+            if (group) {
+                const dx = group.x - node.x;
+                const dy = group.y - node.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
 
-                    let opacity = '0.15';
-                    // Base visibility logic: Highlight connected nodes, dim others
-                    const isFocused = engine.isNodeFocusedByIndex(index);
-                    opacity = isFocused ? '1' : '0.2'; // Slightly brighter dim to allow vignette to do the work
+                // Centripetal: Pull to group center
+                const gForce = gravity * (config.groupingForce ?? 0.2);
+                fx += dx * gForce;
+                fy += dy * gForce;
 
-                    if (refs.mini) {
-                        refs.mini.style.transform = `${baseTransform} scale(${miniScale})`;
-                        refs.mini.style.opacity = opacity;
-                    }
-                    if (refs.full) {
-                        refs.full.style.transform = `${baseTransform} scale(${fullScale})`;
-                        refs.full.style.opacity = opacity;
-                    }
+                // Tangential: Orbital Rotation
+                if (dist > 10) {
+                    const orbitSpeed = 0.003 * (config.orbitSpeed ?? 1);
+                    fx += -dy * orbitSpeed;
+                    fy += dx * orbitSpeed;
                 }
-            });
-        };
-
-        const hint = document.getElementById('focus-hint');
-        if (hint) {
-            hint.style.opacity = '1';
-            setTimeout(() => { if (hint) hint.style.opacity = '0'; }, 3000);
-        }
-
-        return () => {
-            engine.onTick = null;
-            setEngine(null);
-            engine.destroy();
-            engineRef.current = null;
-        };
-    }, []);
-
-    // Dedicated Effect for Vignette State Stability
-    // This ensures that even if the engine tick is busy or delayed, the UI state is respected immediately.
-    // Vignette is temporarily deactivated during bounds tracking (when viewing focused node + connections)
-    useEffect(() => {
-        if (!vignetteRef.current || !engineRef.current) return;
-
-        const isBoundsTracking = engineRef.current.cameraSystem.isBoundsTrackingActive();
-
-        // Deactivate vignette if bounds tracking is active, otherwise respect tunnel vision state
-        if (isBoundsTracking) {
-            vignetteRef.current.classList.remove('active');
-        } else if (isTunnelVisionEnabled && selectedNodeId) {
-            vignetteRef.current.classList.add('active');
-        } else {
-            vignetteRef.current.classList.remove('active');
-        }
-    }, [isTunnelVisionEnabled, selectedNodeId]);
-
-    // Poll for bounds tracking state changes (since it's not in store)
-    useEffect(() => {
-        if (!vignetteRef.current || !engineRef.current) return;
-
-        const checkBoundsTracking = () => {
-            if (!vignetteRef.current || !engineRef.current) return;
-
-            const isBoundsTracking = engineRef.current.cameraSystem.isBoundsTrackingActive();
-
-            // Update vignette state based on bounds tracking
-            if (isBoundsTracking) {
-                vignetteRef.current.classList.remove('active');
-            } else if (isTunnelVisionEnabled && selectedNodeId) {
-                vignetteRef.current.classList.add('active');
             } else {
-                vignetteRef.current.classList.remove('active');
+                // Loose center drift if grouping off OR node is ungrouped
+                fx += -node.x * 0.001;
+                fy += -node.y * 0.001;
+
+                // Repel from all groups if grouping is enabled to keep space clear
+                if (isGroupingEnabled) {
+                    for (const g of groupSystem.computedGroups.values()) {
+                        if (!g.visible) continue;
+                        const dx = node.x - g.x;
+                        const dy = node.y - g.y;
+                        const distSq = dx * dx + dy * dy;
+                        const avoidR = g.radius + 50; // Soft buffer
+
+                        if (distSq < avoidR * avoidR) {
+                             const dist = Math.sqrt(distSq);
+                             const force = (avoidR - dist) * 0.01;
+                             const nx = dist > 0 ? dx / dist : 1;
+                             const ny = dist > 0 ? dy / dist : 0;
+                             fx += nx * force;
+                             fy += ny * force;
+                        }
+                    }
+                }
             }
-        };
 
-        // Check periodically for bounds tracking state
-        const interval = setInterval(checkBoundsTracking, 100);
+            const appliedFriction = isGroupingEnabled ? friction * 0.9 : friction;
 
-        return () => clearInterval(interval);
-    }, [isTunnelVisionEnabled, selectedNodeId]);
+            node.vx = (node.vx || 0) * appliedFriction + fx;
+            node.vy = (node.vy || 0) * appliedFriction + fy;
 
-    const setNodeRef = useCallback((id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => {
-        const existing = nodeRefsMap.current.get(id) || { mini: null, full: null };
-        if (type === 'mini') existing.mini = el;
-        else existing.full = el;
+            // Speed Limit
+            const speed = Math.hypot(node.vx, node.vy);
+            const maxSpeed = 15;
+            if (speed > maxSpeed) {
+                node.vx = (node.vx / speed) * maxSpeed;
+                node.vy = (node.vy / speed) * maxSpeed;
+            }
 
-        if (!existing.mini && !existing.full) {
-            nodeRefsMap.current.delete(id);
-        } else {
-            nodeRefsMap.current.set(id, existing);
+            node.x += node.vx;
+            node.y += node.vy;
+
+            // Hard Group Boundary Constraint
+            if (group) {
+                const dx = node.x - group.x;
+                const dy = node.y - group.y;
+                const distSq = dx * dx + dy * dy;
+                const limitRadius = group.radius;
+
+                if (distSq > limitRadius * limitRadius) {
+                    const angle = Math.atan2(dy, dx);
+                    node.x = group.x + Math.cos(angle) * limitRadius;
+                    node.y = group.y + Math.sin(angle) * limitRadius;
+
+                    const nx = Math.cos(angle);
+                    const ny = Math.sin(angle);
+                    const nodeVX: number = node.vx || 0;
+                    const nodeVY: number = node.vy || 0;
+                    const vRadial: number = nodeVX * nx + nodeVY * ny;
+
+                    if (vRadial > 0) {
+                        node.vx = nodeVX - vRadial * nx;
+                        node.vy = nodeVY - vRadial * ny;
+                    }
+                }
+            } else if (isGroupingEnabled) {
+                // Hard keep-out for ungrouped nodes
+                 for (const g of groupSystem.computedGroups.values()) {
+                    if (!g.visible) continue;
+                    const dx = node.x - g.x;
+                    const dy = node.y - g.y;
+                    const distSq = dx * dx + dy * dy;
+                    const limitR = g.radius + 20; // Hard buffer
+
+                    if (distSq < limitR * limitR) {
+                        const dist = Math.sqrt(distSq);
+                        const penetration = limitR - dist;
+                        const nx = dist > 0 ? dx / dist : 1;
+                        const ny = dist > 0 ? dy / dist : 0;
+                        
+                        node.x += nx * penetration;
+                        node.y += ny * penetration;
+                        
+                        const nodeVX: number = node.vx || 0;
+                        const nodeVY: number = node.vy || 0;
+                        const vRadial: number = nodeVX * nx + nodeVY * ny;
+                        if (vRadial < 0) {
+                            node.vx = nodeVX - vRadial * nx;
+                            node.vy = nodeVY - vRadial * ny;
+                        }
+                    }
+                 }
+            }
+        });
+    }
+
+    resolveCollisions(data: GraphData, config: PhysicsConfig) {
+        const r = config.collisionRadius;
+        const nodes = data.nodes;
+        const gridSize = r * 2;
+        const iterations = 3;
+
+        for (let iter = 0; iter < iterations; iter++) {
+            const grid = new Map<string, number[]>();
+
+            for (let i = 0; i < nodes.length; i++) {
+                const node = nodes[i];
+                if ((node as any).isSleeping || (node as any)._isHidden) continue;
+
+                const key = `${Math.floor(node.x / gridSize)},${Math.floor(node.y / gridSize)}`;
+                if (!grid.has(key)) grid.set(key, []);
+                grid.get(key)!.push(i);
+            }
+
+            const repulsionForce = config.repulsion;
+
+            for (let i = 0; i < nodes.length; i++) {
+                const n1 = nodes[i];
+                if ((n1 as any).isSleeping || (n1 as any)._isHidden) continue;
+
+                const gx = Math.floor(n1.x / gridSize);
+                const gy = Math.floor(n1.y / gridSize);
+
+                for (let x = -1; x <= 1; x++) {
+                    for (let y = -1; y <= 1; y++) {
+                        const key = `${gx + x},${gy + y}`;
+                        const cell = grid.get(key);
+                        if (!cell) continue;
+
+                        for (const j of cell) {
+                            if (i === j) continue;
+                            const n2 = nodes[j];
+
+                            const dx = n1.x - n2.x;
+                            const dy = n1.y - n2.y;
+                            const distSq = dx * dx + dy * dy;
+                            const minDist = r * 2;
+
+                            if (distSq > 0 && distSq < minDist * minDist) {
+                                const dist = Math.sqrt(distSq);
+                                const overlap = minDist - dist;
+                                const nx = dx / dist;
+                                const ny = dy / dist;
+
+                                const move = overlap * 0.5 * repulsionForce;
+                                n1.x += nx * move;
+                                n1.y += ny * move;
+                                n2.x -= nx * move;
+                                n2.y -= ny * move;
+
+                                n1.vx = (n1.vx || 0) + nx * move * 0.1;
+                                n1.vy = (n1.vy || 0) + ny * move * 0.1;
+                            }
+                        }
+                    }
+                }
+            }
         }
-    }, []);
+    }
+}
+```
 
-    return (
-        <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono touch-none">
-            <div ref={containerRef} className={`w-full h-full absolute inset-0 ${className || ''}`} />
+## File: src/engine/systems/GroupSystem.ts
+```typescript
+import { GraphData, NodeData, PhysicsConfig, GroupingField } from '../../types';
+import { COLORS } from '../../utils/constants';
+import { getHashColor } from '../../utils/helpers';
 
-            <GraphOverlay
-                ref={overlayRef}
-                nodes={visibleNodes}
-                setNodeRef={setNodeRef}
-            />
+export interface ComputedGroup {
+    id: string;
+    label: string;
+    color: number;
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    radius: number;
+    visible: boolean;
+    nodes: NodeData[];
+}
 
-            <div
-                ref={vignetteRef}
-                className="blinders-vignette"
-                style={{
-                    '--focus-x': '50%',
-                    '--focus-y': '50%'
-                } as React.CSSProperties}
-            />
+export class GroupSystem {
+    computedGroups: Map<string, ComputedGroup> = new Map();
+    visualGroupBounds: Map<string, { x: number, y: number, radius: number }> = new Map();
 
-            {showUI && (
-                <>
-                    {/* Main Dock and Panels (Highest Priority) */}
-                    <GraphControls />
-                    
-                    {/* Navigation Layer (Fade out when panels open on mobile) */}
-                    <ZoomControls />
+    recomputeGroups(data: GraphData, groupingField: GroupingField, isGroupingEnabled: boolean, collisionRadius: number) {
+        this.computedGroups.clear();
+        this.visualGroupBounds.clear();
 
-                    <div className="fixed top-0 right-0 p-4 z-50 pointer-events-auto">
-                        <DevTools />
-                    </div>
+        if (!isGroupingEnabled) return;
 
-                    {/* Minimap Wrapper - Cohesive Positioning
-                        Mobile: Top-Right (Away from Dock/Zoom)
-                        Desktop: Bottom-Left (Next to Dock)
-                    */}
-                    <div className={`fixed z-30 transition-all duration-300 flex items-end justify-end 
-                        top-4 right-4
-                        md:top-auto md:right-auto md:bottom-6 md:left-24
-                        ${useGraphStore((s) => s.activePanel !== 'none') ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'}
-                    `}>
-                        <Minimap />
-                    </div>
-                </>
-            )}
-        </div>
-    );
-};
+        // 1. Determine all potential groups from the full dataset (ignoring visibility)
+        // This ensures the macro-layout (circle slots) remains stable during filtering
+        const allKeys = new Set<string>();
+        data.nodes.forEach(node => {
+            const val = node[groupingField];
+            if (val === undefined || val === null || val === '' || String(val) === 'undefined') return;
+            allKeys.add(String(val));
+        });
+        const sortedKeys = Array.from(allKeys).sort();
+
+        // 2. Group *visible* nodes by the selected field
+        const tempGroups = new Map<string, NodeData[]>();
+        sortedKeys.forEach(k => tempGroups.set(k, []));
+
+        data.nodes.forEach(node => {
+            if ((node as any)._isHidden) return;
+
+            const val = node[groupingField];
+            if (val === undefined || val === null || val === '' || String(val) === 'undefined') return;
+            const key = String(val);
+            
+            tempGroups.get(key)?.push(node);
+        });
+
+        // 3. Calculate Group Centers based on the stable keys
+        const groupCount = sortedKeys.length;
+        // Increased layout radius to ensure non-overlapping groups with large cards
+        const layoutRadius = groupCount > 1 ? Math.max(1200, groupCount * 500) : 0;
+
+        sortedKeys.forEach((key, i) => {
+            const nodes = tempGroups.get(key)!;
+
+            // Determine Color
+            let color = COLORS.project;
+            if (groupingField === 'groupId') {
+                const def = data.groups.find(g => g.id === key);
+                if (def) color = def.color;
+            } else if (groupingField === 'type') {
+                color = (COLORS as any)[key] || COLORS.task;
+            } else {
+                color = getHashColor(key);
+            }
+
+            // Calculate Group Position (Circular Layout)
+            const angle = (i / groupCount) * Math.PI * 2;
+            const cx = groupCount === 1 ? 0 : Math.cos(angle) * layoutRadius;
+            const cy = groupCount === 1 ? 0 : Math.sin(angle) * layoutRadius;
+
+            // Use current collision radius to determine group size
+            const nodeRadius = collisionRadius || 80;
+            // Keep a minimal radius for empty groups to maintain the force graph structure
+            // This prevents "collapse" of the slot
+            const requiredRadius = nodes.length > 0 
+                ? Math.max(250, Math.sqrt(nodes.length) * nodeRadius * 1.1) 
+                : 100;
+
+            this.computedGroups.set(key, {
+                id: key,
+                label: key,
+                color,
+                x: cx,
+                y: cy,
+                vx: 0,
+                vy: 0,
+                radius: requiredRadius,
+                visible: nodes.length > 0,
+                nodes
+            });
+        });
+    }
+
+    applyGroupForces(physicsConfig: PhysicsConfig) {
+        const groups = Array.from(this.computedGroups.values());
+        const centerStrength = 0.0002;
+        const spacingPadding = physicsConfig.groupDistance ?? 100;
+
+        // 1. Apply Forces
+        groups.forEach(g1 => {
+            let fx = 0;
+            let fy = 0;
+
+            // Solar Gravity (Attract to World Center 0,0)
+            fx -= g1.x * centerStrength;
+            fy -= g1.y * centerStrength;
+
+            // Gentle Orbital Motion
+            const distFromCenter = Math.hypot(g1.x, g1.y);
+            if (distFromCenter > 50) {
+                const orbitSpeed = 0.0005 * (physicsConfig.gravity || 0.5) * (physicsConfig.orbitSpeed ?? 1);
+                fx += -g1.y * orbitSpeed;
+                fy += g1.x * orbitSpeed;
+            }
+
+            g1.vx = (g1.vx * 0.85) + fx;
+            g1.vy = (g1.vy * 0.85) + fy;
+
+            g1.x += g1.vx;
+            g1.y += g1.vy;
+        });
+
+        // 2. Resolve Hard Collisions (Groups never overlap)
+        const iterations = 3;
+        for (let k = 0; k < iterations; k++) {
+            for (let i = 0; i < groups.length; i++) {
+                const g1 = groups[i];
+                for (let j = i + 1; j < groups.length; j++) {
+                    const g2 = groups[j];
+
+                    const dx = g1.x - g2.x;
+                    const dy = g1.y - g2.y;
+                    const distSq = dx * dx + dy * dy;
+                    const dist = Math.sqrt(distSq);
+
+                    const r1 = this.visualGroupBounds.get(g1.id)?.radius || g1.radius;
+                    const r2 = this.visualGroupBounds.get(g2.id)?.radius || g2.radius;
+
+                    const minDist = r1 + r2 + spacingPadding;
+
+                    if (dist < minDist) {
+                        const penetration = minDist - dist;
+                        const nx = dist > 0 ? dx / dist : 1;
+                        const ny = dist > 0 ? dy / dist : 0;
+
+                        const moveFactor = 0.5 * 0.8;
+                        const tx = nx * penetration * moveFactor;
+                        const ty = ny * penetration * moveFactor;
+
+                        g1.x += tx;
+                        g1.y += ty;
+                        g2.x -= tx;
+                        g2.y -= ty;
+
+                        g1.vx *= 0.9;
+                        g1.vy *= 0.9;
+                        g2.vx *= 0.9;
+                        g2.vy *= 0.9;
+                    }
+                }
+            }
+        }
+    }
+}
+```
+
+## File: src/types.ts
+```typescript
+export type NodeType = 'project' | 'task' | 'person' | 'milestone' | 'blocker';
+export type NodeStatus = 'active' | 'pending' | 'completed' | 'blocked';
+
+export interface NodeData {
+  id: number | string;
+  x: number;
+  y: number;
+  vx?: number;
+  vy?: number;
+  type: NodeType;
+  status: NodeStatus;
+  name: string;
+  priority: number;
+  progress: number;
+  assignees: number;
+  heat: number;
+  groupId?: string;
+  [key: string]: any;
+}
+
+export interface EdgeData {
+  source: number; // Index in nodes array
+  target: number; // Index in nodes array
+  strength: number;
+}
+
+export interface GroupStats {
+  totalNodes: number;
+  avgProgress: number;
+  avgHeat: number;
+}
+
+export interface GroupData {
+  id: string;
+  name: string;
+  color: number; // Hex color
+  stats?: GroupStats;
+  [key: string]: any;
+}
+
+export interface GraphData {
+  nodes: NodeData[];
+  edges: EdgeData[];
+  groups: GroupData[];
+}
+
+export interface PhysicsConfig {
+  gravity: number;
+  friction: number;
+  repulsion: number;
+  stiffness: number;
+  collisionRadius: number;
+  groupingForce: number;
+  groupDistance: number;
+  orbitSpeed: number;
+}
+
+export type GroupingField = 'type' | 'status' | 'priority' | 'groupId';
+
+export type RenderMode = 'react' | 'pixi';
+
+export interface CardScaleConfig {
+  mini: number;
+  full: number;
+}
+
+export interface ZoomLevelDef {
+  min: number;
+  max: number;
+  name: string;
+  detail: number;
+}
 ```
 
 ## File: src/engine/GraphEngine.ts

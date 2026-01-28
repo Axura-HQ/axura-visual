@@ -1,4 +1,4 @@
-ungoruped nodes should not really within group circle
+ungrouped nodes should not really within group circle
 
 === DONE 
 

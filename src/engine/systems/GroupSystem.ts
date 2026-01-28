@@ -29,9 +29,9 @@ export class GroupSystem {
         // This ensures the macro-layout (circle slots) remains stable during filtering
         const allKeys = new Set<string>();
         data.nodes.forEach(node => {
-            let key = String(node[groupingField]);
-            if (!key || key === 'undefined') key = 'Unassigned';
-            allKeys.add(key);
+            const val = node[groupingField];
+            if (val === undefined || val === null || val === '' || String(val) === 'undefined') return;
+            allKeys.add(String(val));
         });
         const sortedKeys = Array.from(allKeys).sort();
 
@@ -42,8 +42,9 @@ export class GroupSystem {
         data.nodes.forEach(node => {
             if ((node as any)._isHidden) return;
 
-            let key = String(node[groupingField]);
-            if (!key || key === 'undefined') key = 'Unassigned';
+            const val = node[groupingField];
+            if (val === undefined || val === null || val === '' || String(val) === 'undefined') return;
+            const key = String(val);
             
             tempGroups.get(key)?.push(node);
         });
