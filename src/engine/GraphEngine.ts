@@ -207,9 +207,9 @@ export class GraphEngine {
         const originalGravity = this.physicsConfig.gravity;
         const originalFriction = this.physicsConfig.friction;
         this.physicsConfig.gravity = 1.0;
-        this.physicsConfig.friction = 0.5;
+        this.physicsConfig.friction = 0.70;
 
-        for (let i = 0; i < 120; i++) {
+        for (let i = 0; i < 150; i++) {
             this.stepPhysics();
         }
 

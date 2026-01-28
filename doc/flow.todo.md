@@ -1,3 +1,25 @@
+===
+
+do you know gource visualization? I like it, especially the visual actors hitting nodes around, I want to have it.
+
+===
+
+currently on changing grouping data from default to type to etc... the group circle entrance is like from corner to centering... this not universe way, the correct way is like blackhole or starts appearing dissapearing. so make sure group circle and nodes within, has correct entrance and exit. we have gsap right?
+
+===
+
+add amazing search feature like google map, with amazing UI and cohesive UX with mobile first architecture that also aware other layouting
+
+===
+
+add dim focused toggle below tunnel vision, make sure its functioning well
+
+=== DONE
+
+grouping initialization has super slow movement for settled orbital position when coming together. user need to wait around 10 second to see all the nodes stable
+
+=== DONE
+
 ungrouped nodes should not really within group circle
 
 === DONE 

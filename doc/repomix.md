@@ -4,271 +4,11 @@ src/
   engine/
     systems/
       GroupSystem.ts
-      PhysicsSystem.ts
+      RenderSystem.ts
     GraphEngine.ts
-  types.ts
 ```
 
 # Files
-
-## File: src/engine/systems/PhysicsSystem.ts
-```typescript
-import { GraphData, PhysicsConfig, GroupingField } from '../../types';
-import { GroupSystem } from './GroupSystem';
-
-export class PhysicsSystem {
-
-    applyPhysics(
-        data: GraphData,
-        groupSystem: GroupSystem,
-        config: PhysicsConfig,
-        isGroupingEnabled: boolean,
-        groupingField: GroupingField
-    ) {
-        const { gravity, friction, stiffness } = config;
-
-        // 1. Apply Edge Springs (Intra-group only)
-        if (isGroupingEnabled) {
-            const springLength = 100;
-            const springStrength = 0.005 * (stiffness || 1);
-
-            for (const edge of data.edges) {
-                const n1 = data.nodes[edge.source];
-                const n2 = data.nodes[edge.target];
-                if (!n1 || !n2) continue;
-                if ((n1 as any)._isHidden || (n2 as any)._isHidden) continue;
-
-                const v1 = n1[groupingField];
-                const v2 = n2[groupingField];
-                
-                const isValid1 = v1 !== undefined && v1 !== null && v1 !== '' && String(v1) !== 'undefined';
-                const isValid2 = v2 !== undefined && v2 !== null && v2 !== '' && String(v2) !== 'undefined';
-
-                // Only apply edge forces within the same valid group
-                if (isValid1 && isValid2 && String(v1) === String(v2)) {
-                    const dx = n1.x - n2.x;
-                    const dy = n1.y - n2.y;
-                    const dist = Math.sqrt(dx * dx + dy * dy);
-
-                    if (dist === 0) continue;
-
-                    const displacement = dist - springLength;
-                    const force = displacement * springStrength;
-
-                    const fx = (dx / dist) * force;
-                    const fy = (dy / dist) * force;
-
-                    n1.vx = (n1.vx || 0) - fx;
-                    n1.vy = (n1.vy || 0) - fy;
-                    n2.vx = (n2.vx || 0) + fx;
-                    n2.vy = (n2.vy || 0) + fy;
-                }
-            }
-        }
-
-        // 2. Node Forces
-        data.nodes.forEach(node => {
-            const speedSq = (node.vx || 0) ** 2 + (node.vy || 0) ** 2;
-
-            // Sleep check or Filter check
-            if ((node as any).isSleeping || (node as any)._isHidden) return;
-
-            // Aggressive sleep threshold
-            if (speedSq < 0.002 && speedSq > 0) {
-                (node as any).isSleeping = true;
-                node.vx = 0;
-                node.vy = 0;
-                return;
-            }
-
-            let fx = 0;
-            let fy = 0;
-
-            let group = null;
-            if (isGroupingEnabled) {
-                const val = node[groupingField];
-                if (val !== undefined && val !== null && val !== '' && String(val) !== 'undefined') {
-                    group = groupSystem.computedGroups.get(String(val));
-                }
-            }
-
-            if (group) {
-                const dx = group.x - node.x;
-                const dy = group.y - node.y;
-                const dist = Math.sqrt(dx * dx + dy * dy);
-
-                // Centripetal: Pull to group center
-                const gForce = gravity * (config.groupingForce ?? 0.2);
-                fx += dx * gForce;
-                fy += dy * gForce;
-
-                // Tangential: Orbital Rotation
-                if (dist > 10) {
-                    const orbitSpeed = 0.003 * (config.orbitSpeed ?? 1);
-                    fx += -dy * orbitSpeed;
-                    fy += dx * orbitSpeed;
-                }
-            } else {
-                // Loose center drift if grouping off OR node is ungrouped
-                fx += -node.x * 0.001;
-                fy += -node.y * 0.001;
-
-                // Repel from all groups if grouping is enabled to keep space clear
-                if (isGroupingEnabled) {
-                    for (const g of groupSystem.computedGroups.values()) {
-                        if (!g.visible) continue;
-                        const dx = node.x - g.x;
-                        const dy = node.y - g.y;
-                        const distSq = dx * dx + dy * dy;
-                        const avoidR = g.radius + 50; // Soft buffer
-
-                        if (distSq < avoidR * avoidR) {
-                             const dist = Math.sqrt(distSq);
-                             const force = (avoidR - dist) * 0.01;
-                             const nx = dist > 0 ? dx / dist : 1;
-                             const ny = dist > 0 ? dy / dist : 0;
-                             fx += nx * force;
-                             fy += ny * force;
-                        }
-                    }
-                }
-            }
-
-            const appliedFriction = isGroupingEnabled ? friction * 0.9 : friction;
-
-            node.vx = (node.vx || 0) * appliedFriction + fx;
-            node.vy = (node.vy || 0) * appliedFriction + fy;
-
-            // Speed Limit
-            const speed = Math.hypot(node.vx, node.vy);
-            const maxSpeed = 15;
-            if (speed > maxSpeed) {
-                node.vx = (node.vx / speed) * maxSpeed;
-                node.vy = (node.vy / speed) * maxSpeed;
-            }
-
-            node.x += node.vx;
-            node.y += node.vy;
-
-            // Hard Group Boundary Constraint
-            if (group) {
-                const dx = node.x - group.x;
-                const dy = node.y - group.y;
-                const distSq = dx * dx + dy * dy;
-                const limitRadius = group.radius;
-
-                if (distSq > limitRadius * limitRadius) {
-                    const angle = Math.atan2(dy, dx);
-                    node.x = group.x + Math.cos(angle) * limitRadius;
-                    node.y = group.y + Math.sin(angle) * limitRadius;
-
-                    const nx = Math.cos(angle);
-                    const ny = Math.sin(angle);
-                    const nodeVX: number = node.vx || 0;
-                    const nodeVY: number = node.vy || 0;
-                    const vRadial: number = nodeVX * nx + nodeVY * ny;
-
-                    if (vRadial > 0) {
-                        node.vx = nodeVX - vRadial * nx;
-                        node.vy = nodeVY - vRadial * ny;
-                    }
-                }
-            } else if (isGroupingEnabled) {
-                // Hard keep-out for ungrouped nodes
-                 for (const g of groupSystem.computedGroups.values()) {
-                    if (!g.visible) continue;
-                    const dx = node.x - g.x;
-                    const dy = node.y - g.y;
-                    const distSq = dx * dx + dy * dy;
-                    const limitR = g.radius + 20; // Hard buffer
-
-                    if (distSq < limitR * limitR) {
-                        const dist = Math.sqrt(distSq);
-                        const penetration = limitR - dist;
-                        const nx = dist > 0 ? dx / dist : 1;
-                        const ny = dist > 0 ? dy / dist : 0;
-                        
-                        node.x += nx * penetration;
-                        node.y += ny * penetration;
-                        
-                        const nodeVX: number = node.vx || 0;
-                        const nodeVY: number = node.vy || 0;
-                        const vRadial: number = nodeVX * nx + nodeVY * ny;
-                        if (vRadial < 0) {
-                            node.vx = nodeVX - vRadial * nx;
-                            node.vy = nodeVY - vRadial * ny;
-                        }
-                    }
-                 }
-            }
-        });
-    }
-
-    resolveCollisions(data: GraphData, config: PhysicsConfig) {
-        const r = config.collisionRadius;
-        const nodes = data.nodes;
-        const gridSize = r * 2;
-        const iterations = 3;
-
-        for (let iter = 0; iter < iterations; iter++) {
-            const grid = new Map<string, number[]>();
-
-            for (let i = 0; i < nodes.length; i++) {
-                const node = nodes[i];
-                if ((node as any).isSleeping || (node as any)._isHidden) continue;
-
-                const key = `${Math.floor(node.x / gridSize)},${Math.floor(node.y / gridSize)}`;
-                if (!grid.has(key)) grid.set(key, []);
-                grid.get(key)!.push(i);
-            }
-
-            const repulsionForce = config.repulsion;
-
-            for (let i = 0; i < nodes.length; i++) {
-                const n1 = nodes[i];
-                if ((n1 as any).isSleeping || (n1 as any)._isHidden) continue;
-
-                const gx = Math.floor(n1.x / gridSize);
-                const gy = Math.floor(n1.y / gridSize);
-
-                for (let x = -1; x <= 1; x++) {
-                    for (let y = -1; y <= 1; y++) {
-                        const key = `${gx + x},${gy + y}`;
-                        const cell = grid.get(key);
-                        if (!cell) continue;
-
-                        for (const j of cell) {
-                            if (i === j) continue;
-                            const n2 = nodes[j];
-
-                            const dx = n1.x - n2.x;
-                            const dy = n1.y - n2.y;
-                            const distSq = dx * dx + dy * dy;
-                            const minDist = r * 2;
-
-                            if (distSq > 0 && distSq < minDist * minDist) {
-                                const dist = Math.sqrt(distSq);
-                                const overlap = minDist - dist;
-                                const nx = dx / dist;
-                                const ny = dy / dist;
-
-                                const move = overlap * 0.5 * repulsionForce;
-                                n1.x += nx * move;
-                                n1.y += ny * move;
-                                n2.x -= nx * move;
-                                n2.y -= ny * move;
-
-                                n1.vx = (n1.vx || 0) + nx * move * 0.1;
-                                n1.vy = (n1.vy || 0) + ny * move * 0.1;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-```
 
 ## File: src/engine/systems/GroupSystem.ts
 ```typescript
@@ -326,7 +66,7 @@ export class GroupSystem {
         // 3. Calculate Group Centers based on the stable keys
         const groupCount = sortedKeys.length;
         // Increased layout radius to ensure non-overlapping groups with large cards
-        const layoutRadius = groupCount > 1 ? Math.max(1200, groupCount * 500) : 0;
+        const layoutRadius = groupCount > 1 ? Math.max(600, groupCount * 300) : 0;
 
         sortedKeys.forEach((key, i) => {
             const nodes = tempGroups.get(key)!;
@@ -372,7 +112,8 @@ export class GroupSystem {
 
     applyGroupForces(physicsConfig: PhysicsConfig) {
         const groups = Array.from(this.computedGroups.values());
-        const centerStrength = 0.0002;
+        // Stronger center pull (0.005 base), scaled by gravity to allow warmup boost
+        const centerStrength = 0.005 * (physicsConfig.gravity || 1);
         const spacingPadding = physicsConfig.groupDistance ?? 100;
 
         // 1. Apply Forces
@@ -392,8 +133,9 @@ export class GroupSystem {
                 fy += g1.x * orbitSpeed;
             }
 
-            g1.vx = (g1.vx * 0.85) + fx;
-            g1.vy = (g1.vy * 0.85) + fy;
+            const friction = physicsConfig.friction ?? 0.9;
+            g1.vx = (g1.vx * friction) + fx;
+            g1.vy = (g1.vy * friction) + fy;
 
             g1.x += g1.vx;
             g1.y += g1.vy;
@@ -443,79 +185,636 @@ export class GroupSystem {
 }
 ```
 
-## File: src/types.ts
+## File: src/engine/systems/RenderSystem.ts
 ```typescript
-export type NodeType = 'project' | 'task' | 'person' | 'milestone' | 'blocker';
-export type NodeStatus = 'active' | 'pending' | 'completed' | 'blocked';
+import * as PIXI from 'pixi.js';
+import gsap from 'gsap';
+import { GraphData, NodeData, RenderMode, CardScaleConfig } from '../../types';
+import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII } from '../../utils/constants';
+import { lerpColor, getTypeIcon } from '../../utils/helpers';
+import { GroupSystem } from './GroupSystem';
+import { CameraSystem } from './CameraSystem';
+import { createPixiMiniCard } from '../visuals/PixiMiniCard';
+import { createPixiFullCard } from '../visuals/PixiFullCard';
 
-export interface NodeData {
-  id: number | string;
-  x: number;
-  y: number;
-  vx?: number;
-  vy?: number;
-  type: NodeType;
-  status: NodeStatus;
-  name: string;
-  priority: number;
-  progress: number;
-  assignees: number;
-  heat: number;
-  groupId?: string;
-  [key: string]: any;
-}
+export class RenderSystem {
+    // Containers & Graphics
+    app: PIXI.Application;
+    worldContainer: PIXI.Container;
+    overlayContainer: PIXI.Container;
+    groupsContainer: PIXI.Container;
+    nodesContainer: PIXI.Container;
+    guidesContainer: PIXI.Container;
+    edgesContainer: PIXI.Container;
+    edgesGraphics: PIXI.Graphics;
+    groupsGraphics: PIXI.Graphics;
+    groupLabels: PIXI.Container;
 
-export interface EdgeData {
-  source: number; // Index in nodes array
-  target: number; // Index in nodes array
-  strength: number;
-}
+    // Visual State
+    nodeSprites: PIXI.Container[] = [];
+    groupTextMap: Map<string, PIXI.Text> = new Map();
+    renderMode: RenderMode = 'react';
+    cardScale: CardScaleConfig = { mini: 1.0, full: 1.0 };
 
-export interface GroupStats {
-  totalNodes: number;
-  avgProgress: number;
-  avgHeat: number;
-}
+    // Selection State (Synced from Engine/Store)
+    private selectedNodeSprite: PIXI.Container | null = null;
+    private hoveredNodeSprite: PIXI.Container | null = null;
+    private connectedNodes: Set<number> = new Set();
 
-export interface GroupData {
-  id: string;
-  name: string;
-  color: number; // Hex color
-  stats?: GroupStats;
-  [key: string]: any;
-}
+    // Group Visuals Cache (GSAP managed)
+    private groupVisuals: Map<string, { x: number, y: number, radius: number }> = new Map();
 
-export interface GraphData {
-  nodes: NodeData[];
-  edges: EdgeData[];
-  groups: GroupData[];
-}
+    // Guide/Navigation State
+    private activeGuides: PIXI.Container[] = [];
+    private guidePool: PIXI.Container[] = [];
+    private onNavigate: ((targetId: string | number) => void) | null = null;
 
-export interface PhysicsConfig {
-  gravity: number;
-  friction: number;
-  repulsion: number;
-  stiffness: number;
-  collisionRadius: number;
-  groupingForce: number;
-  groupDistance: number;
-  orbitSpeed: number;
-}
+    // Caching for Optimization
+    private lastDetailLevel: number = -1;
+    private lastRenderMode: RenderMode = 'react';
+    private lastCameraSystem: CameraSystem | null = null;
 
-export type GroupingField = 'type' | 'status' | 'priority' | 'groupId';
+    constructor(app: PIXI.Application, worldContainer: PIXI.Container, overlayContainer: PIXI.Container) {
+        this.app = app;
+        this.worldContainer = worldContainer;
+        this.overlayContainer = overlayContainer;
 
-export type RenderMode = 'react' | 'pixi';
+        this.groupsContainer = new PIXI.Container();
+        this.edgesContainer = new PIXI.Container();
+        this.guidesContainer = new PIXI.Container();
+        this.nodesContainer = new PIXI.Container();
+        this.groupLabels = new PIXI.Container();
 
-export interface CardScaleConfig {
-  mini: number;
-  full: number;
-}
+        this.edgesGraphics = new PIXI.Graphics();
+        this.groupsGraphics = new PIXI.Graphics();
 
-export interface ZoomLevelDef {
-  min: number;
-  max: number;
-  name: string;
-  detail: number;
+        this.worldContainer.addChild(this.groupsContainer);
+        this.worldContainer.addChild(this.edgesContainer);
+        this.worldContainer.addChild(this.guidesContainer);
+        this.worldContainer.addChild(this.nodesContainer);
+        this.worldContainer.addChild(this.groupLabels);
+
+        this.groupsContainer.addChild(this.groupsGraphics);
+        this.edgesContainer.addChild(this.edgesGraphics);
+    }
+
+    setNavigationHandler(handler: (targetId: string | number) => void) {
+        this.onNavigate = handler;
+    }
+
+    private getGuideFromPool(): PIXI.Container {
+        let guide = this.guidePool.pop();
+        if (!guide) {
+            guide = new PIXI.Container();
+            guide.eventMode = 'static';
+            guide.cursor = 'pointer';
+
+            // Hit Area / Background
+            const bg = new PIXI.Graphics();
+            bg.circle(0, 0, 11);
+            bg.fill({ color: COLORS.bgLight, alpha: 1 });
+            bg.stroke({ color: COLORS.edgeActive, width: 2 });
+            guide.addChild(bg);
+
+            // Arrow Icon
+            const arrow = new PIXI.Graphics();
+            arrow.moveTo(-3, -4);
+            arrow.lineTo(5, 0);
+            arrow.lineTo(-3, 4);
+            arrow.stroke({ color: COLORS.guide, width: 2, cap: 'round', join: 'round' });
+            guide.addChild(arrow);
+
+            // Use pointertap for reliable click detection
+            guide.on('pointertap', (e) => {
+                e.stopPropagation();
+                const targetId = (guide as any).targetId;
+                if (this.onNavigate && targetId !== undefined) {
+                    this.onNavigate(targetId);
+                }
+            });
+        }
+        guide.visible = true;
+        guide.alpha = 0; // Fade in
+        return guide;
+    }
+
+    setData(data: GraphData, onHover: (id: string | number | null) => void) {
+        this.nodesContainer.removeChildren();
+        this.groupLabels.removeChildren();
+        this.nodeSprites = [];
+        this.groupVisuals.clear();
+        this.groupTextMap.clear();
+        this.selectedNodeSprite = null;
+        this.hoveredNodeSprite = null;
+
+        data.nodes.forEach((node, index) => {
+            const sprite = this.createNodeSprite(node, index, onHover);
+            this.nodeSprites.push(sprite);
+            this.nodesContainer.addChild(sprite);
+        });
+    }
+
+    createNodeSprite(node: NodeData, index: number, onHover: (id: string | number | null) => void) {
+        const container = new PIXI.Container();
+        container.x = node.x;
+        container.y = node.y;
+        container.eventMode = 'static';
+        container.cursor = 'pointer';
+
+        // Start invisible/small for entrance animation
+        container.scale.set(0);
+
+        (container as any).nodeData = node;
+        (container as any).nodeIndex = index;
+
+        // Level 1: Heat dot
+        const heatDot = new PIXI.Graphics();
+        const heatColor = lerpColor(COLORS.heatLow, COLORS.heatHigh, node.heat);
+        heatDot.circle(0, 0, 8);
+        heatDot.fill({ color: heatColor, alpha: 0.8 });
+        heatDot.label = 'heatDot';
+        container.addChild(heatDot);
+
+        // Level 2: Glow dot
+        const glowDot = new PIXI.Graphics();
+        glowDot.circle(0, 0, 16);
+        glowDot.fill({ color: (COLORS as any)[node.type], alpha: 0.6 });
+        glowDot.circle(0, 0, 12);
+        glowDot.fill({ color: (COLORS as any)[node.type], alpha: 0.9 });
+        glowDot.label = 'glowDot';
+        glowDot.visible = false;
+        container.addChild(glowDot);
+
+        // Level 3: Badge
+        const badge = new PIXI.Container();
+        const badgeGfx = new PIXI.Graphics();
+        const badgeRadius = 24;
+        const badgeColor = (COLORS as any)[node.type];
+
+        // Background Circle
+        badgeGfx.circle(0, 0, badgeRadius);
+        badgeGfx.fill({ color: COLORS.bgLight });
+
+        // Progress Track (Dimmed) & Value (Active)
+        badgeGfx.stroke({ color: badgeColor, width: 3, alpha: 0.2 }); // Track
+
+        const startAngle = -Math.PI / 2;
+        const endAngle = startAngle + ((Math.PI * 2) * (node.progress / 100));
+
+        if (node.progress > 0) {
+            badgeGfx.beginPath();
+            badgeGfx.arc(0, 0, badgeRadius, startAngle, endAngle);
+            badgeGfx.stroke({ color: badgeColor, width: 3, cap: 'round' });
+        }
+
+        badge.addChild(badgeGfx);
+
+        const badgeIcon = new PIXI.Text({
+            text: getTypeIcon(node.type),
+            style: {
+                fontFamily: 'Inter, system-ui, sans-serif',
+                fontSize: 22,
+                fill: badgeColor,
+            },
+            resolution: window.devicePixelRatio * 2
+        });
+        badgeIcon.anchor.set(0.5);
+        badge.addChild(badgeIcon); // Add text on top of graphics
+
+        badge.label = 'badge';
+        badge.visible = false;
+        container.addChild(badge);
+
+        // Selection ring (Moved before cards so it renders behind them)
+        const selectionRing = new PIXI.Graphics();
+        selectionRing.label = 'selectionRing';
+        selectionRing.visible = false;
+        container.addChild(selectionRing);
+
+        // Level 4: Pixi Mini Card (Hidden by default)
+        const miniCard = createPixiMiniCard(node);
+        miniCard.label = 'miniCard';
+        miniCard.scale.set(this.cardScale.mini);
+        miniCard.visible = false;
+        container.addChild(miniCard);
+
+        // Level 5: Pixi Full Card (Hidden by default)
+        const fullCard = createPixiFullCard(node);
+        fullCard.label = 'fullCard';
+        fullCard.scale.set(this.cardScale.full);
+        fullCard.visible = false;
+        container.addChild(fullCard);
+
+        container.on('pointerover', () => {
+            onHover(node.id);
+            this.animateHover(container, true);
+        });
+        container.on('pointerout', () => {
+            onHover(null);
+            this.animateHover(container, false);
+        });
+
+        // Entrance Animation
+        gsap.to(container.scale, {
+            x: 1, y: 1,
+            duration: 0.6,
+            ease: "back.out(1.7)",
+            delay: Math.random() * 0.3 // Stagger slightly
+        });
+
+        return container;
+    }
+
+    animateHover(container: PIXI.Container, isHovered: boolean) {
+        // Don't animate hidden/hiding nodes
+        if ((container as any).isHiding) return;
+        if (container.scale.x < 0.01) return;
+
+        gsap.to(container.scale, {
+            x: isHovered ? 1.2 : 1.0,
+            y: isHovered ? 1.2 : 1.0,
+            duration: 0.3,
+            ease: "back.out(2)"
+        });
+    }
+
+    setRenderMode(mode: RenderMode, cameraSystem?: CameraSystem) {
+        this.renderMode = mode;
+        // Force refresh if we have a camera (either passed or cached)
+        const cam = cameraSystem || this.lastCameraSystem;
+        if (cam) {
+            // Reset cache to force update
+            this.lastDetailLevel = -1;
+            this.updateDetailLevel(cam, true);
+        }
+    }
+
+    syncSprites(nodes: NodeData[]) {
+        nodes.forEach((node, i) => {
+            if (this.nodeSprites[i]) {
+                const sprite = this.nodeSprites[i];
+                sprite.x = node.x;
+                sprite.y = node.y;
+            }
+        });
+    }
+
+    updateVisibility(nodes: NodeData[]) {
+        nodes.forEach((node, i) => {
+            const sprite = this.nodeSprites[i];
+            if (!sprite) return;
+
+            const shouldBeVisible = !(node as any)._isHidden;
+            
+            if (shouldBeVisible) {
+                if (!sprite.visible || (sprite as any).isHiding) {
+                    sprite.visible = true;
+                    (sprite as any).isHiding = false;
+                    sprite.eventMode = 'static';
+                    gsap.to(sprite.scale, { x: 1, y: 1, duration: 0.4, ease: "back.out(1.7)", overwrite: 'auto' });
+                }
+            } else {
+                if (sprite.visible && !(sprite as any).isHiding) {
+                    (sprite as any).isHiding = true;
+                    sprite.eventMode = 'none'; // Disable interactions immediately
+                    gsap.to(sprite.scale, { 
+                        x: 0, y: 0, 
+                        duration: 0.3, 
+                        ease: "power2.in", 
+                        overwrite: 'auto',
+                        onComplete: () => { if ((sprite as any).isHiding) sprite.visible = false; } 
+                    });
+                }
+            }
+        });
+    }
+
+    updateCardScale(scale: CardScaleConfig) {
+        this.cardScale = scale;
+        // Update existing sprites
+        this.nodeSprites.forEach(sprite => {
+            const mini = sprite.getChildByLabel('miniCard');
+            const full = sprite.getChildByLabel('fullCard');
+            if (mini) mini.scale.set(scale.mini);
+            if (full) full.scale.set(scale.full);
+        });
+        // Re-calculate hit areas immediately
+        if (this.lastCameraSystem) this.updateDetailLevel(this.lastCameraSystem, true);
+    }
+
+    updateSelectionState(selectedId: string | number | null, hoveredId: string | number | null, nodes: NodeData[], edges: any[]) {
+        this.connectedNodes.clear();
+
+        // Return old guides to pool
+        this.activeGuides.forEach(g => {
+            g.visible = false;
+            g.removeAllListeners('pointerover');
+            this.guidePool.push(g);
+        });
+        this.activeGuides = [];
+        this.guidesContainer.removeChildren();
+
+        this.selectedNodeSprite = null;
+        this.hoveredNodeSprite = null;
+
+        if (selectedId !== null) {
+            const index = nodes.findIndex(n => n.id === selectedId);
+            if (index !== -1) {
+                this.selectedNodeSprite = this.nodeSprites[index];
+                this.connectedNodes.add(index);
+                edges.forEach(edge => {
+                    if (edge.source === index) this.connectedNodes.add(edge.target);
+                    else if (edge.target === index) this.connectedNodes.add(edge.source);
+                });
+
+                // Create guides for connected nodes
+                edges.forEach(edge => {
+                    let targetIndex = -1;
+                    if (edge.source === index) targetIndex = edge.target;
+                    else if (edge.target === index) targetIndex = edge.source;
+
+                    if (targetIndex !== -1) {
+                        const targetNode = nodes[targetIndex];
+                        // Don't show guides to hidden nodes
+                        if ((targetNode as any)._isHidden) return;
+
+                        const guide = this.getGuideFromPool();
+                        (guide as any).targetIndex = targetIndex;
+                        (guide as any).targetId = targetNode.id;
+                        (guide as any).sourceIndex = index;
+
+                        this.guidesContainer.addChild(guide);
+                        this.activeGuides.push(guide);
+
+                        // Fade in animation
+                        gsap.to(guide, { alpha: 1, duration: 0.3, delay: 0.1 });
+                    }
+                });
+            }
+        }
+
+        if (hoveredId !== null) {
+            const index = nodes.findIndex(n => n.id === hoveredId);
+            if (index !== -1) {
+                this.hoveredNodeSprite = this.nodeSprites[index];
+            }
+        }
+
+        // Force update detail to refresh dimming state
+        if (this.lastCameraSystem) {
+            this.updateDetailLevel(this.lastCameraSystem, true);
+        }
+    }
+
+    render(data: GraphData, groupSystem: GroupSystem, cameraSystem: CameraSystem, isGroupingEnabled: boolean) {
+        this.drawGroups(groupSystem, cameraSystem, isGroupingEnabled);
+        this.drawEdges(data, cameraSystem);
+        this.syncGuides(data.nodes);
+        this.updateDetailLevel(cameraSystem);
+    }
+
+    private drawGroups(groupSystem: GroupSystem, cameraSystem: CameraSystem, isGroupingEnabled: boolean) {
+        if (!isGroupingEnabled) {
+            this.groupsGraphics.clear();
+            this.groupLabels.visible = false;
+            return;
+        }
+        this.groupLabels.visible = true;
+        this.groupsGraphics.clear();
+        const zoomLevel = cameraSystem.getCurrentZoomLevelDef();
+
+        groupSystem.computedGroups.forEach(group => {
+            if (group.nodes.length === 0) return;
+
+            let visual = this.groupVisuals.get(group.id);
+            if (!visual) {
+                visual = { x: group.x, y: group.y, radius: group.radius };
+                this.groupVisuals.set(group.id, visual);
+            }
+
+            // Use GSAP to smooth the visual coordinates
+            // We use overwriting tweens which acts like a "lag" or "follow"
+            gsap.to(visual, {
+                x: group.x,
+                y: group.y,
+                radius: group.radius,
+                duration: 0.3,
+                overwrite: 'auto',
+                ease: "power1.out"
+            });
+
+            const alpha = zoomLevel.detail >= 4 ? 0.03 : 0.08;
+            const borderAlpha = zoomLevel.detail >= 4 ? 0.08 : 0.2;
+
+            this.groupsGraphics.beginPath();
+            this.groupsGraphics.circle(visual.x, visual.y, visual.radius);
+            this.groupsGraphics.fill({ color: group.color, alpha: alpha });
+            this.groupsGraphics.stroke({ color: group.color, width: 2, alpha: borderAlpha });
+            this.groupsGraphics.stroke({ color: group.color, width: visual.radius * 0.1, alpha: 0.03 });
+            this.groupsGraphics.closePath();
+
+            let label = this.groupTextMap.get(group.id);
+            if (!label) {
+                label = new PIXI.Text({
+                    text: '',
+                    style: {
+                        fontFamily: 'SF Mono, monospace',
+                        fontSize: 14,
+                        fill: group.color,
+                        fontWeight: 'bold',
+                        letterSpacing: 1,
+                        align: 'center'
+                    },
+                    resolution: window.devicePixelRatio * 2
+                });
+                label.anchor.set(0.5);
+                this.groupLabels.addChild(label);
+                this.groupTextMap.set(group.id, label);
+            }
+
+            label.x = visual.x;
+            label.y = visual.y - visual.radius - 20;
+            label.text = `${group.label.toUpperCase()}\n${group.nodes.length}`;
+            label.alpha = zoomLevel.detail === 5 ? 0.15 : 0.9;
+        });
+    }
+
+    private drawEdges(data: GraphData, cameraSystem: CameraSystem) {
+        this.edgesGraphics.clear();
+        const level = cameraSystem.getCurrentZoomLevelDef();
+
+        data.edges.forEach(edge => {
+            const source = data.nodes[edge.source];
+            const target = data.nodes[edge.target];
+
+            if ((source as any)._isHidden || (target as any)._isHidden) return;
+
+            const isHighlighted =
+                (this.selectedNodeSprite && ((this.selectedNodeSprite as any).nodeIndex === edge.source || (this.selectedNodeSprite as any).nodeIndex === edge.target)) ||
+                (this.hoveredNodeSprite && ((this.hoveredNodeSprite as any).nodeIndex === edge.source || (this.hoveredNodeSprite as any).nodeIndex === edge.target));
+
+            const alpha = isHighlighted ? 0.8 : (level.detail <= 2 ? 0.15 : 0.3);
+            const color = isHighlighted ? COLORS.edgeActive : COLORS.edge;
+            const width = isHighlighted ? 2 : 1;
+
+            this.edgesGraphics.moveTo(source.x, source.y);
+            this.edgesGraphics.lineTo(target.x, target.y);
+            this.edgesGraphics.stroke({ color, width, alpha });
+        });
+    }
+
+    private syncGuides(nodes: NodeData[]) {
+        if (this.activeGuides.length === 0) return;
+
+        const offsetDist = 90; // Increased distance from center
+
+        this.activeGuides.forEach(guide => {
+            const source = nodes[(guide as any).sourceIndex];
+            const target = nodes[(guide as any).targetIndex];
+
+            if (!source || !target) return;
+
+            const angle = Math.atan2(target.y - source.y, target.x - source.x);
+
+            guide.x = source.x + Math.cos(angle) * offsetDist;
+            guide.y = source.y + Math.sin(angle) * offsetDist;
+            guide.rotation = angle;
+        });
+    }
+
+    private updateDetailLevel(cameraSystem: CameraSystem, forceUpdate = false) {
+        this.lastCameraSystem = cameraSystem;
+        const level = cameraSystem.getCurrentZoomLevelDef();
+        const detail = level.detail;
+        const currentZoom = cameraSystem.currentZoom;
+        const usePixiCards = this.renderMode === 'pixi';
+
+        // Check if anything significant changed to warrant a GSAP dispatch
+        // We check detail level, render mode, and per-node focus changes
+        const detailChanged = detail !== this.lastDetailLevel;
+        const modeChanged = this.renderMode !== this.lastRenderMode;
+
+        if (!detailChanged && !modeChanged && !forceUpdate) {
+            // Light update: Just selection rings and hit areas if needed (usually cheap)
+            this.updateSelectionRings(currentZoom);
+            return;
+        }
+
+        this.lastDetailLevel = detail;
+        this.lastRenderMode = this.renderMode;
+
+        // Determine Hit Area once per level
+        let currentHitArea: PIXI.Circle | PIXI.Rectangle;
+        if (detail <= 3) {
+            const radius = detail === 1 ? NODE_HIT_RADII.HEAT : (detail === 2 ? NODE_HIT_RADII.DOTS : NODE_HIT_RADII.BADGES);
+            currentHitArea = new PIXI.Circle(0, 0, radius);
+        } else if (detail === 4) {
+            const { w, h } = { w: CARD_DIMENSIONS.MINI.w * this.cardScale.mini, h: CARD_DIMENSIONS.MINI.h * this.cardScale.mini };
+            currentHitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
+        } else {
+            const { w, h } = { w: CARD_DIMENSIONS.FULL.w * this.cardScale.full, h: CARD_DIMENSIONS.FULL.h * this.cardScale.full };
+            currentHitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
+        }
+
+        this.nodeSprites.forEach((sprite, index) => {
+            sprite.hitArea = currentHitArea;
+
+            // Check focus state change
+            const isFocused = this.isNodeFocused(index);
+            const focusAlpha = isFocused ? 1.0 : 0.15;
+
+            // Only update if focus changed or global level changed
+            // For now, since we have GSAP, we can just fire "to" tweens, GSAP handles overwrites efficiently.
+
+            const heatDot = sprite.getChildByLabel('heatDot')!;
+            const glowDot = sprite.getChildByLabel('glowDot')!;
+            const badge = sprite.getChildByLabel('badge')!;
+            const miniCard = sprite.getChildByLabel('miniCard')!;
+            const fullCard = sprite.getChildByLabel('fullCard')!;
+
+            // Standard levels
+            const targetHeat = detail === 1 ? focusAlpha : 0;
+            const targetGlow = detail === 2 ? focusAlpha : 0;
+            const targetBadge = detail === 3 ? focusAlpha : 0;
+
+            // Card levels (Only if using Pixi mode)
+            const targetMini = (detail === 4 && usePixiCards) ? focusAlpha : 0;
+            const targetFull = (detail === 5 && usePixiCards) ? focusAlpha : 0;
+
+            const animateChild = (child: PIXI.Container, target: number) => {
+                const isVisible = target > 0.01;
+
+                // If aiming for invisible and already invisible, skip
+                if (!isVisible && child.alpha < 0.01) {
+                    child.visible = false;
+                    return;
+                }
+
+                // If appearing, make visible immediately
+                if (isVisible) child.visible = true;
+
+                gsap.to(child, {
+                    alpha: target,
+                    duration: 0.4,
+                    overwrite: 'auto',
+                    onComplete: () => {
+                        if (target < 0.01) child.visible = false;
+                    }
+                });
+            };
+
+            animateChild(heatDot, targetHeat);
+            animateChild(glowDot, targetGlow);
+            animateChild(badge, targetBadge);
+            animateChild(miniCard, targetMini);
+            animateChild(fullCard, targetFull);
+        });
+
+        this.updateSelectionRings(currentZoom);
+    }
+
+    private updateSelectionRings(currentZoom: number) {
+        this.nodeSprites.forEach((sprite) => {
+            const selectionRing = sprite.getChildByLabel('selectionRing') as PIXI.Graphics;
+            if (sprite === this.selectedNodeSprite || sprite === this.hoveredNodeSprite) {
+                selectionRing.visible = true;
+                const ringSize = this.getInterpolatedRingSize(currentZoom);
+                selectionRing.clear();
+                selectionRing.circle(0, 0, ringSize);
+                selectionRing.stroke({
+                    color: sprite === this.selectedNodeSprite ? COLORS.project : COLORS.textMuted,
+                    width: 2,
+                    alpha: 0.6
+                });
+            } else {
+                selectionRing.visible = false;
+            }
+        });
+    }
+
+    public isNodeFocused(nodeIndex: number): boolean {
+        if (!this.selectedNodeSprite) return true;
+        return this.connectedNodes.has(nodeIndex);
+    }
+
+    private getInterpolatedRingSize(zoom: number): number {
+        const zoomPoints = [
+            { zoom: 0.1, size: 15 },
+            { zoom: 0.25, size: 25 },
+            { zoom: 0.5, size: 35 },
+            { zoom: 1.0, size: 60 },
+            { zoom: 2.0, size: 90 },
+            { zoom: 5.0, size: 120 },
+        ];
+
+        for (let i = 0; i < zoomPoints.length - 1; i++) {
+            if (zoom >= zoomPoints[i].zoom && zoom < zoomPoints[i + 1].zoom) {
+                const t = (zoom - zoomPoints[i].zoom) / (zoomPoints[i + 1].zoom - zoomPoints[i].zoom);
+                return zoomPoints[i].size + (zoomPoints[i + 1].size - zoomPoints[i].size) * t;
+            }
+        }
+        return zoom < zoomPoints[0].zoom ? zoomPoints[0].size : zoomPoints[zoomPoints.length - 1].size;
+    }
 }
 ```
 
@@ -729,9 +1028,9 @@ export class GraphEngine {
         const originalGravity = this.physicsConfig.gravity;
         const originalFriction = this.physicsConfig.friction;
         this.physicsConfig.gravity = 1.0;
-        this.physicsConfig.friction = 0.5;
+        this.physicsConfig.friction = 0.70;
 
-        for (let i = 0; i < 120; i++) {
+        for (let i = 0; i < 150; i++) {
             this.stepPhysics();
         }
 

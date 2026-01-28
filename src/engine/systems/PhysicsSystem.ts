@@ -119,7 +119,7 @@ export class PhysicsSystem {
                 }
             }
 
-            const appliedFriction = isGroupingEnabled ? friction * 0.9 : friction;
+            const appliedFriction = isGroupingEnabled ? friction * 0.96 : friction;
 
             node.vx = (node.vx || 0) * appliedFriction + fx;
             node.vy = (node.vy || 0) * appliedFriction + fy;

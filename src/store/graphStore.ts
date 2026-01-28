@@ -147,12 +147,12 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   setActivePanel: (panel) => set({ activePanel: panel }),
 
   physicsConfig: {
-    gravity: 0.15,
-    friction: 0.75, // Higher friction (lower value) for better stability
+    gravity: 0.25,
+    friction: 0.85, // Higher friction (lower value) for better stability
     repulsion: 0.8,
     stiffness: 0.05,
     collisionRadius: 80, // Slightly smaller default to prevent huge spreads
-    groupingForce: 0.3,
+    groupingForce: 0.8,
     groupDistance: 100, // Tighter default group spacing
     orbitSpeed: 1.0
   },

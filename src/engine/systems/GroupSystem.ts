@@ -52,7 +52,7 @@ export class GroupSystem {
         // 3. Calculate Group Centers based on the stable keys
         const groupCount = sortedKeys.length;
         // Increased layout radius to ensure non-overlapping groups with large cards
-        const layoutRadius = groupCount > 1 ? Math.max(1200, groupCount * 500) : 0;
+        const layoutRadius = groupCount > 1 ? Math.max(600, groupCount * 300) : 0;
 
         sortedKeys.forEach((key, i) => {
             const nodes = tempGroups.get(key)!;
@@ -98,7 +98,8 @@ export class GroupSystem {
 
     applyGroupForces(physicsConfig: PhysicsConfig) {
         const groups = Array.from(this.computedGroups.values());
-        const centerStrength = 0.0002;
+        // Stronger center pull (0.005 base), scaled by gravity to allow warmup boost
+        const centerStrength = 0.005 * (physicsConfig.gravity || 1);
         const spacingPadding = physicsConfig.groupDistance ?? 100;
 
         // 1. Apply Forces
@@ -118,8 +119,9 @@ export class GroupSystem {
                 fy += g1.x * orbitSpeed;
             }
 
-            g1.vx = (g1.vx * 0.85) + fx;
-            g1.vy = (g1.vy * 0.85) + fy;
+            const friction = physicsConfig.friction ?? 0.9;
+            g1.vx = (g1.vx * friction) + fx;
+            g1.vy = (g1.vy * friction) + fy;
 
             g1.x += g1.vx;
             g1.y += g1.vy;
