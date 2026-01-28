@@ -1,4 +1,5 @@
 import { COLORS } from './constants';
+import { NodeData } from '../types';
 
 export function getTypeIcon(type: string): string {
     const icons: Record<string, string> = {
@@ -71,4 +72,29 @@ export function getColorHex(type: string): number {
 export function getColorString(type: string): string {
     const hex = getColorHex(type);
     return `#${hex.toString(16).padStart(6, '0')}`;
+}
+
+export function searchNodes(nodes: NodeData[], query: string): NodeData[] {
+    if (!query || query.length < 2) return [];
+    
+    const lowerQuery = query.toLowerCase();
+    
+    return nodes
+        .filter(n => {
+            const nameMatch = n.name.toLowerCase().includes(lowerQuery);
+            const typeMatch = n.type.toLowerCase().includes(lowerQuery);
+            return nameMatch || typeMatch;
+        })
+        .sort((a, b) => {
+            // Prioritize Exact Matches or "Starts With"
+            const aName = a.name.toLowerCase();
+            const bName = b.name.toLowerCase();
+            const aStarts = aName.startsWith(lowerQuery);
+            const bStarts = bName.startsWith(lowerQuery);
+            
+            if (aStarts && !bStarts) return -1;
+            if (!aStarts && bStarts) return 1;
+            return 0;
+        })
+        .slice(0, 8); // Max 8 results
 }

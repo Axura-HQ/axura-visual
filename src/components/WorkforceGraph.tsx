@@ -8,6 +8,7 @@ import { Minimap } from './Minimap';
 import { useGraphStore } from '../store/graphStore';
 import { useFilterStore } from '../store/filterStore';
 import { GraphOverlay } from './GraphOverlay';
+import { SearchBar } from './SearchBar';
 
 export interface WorkforceGraphProps {
     data: GraphData;
@@ -255,6 +256,9 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
 
             {showUI && (
                 <>
+                    {/* Search Bar - Top Left (Desktop) / Top Center (Mobile) */}
+                    <SearchBar />
+
                     {/* Main Dock and Panels (Highest Priority) */}
                     <GraphControls />
                     

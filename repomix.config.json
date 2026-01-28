@@ -30,21 +30,17 @@
   "include": 
 [
   "src/store/graphStore.ts",
-  "src/store/filterStore.ts",
   "src/engine/GraphEngine.ts",
-  "src/engine/FilterEngine.ts",
-  "src/engine/systems/RenderSystem.ts",
   "src/engine/systems/CameraSystem.ts",
   "src/components/WorkforceGraph.tsx",
-  "src/components/GraphCard.tsx",
-  "src/components/MiniCard.tsx",
-  "src/engine/visuals/PixiFullCard.ts",
-  "src/engine/visuals/PixiMiniCard.ts",
+  "src/components/GraphControls.tsx",
+  "src/components/Search/SearchBar.tsx",
+  "src/components/Search/SearchResults.tsx",
+  "src/components/Search/SearchOverlay.tsx",
   "src/utils/helpers.ts",
   "src/types.ts",
-  "src/types/filter.ts",
-  "src/components/controls/FilterPanel.tsx",
-  "src/components/filters/PropertyFilter.tsx"
+  "src/index.css",
+  "tailwind.config.js"
 ]
 ,
   "ignore": {

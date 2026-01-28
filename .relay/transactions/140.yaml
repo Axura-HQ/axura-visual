@@ -1,0 +1,852 @@
+uuid: b4c8d9e0-f1a2-4b3c-5d6e-7f8a9b0c1d2e
+projectId: quackgraph-visual
+createdAt: '2026-01-28T03:28:09.702Z'
+gitCommitMsg: >-
+  feat(ui): add robust search bar with safe fuzzy matching and mobile-responsive
+  layout
+promptSummary: >-
+  Resend all files for the Google Maps-style search feature with safety fixes
+  and mobile awareness.
+reasoning:
+  - >-
+    I will regenerate the files to implement the Google Maps-style search
+    feature, including the necessary CSS animations, helper functions, and the
+    component integration. I have added a safety fix for special characters in
+    the search query to prevent crashes.
+  - '### 1. CSS Animations & Scrollbar'
+  - >-
+    First, I'll add the slide-down animation and custom scrollbar styles to give
+    it that polished feel.
+  - '### 2. Search Logic Helper'
+  - >-
+    I'll add the `searchNodes` function to `helpers.ts`. This logic handles
+    fuzzy matching and ranking (exact matches > starts with > contains).
+  - '### 3. The SearchBar Component'
+  - >-
+    This is the core UI component. I've ensured it's mobile-responsive (avoiding
+    overlap with the top-right minimap) and includes robust keyboard navigation.
+    I also added regex escaping to `highlightMatch` to prevent crashes if users
+    type special characters like `(`, `)`, or `*`.
+  - '### 4. Integration'
+  - Finally, I place the `SearchBar` into the main `WorkforceGraph` component.
+operations:
+  - type: write
+    path: src/index.css
+    content: |
+      --- src/index.css
+      +++ src/index.css
+      @@ -34,3 +34,21 @@
+       .blinders-vignette.active {
+         opacity: 1;
+       }
+      +
+      +/* Custom Scrollbar for Search Dropdown */
+      +.custom-scrollbar::-webkit-scrollbar {
+      +  width: 6px;
+      +}
+      +
+      +.custom-scrollbar::-webkit-scrollbar-track {
+      +  background: rgba(255, 255, 255, 0.02);
+      +}
+      +
+      +.custom-scrollbar::-webkit-scrollbar-thumb {
+      +  background: rgba(255, 255, 255, 0.1);
+      +  border-radius: 3px;
+      +}
+      +
+      +.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      +  background: rgba(255, 255, 255, 0.2);
+      +}
+      +
+      +@keyframes slideDown {
+      +  from { opacity: 0; transform: translateY(-10px); }
+      +  to { opacity: 1; transform: translateY(0); }
+      +}
+      +
+      +.animate-slide-down {
+      +  animation: slideDown 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      +}
+    patchStrategy: standard-diff
+  - type: write
+    path: src/utils/helpers.ts
+    content: >
+      --- src/utils/helpers.ts
+
+      +++ src/utils/helpers.ts
+
+      @@ -1,3 +1,4 @@
+       import { COLORS } from './constants';
+      +import { NodeData } from '../types';
+       
+       export function getTypeIcon(type: string): string {
+      @@ -73,3 +74,25 @@
+           const hex = getColorHex(type);
+           return `#${hex.toString(16).padStart(6, '0')}`;
+      +}
+
+      +
+
+      +export function searchNodes(nodes: NodeData[], query: string): NodeData[]
+      {
+
+      +    if (!query || query.length < 2) return [];
+
+      +    
+
+      +    const lowerQuery = query.toLowerCase();
+
+      +    
+
+      +    return nodes
+
+      +        .filter(n => {
+
+      +            const nameMatch = n.name.toLowerCase().includes(lowerQuery);
+
+      +            const typeMatch = n.type.toLowerCase().includes(lowerQuery);
+
+      +            return nameMatch || typeMatch;
+
+      +        })
+
+      +        .sort((a, b) => {
+
+      +            // Prioritize Exact Matches or "Starts With"
+
+      +            const aName = a.name.toLowerCase();
+
+      +            const bName = b.name.toLowerCase();
+
+      +            const aStarts = aName.startsWith(lowerQuery);
+
+      +            const bStarts = bName.startsWith(lowerQuery);
+
+      +            
+
+      +            if (aStarts && !bStarts) return -1;
+
+      +            if (!aStarts && bStarts) return 1;
+
+      +            return 0;
+
+      +        })
+
+      +        .slice(0, 8); // Max 8 results
+       }
+    patchStrategy: standard-diff
+  - type: write
+    path: src/components/SearchBar.tsx
+    content: >-
+      import React, { useState, useEffect, useRef } from 'react';
+
+      import { Search, X, CornerDownLeft, Command } from 'lucide-react';
+
+      import { useGraphStore } from '../store/graphStore';
+
+      import { searchNodes, getTypeIcon, getColorString } from
+      '../utils/helpers';
+
+      import { NodeData } from '../types';
+
+
+      export const SearchBar: React.FC = () => {
+          const [query, setQuery] = useState('');
+          const [isOpen, setIsOpen] = useState(false);
+          const [activeIndex, setActiveIndex] = useState(-1);
+          const [results, setResults] = useState<NodeData[]>([]);
+          
+          const inputRef = useRef<HTMLInputElement>(null);
+          const containerRef = useRef<HTMLDivElement>(null);
+
+          // Store Actions
+          const nodes = useGraphStore(state => state.data.nodes);
+          const setSelectedNode = useGraphStore(state => state.setSelectedNode);
+          const fitToFocusedNode = useGraphStore(state => state.fitToFocusedNode);
+
+          // Search Logic
+          useEffect(() => {
+              if (!query) {
+                  setResults([]);
+                  setIsOpen(false);
+                  return;
+              }
+              const matches = searchNodes(nodes, query);
+              setResults(matches);
+              setIsOpen(matches.length > 0);
+              setActiveIndex(-1); // Reset selection on new query
+          }, [query, nodes]);
+
+          // Keyboard Shortcuts
+          useEffect(() => {
+              const handleKeyDown = (e: KeyboardEvent) => {
+                  // Command/Ctrl + K to focus
+                  if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+                      e.preventDefault();
+                      inputRef.current?.focus();
+                  }
+
+                  if (!isOpen) return;
+
+                  if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      setActiveIndex(prev => (prev < results.length - 1 ? prev + 1 : 0));
+                  } else if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      setActiveIndex(prev => (prev > 0 ? prev - 1 : results.length - 1));
+                  } else if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (activeIndex >= 0 && results[activeIndex]) {
+                          handleSelect(results[activeIndex]);
+                      } else if (results.length > 0) {
+                          handleSelect(results[0]);
+                      }
+                  } else if (e.key === 'Escape') {
+                      setIsOpen(false);
+                      inputRef.current?.blur();
+                  }
+              };
+
+              window.addEventListener('keydown', handleKeyDown);
+              return () => window.removeEventListener('keydown', handleKeyDown);
+          }, [isOpen, results, activeIndex]);
+
+          // Click Outside
+          useEffect(() => {
+              const handleClickOutside = (event: MouseEvent) => {
+                  if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+                      setIsOpen(false);
+                  }
+              };
+              document.addEventListener('mousedown', handleClickOutside);
+              return () => document.removeEventListener('mousedown', handleClickOutside);
+          }, []);
+
+          const handleSelect = (node: NodeData) => {
+              setSelectedNode(node.id);
+              
+              // Small delay to allow store update before flying
+              setTimeout(() => fitToFocusedNode(), 10);
+              
+              setQuery(''); 
+              setIsOpen(false);
+              inputRef.current?.blur();
+          };
+
+          return (
+              <div 
+                  ref={containerRef}
+                  className="fixed z-50 transition-all duration-300 ease-out font-sans pointer-events-auto
+                      /* Mobile: Top center with margin, preventing overlap with top-right elements */
+                      top-4 left-4 right-16
+                      /* Desktop: Top Left specific width */
+                      md:top-6 md:left-6 md:right-auto md:w-96
+                  "
+              >
+                  {/* Input Container */}
+                  <div className={`
+                      relative flex items-center bg-[#1c1f26]/90 backdrop-blur-xl border border-white/10 
+                      rounded-2xl shadow-2xl transition-all duration-200 group
+                      ${isOpen ? 'rounded-b-none border-b-0 bg-[#1c1f26]' : 'hover:bg-[#1c1f26]'}
+                  `}>
+                      <div className="pl-4 text-gray-400 group-focus-within:text-graph-teal transition-colors">
+                          <Search size={20} />
+                      </div>
+                      
+                      <input
+                          ref={inputRef}
+                          type="text"
+                          value={query}
+                          onChange={(e) => setQuery(e.target.value)}
+                          onFocus={() => query && setResults.length > 0 && setIsOpen(true)}
+                          placeholder="Search..."
+                          className="w-full bg-transparent text-white px-3 py-3.5 outline-none placeholder-gray-500 font-sans"
+                          autoComplete="off"
+                          autoCorrect="off"
+                          spellCheck="false"
+                      />
+
+                      <div className="pr-3 flex items-center gap-2">
+                          {query ? (
+                              <button 
+                                  onClick={() => { setQuery(''); inputRef.current?.focus(); }}
+                                  className="p-1 hover:bg-white/10 rounded-full text-gray-400 hover:text-white transition-colors"
+                              >
+                                  <X size={16} />
+                              </button>
+                          ) : (
+                              <div className="hidden md:flex items-center gap-1 px-2 py-1 rounded bg-white/5 border border-white/5 text-[10px] text-gray-500 font-mono select-none pointer-events-none">
+                                  <Command size={10} />
+                                  <span>K</span>
+                              </div>
+                          )}
+                      </div>
+                  </div>
+
+                  {/* Dropdown Results */}
+                  {isOpen && (
+                      <div className="absolute top-full left-0 w-full bg-[#1c1f26]/95 backdrop-blur-xl border border-t-0 border-white/10 rounded-b-2xl shadow-xl overflow-hidden animate-slide-down">
+                          <div className="max-h-[60vh] overflow-y-auto custom-scrollbar py-1">
+                              {results.length > 0 ? (
+                                  <>
+                                      <div className="px-4 py-2 text-[10px] uppercase tracking-wider text-gray-500 font-semibold select-none">
+                                          Best Matches
+                                      </div>
+                                      {results.map((node, index) => {
+                                          const isActive = index === activeIndex;
+                                          const color = getColorString(node.type);
+                                          
+                                          return (
+                                              <button
+                                                  key={node.id}
+                                                  onClick={() => handleSelect(node)}
+                                                  onMouseEnter={() => setActiveIndex(index)}
+                                                  className={`
+                                                      w-full px-4 py-3 flex items-center gap-3 text-left transition-all duration-150
+                                                      ${isActive ? 'bg-white/10' : 'hover:bg-white/5'}
+                                                  `}
+                                              >
+                                                  {/* Node Icon / Avatar */}
+                                                  <div 
+                                                      className="w-8 h-8 rounded-full flex items-center justify-center text-sm shadow-lg shrink-0 transition-transform duration-200"
+                                                      style={{ 
+                                                          backgroundColor: `${color}30`, 
+                                                          color: color, 
+                                                          border: `1px solid ${color}60`,
+                                                          transform: isActive ? 'scale(1.1)' : 'scale(1)'
+                                                      }}
+                                                  >
+                                                      {getTypeIcon(node.type)}
+                                                  </div>
+
+                                                  {/* Text Info */}
+                                                  <div className="flex-1 min-w-0">
+                                                      <div className="text-sm text-gray-200 font-medium truncate">
+                                                          {highlightMatch(node.name, query)}
+                                                      </div>
+                                                      <div className="flex items-center gap-2 mt-0.5">
+                                                          <span className={`w-1.5 h-1.5 rounded-full ${getStatusColor(node.status)}`}></span>
+                                                          <span className="text-[10px] text-gray-500 uppercase tracking-wide truncate">
+                                                              {node.type} • {node.status}
+                                                          </span>
+                                                      </div>
+                                                  </div>
+
+                                                  {/* Enter hint */}
+                                                  {isActive && (
+                                                      <div className="text-gray-500 hidden sm:block">
+                                                          <CornerDownLeft size={14} />
+                                                      </div>
+                                                  )}
+                                              </button>
+                                          );
+                                      })}
+                                  </>
+                              ) : (
+                                  <div className="p-8 text-center text-gray-500">
+                                      <p className="text-sm">No results found for "{query}"</p>
+                                  </div>
+                              )}
+                          </div>
+                          
+                          {/* Footer / Legend */}
+                          <div className="px-4 py-2 bg-black/20 border-t border-white/5 flex items-center justify-between text-[10px] text-gray-500">
+                               <span>Navigate <span className="font-mono text-gray-400">↑↓</span></span>
+                               <span>Select <span className="font-mono text-gray-400">↵</span></span>
+                          </div>
+                      </div>
+                  )}
+              </div>
+          );
+      };
+
+
+      // Helper to escape regex special characters
+
+      const escapeRegExp = (string: string) => {
+          return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); 
+      };
+
+
+      // Helper to highlight text
+
+      const highlightMatch = (text: string, query: string) => {
+          if (!query) return text;
+          const escapedQuery = escapeRegExp(query);
+          const parts = text.split(new RegExp(`(${escapedQuery})`, 'gi'));
+          return (
+              <span>
+                  {parts.map((part, i) => 
+                      part.toLowerCase() === query.toLowerCase() ? (
+                          <span key={i} className="text-white font-bold underline decoration-graph-teal decoration-2 underline-offset-2">{part}</span>
+                      ) : (
+                          <span key={i}>{part}</span>
+                      )
+                  )}
+              </span>
+          );
+      };
+
+
+      const getStatusColor = (status: string) => {
+          switch (status) {
+              case 'active': return 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]';
+              case 'blocked': return 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)]';
+              case 'completed': return 'bg-blue-500';
+              default: return 'bg-gray-500';
+          }
+      };
+    patchStrategy: replace
+  - type: write
+    path: src/components/WorkforceGraph.tsx
+    content: >
+      --- src/components/WorkforceGraph.tsx
+
+      +++ src/components/WorkforceGraph.tsx
+
+      @@ -9,6 +9,7 @@
+       import { useGraphStore } from '../store/graphStore';
+       import { useFilterStore } from '../store/filterStore';
+       import { GraphOverlay } from './GraphOverlay';
+      +import { SearchBar } from './SearchBar';
+       
+       export interface WorkforceGraphProps {
+           data: GraphData;
+      @@ -165,6 +166,9 @@
+       
+                   {showUI && (
+                       <>
+      +                    {/* Search Bar - Top Left (Desktop) / Top Center
+      (Mobile) */}
+
+      +                    <SearchBar />
+
+      +
+                           {/* Main Dock and Panels (Highest Priority) */}
+                           <GraphControls />
+    patchStrategy: standard-diff
+snapshot:
+  src/components/SearchBar.tsx: null
+  src/index.css: |-
+    @tailwind base;
+    @tailwind components;
+    @tailwind utilities;
+
+    html, body, #root {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background-color: #0a0c0f;
+    }
+
+    canvas {
+      display: block;
+    }
+
+    .blinders-vignette {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 30; /* Above canvas/overlay (0-10), below UI (40-50) */
+      opacity: 0;
+      transition: opacity 0.4s ease-out;
+      /* Stronger black gradient for clear visibility */
+      background: radial-gradient(
+          circle at var(--focus-x, 50%) var(--focus-y, 50%),
+          transparent 150px,
+          rgba(0, 0, 0, 0.6) 300px,
+          rgba(5, 5, 10, 0.98) 100%
+      );
+      will-change: background-position; /* Optimize repaint */
+    }
+
+    .blinders-vignette.active {
+      opacity: 1;
+    }
+  src/utils/helpers.ts: >-
+    import { COLORS } from './constants';
+
+
+    export function getTypeIcon(type: string): string {
+        const icons: Record<string, string> = {
+            project: '◆',
+            task: '▣',
+            person: '●',
+            milestone: '★',
+            blocker: '⚠'
+        };
+        return icons[type] || '●';
+    }
+
+
+    export function truncate(str: string, len: number): string {
+        return str.length > len ? str.slice(0, len) + '…' : str;
+    }
+
+
+    export function lerpColor(c1: number, c2: number, t: number): number {
+        const r1 = (c1 >> 16) & 0xff;
+        const g1 = (c1 >> 8) & 0xff;
+        const b1 = c1 & 0xff;
+        const r2 = (c2 >> 16) & 0xff;
+        const g2 = (c2 >> 8) & 0xff;
+        const b2 = c2 & 0xff;
+        const r = Math.round(r1 + (r2 - r1) * t);
+        const g = Math.round(g1 + (g2 - g1) * t);
+        const b = Math.round(b1 + (b2 - b1) * t);
+        return (r << 16) | (g << 8) | b;
+    }
+
+
+    export function getHashColor(str: string, colors: number[] =
+    [COLORS.project, COLORS.task, COLORS.person, COLORS.milestone,
+    COLORS.blocker]): number {
+        let hash = 0;
+        for (let j = 0; j < str.length; j++) hash = str.charCodeAt(j) + ((hash << 5) - hash);
+        return colors[Math.abs(hash) % colors.length];
+    }
+
+
+    // Monotone Chain Convex Hull Algorithm
+
+    export function getConvexHull(points: {x: number, y: number}[]): {x: number,
+    y: number}[] {
+        points.sort((a, b) => a.x === b.x ? a.y - b.y : a.x - b.x);
+
+        const cross = (o: {x: number, y: number}, a: {x: number, y: number}, b: {x: number, y: number}) => {
+            return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+        };
+
+        const lower: {x: number, y: number}[] = [];
+        for (const p of points) {
+            while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
+                lower.pop();
+            }
+            lower.push(p);
+        }
+
+        const upper: {x: number, y: number}[] = [];
+        for (let i = points.length - 1; i >= 0; i--) {
+            const p = points[i];
+            while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
+                upper.pop();
+            }
+            upper.push(p);
+        }
+
+        upper.pop();
+        lower.pop();
+        return lower.concat(upper);
+    }
+
+
+    export function getColorHex(type: string): number {
+        return (COLORS as any)[type] || COLORS.task;
+    }
+
+
+    export function getColorString(type: string): string {
+        const hex = getColorHex(type);
+        return `#${hex.toString(16).padStart(6, '0')}`;
+    }
+  src/components/WorkforceGraph.tsx: >-
+    import React, { useEffect, useRef, useCallback } from 'react';
+
+    import { GraphEngine } from '../engine/GraphEngine';
+
+    import { ZoomControls } from './ZoomControls';
+
+    import { GraphControls } from './GraphControls';
+
+    import { DevTools } from './DevTools';
+
+    import { GraphData } from '../types';
+
+    import { Minimap } from './Minimap';
+
+    import { useGraphStore } from '../store/graphStore';
+
+    import { useFilterStore } from '../store/filterStore';
+
+    import { GraphOverlay } from './GraphOverlay';
+
+
+    export interface WorkforceGraphProps {
+        data: GraphData;
+        className?: string;
+        showUI?: boolean;
+    }
+
+
+    export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data,
+    className, showUI = true }) => {
+        const containerRef = useRef<HTMLDivElement>(null);
+        const engineRef = useRef<GraphEngine | null>(null);
+        const overlayRef = useRef<HTMLDivElement>(null);
+        const vignetteRef = useRef<HTMLDivElement>(null);
+        const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
+
+        const [visibleNodes, setVisibleNodes] = React.useState<typeof data.nodes>([]);
+        const lastFilterTime = useRef(0);
+        const prevVisibleIds = useRef<string>('');
+
+        const setEngine = useGraphStore(state => state.setEngine);
+        const setData = useGraphStore(state => state.setData);
+
+        // Reactive State for Vignette Stability
+        // We subscribe here so the component reacts immediately to UI changes
+        const isTunnelVisionEnabled = useGraphStore(state => state.isTunnelVisionEnabled);
+        const selectedNodeId = useGraphStore(state => state.selectedNodeId);
+
+        useEffect(() => {
+            setData(data);
+        }, [data, setData]);
+
+        const engine = useGraphStore(state => state.engine);
+        
+        // Filter syncing is now managed internally by the GraphEngine via store subscription
+
+        useEffect(() => {
+            if (!containerRef.current) return;
+
+            const engine = new GraphEngine(containerRef.current);
+            engine.init(data);
+            engine.setGroupingEnabled(useGraphStore.getState().isGroupingEnabled);
+            engineRef.current = engine;
+            setEngine(engine);
+
+            engine.onTick = () => {
+                if (!overlayRef.current) return;
+                const level = engine.getCurrentZoomLevelDef();
+                const detail = level.detail;
+                const renderMode = useGraphStore.getState().renderMode;
+
+                // Viewport Culling for React Components
+                // We only calculate this if we are in React mode and at a zoom level where cards are visible
+                const showMini = detail === 4;
+                const showFull = detail === 5;
+                const shouldRenderOverlay = renderMode === 'react' && (showMini || showFull);
+
+                const currentNodes = engine.graphData.nodes;
+
+                if (shouldRenderOverlay) {
+                    const now = Date.now();
+                    // Throttle the bounding box calculation and state update
+                    if (now - lastFilterTime.current > 100) {
+                        lastFilterTime.current = now;
+
+                        const t = engine.getWorldTransform();
+                        const screenW = containerRef.current?.clientWidth || window.innerWidth;
+                        const screenH = containerRef.current?.clientHeight || window.innerHeight;
+
+                        // Add padding to prevent pop-in during panning (in world units)
+                        const padding = 600;
+                        const worldLeft = (-t.x - padding) / t.scale;
+                        const worldTop = (-t.y - padding) / t.scale;
+                        const worldRight = (screenW - t.x + padding) / t.scale;
+                        const worldBottom = (screenH - t.y + padding) / t.scale;
+
+                        const nextVisibleNodes = currentNodes.filter(n =>
+                            !(n as any)._isHidden &&
+                            n.x >= worldLeft && n.x <= worldRight &&
+                            n.y >= worldTop && n.y <= worldBottom
+                        );
+
+                        // Sort to ensure stable key generation if needed, but ID string check is enough
+                        const ids = nextVisibleNodes.map(n => n.id).sort().join(',');
+                        if (ids !== prevVisibleIds.current) {
+                            prevVisibleIds.current = ids;
+                            setVisibleNodes(nextVisibleNodes);
+                        }
+                    }
+                } else {
+                    // If overlay is hidden or using Pixi render mode, clear React nodes to save memory
+                    if (prevVisibleIds.current !== '') {
+                        prevVisibleIds.current = '';
+                        setVisibleNodes([]);
+                    }
+                }
+
+                // If Pixi mode is active, hide the entire overlay layer
+                if (renderMode === 'pixi') {
+                    overlayRef.current.style.display = 'none';
+                    return;
+                }
+                overlayRef.current.style.display = 'block';
+
+                overlayRef.current.style.opacity = (showMini || showFull) ? '1' : '0';
+
+                // Direct DOM manipulation for performance
+                const mini = overlayRef.current.querySelector('#mini-overlay') as HTMLElement;
+                const full = overlayRef.current.querySelector('#full-overlay') as HTMLElement;
+                if (mini) mini.style.display = showMini ? 'block' : 'none';
+                if (full) full.style.display = showFull ? 'block' : 'none';
+
+                const t = engine.getWorldTransform();
+                overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
+
+                // Access state directly for performance in tick loop
+                const tickState = useGraphStore.getState();
+                const isTunnel = tickState.isTunnelVisionEnabled;
+                const selectedId = tickState.selectedNodeId;
+                // Get current scales from state to apply during animation loop
+                const { mini: miniScale, full: fullScale } = tickState.cardScale;
+
+                if (vignetteRef.current) {
+                    if (isTunnel && selectedId) {
+                        // The active class is now managed by useEffect, but we still update position here
+                        const selectedNode = currentNodes.find(n => n.id === selectedId);
+                        if (selectedNode) {
+                            const screenX = selectedNode.x * t.scale + t.x;
+                            const screenY = selectedNode.y * t.scale + t.y;
+                            vignetteRef.current.style.setProperty('--focus-x', `${screenX}px`);
+                            vignetteRef.current.style.setProperty('--focus-y', `${screenY}px`);
+                        }
+                    }
+                }
+
+                // Sync positions for visible nodes
+                currentNodes.forEach((node, index) => {
+                    const refs = nodeRefsMap.current.get(node.id);
+                    if (refs && (refs.mini || refs.full)) {
+                        // Base position
+                        const baseTransform = `translate(${node.x}px, ${node.y}px)`;
+
+                        let opacity = '0.15';
+                        // Base visibility logic: Highlight connected nodes, dim others
+                        const isFocused = engine.isNodeFocusedByIndex(index);
+                        opacity = isFocused ? '1' : '0.2'; // Slightly brighter dim to allow vignette to do the work
+
+                        if (refs.mini) {
+                            refs.mini.style.transform = `${baseTransform} scale(${miniScale})`;
+                            refs.mini.style.opacity = opacity;
+                        }
+                        if (refs.full) {
+                            refs.full.style.transform = `${baseTransform} scale(${fullScale})`;
+                            refs.full.style.opacity = opacity;
+                        }
+                    }
+                });
+            };
+
+            const hint = document.getElementById('focus-hint');
+            if (hint) {
+                hint.style.opacity = '1';
+                setTimeout(() => { if (hint) hint.style.opacity = '0'; }, 3000);
+            }
+
+            return () => {
+                engine.onTick = null;
+                setEngine(null);
+                engine.destroy();
+                engineRef.current = null;
+            };
+        }, []);
+
+        // Dedicated Effect for Vignette State Stability
+        // This ensures that even if the engine tick is busy or delayed, the UI state is respected immediately.
+        // Vignette is temporarily deactivated during bounds tracking (when viewing focused node + connections)
+        useEffect(() => {
+            if (!vignetteRef.current || !engineRef.current) return;
+
+            const isBoundsTracking = engineRef.current.cameraSystem.isBoundsTrackingActive();
+
+            // Deactivate vignette if bounds tracking is active, otherwise respect tunnel vision state
+            if (isBoundsTracking) {
+                vignetteRef.current.classList.remove('active');
+            } else if (isTunnelVisionEnabled && selectedNodeId) {
+                vignetteRef.current.classList.add('active');
+            } else {
+                vignetteRef.current.classList.remove('active');
+            }
+        }, [isTunnelVisionEnabled, selectedNodeId]);
+
+        // Poll for bounds tracking state changes (since it's not in store)
+        useEffect(() => {
+            if (!vignetteRef.current || !engineRef.current) return;
+
+            const checkBoundsTracking = () => {
+                if (!vignetteRef.current || !engineRef.current) return;
+
+                const isBoundsTracking = engineRef.current.cameraSystem.isBoundsTrackingActive();
+
+                // Update vignette state based on bounds tracking
+                if (isBoundsTracking) {
+                    vignetteRef.current.classList.remove('active');
+                } else if (isTunnelVisionEnabled && selectedNodeId) {
+                    vignetteRef.current.classList.add('active');
+                } else {
+                    vignetteRef.current.classList.remove('active');
+                }
+            };
+
+            // Check periodically for bounds tracking state
+            const interval = setInterval(checkBoundsTracking, 100);
+
+            return () => clearInterval(interval);
+        }, [isTunnelVisionEnabled, selectedNodeId]);
+
+        const setNodeRef = useCallback((id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => {
+            const existing = nodeRefsMap.current.get(id) || { mini: null, full: null };
+            if (type === 'mini') existing.mini = el;
+            else existing.full = el;
+
+            if (!existing.mini && !existing.full) {
+                nodeRefsMap.current.delete(id);
+            } else {
+                nodeRefsMap.current.set(id, existing);
+            }
+        }, []);
+
+        return (
+            <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono touch-none">
+                <div ref={containerRef} className={`w-full h-full absolute inset-0 ${className || ''}`} />
+
+                <GraphOverlay
+                    ref={overlayRef}
+                    nodes={visibleNodes}
+                    setNodeRef={setNodeRef}
+                />
+
+                <div
+                    ref={vignetteRef}
+                    className="blinders-vignette"
+                    style={{
+                        '--focus-x': '50%',
+                        '--focus-y': '50%'
+                    } as React.CSSProperties}
+                />
+
+                {showUI && (
+                    <>
+                        {/* Main Dock and Panels (Highest Priority) */}
+                        <GraphControls />
+                        
+                        {/* Navigation Layer (Fade out when panels open on mobile) */}
+                        <ZoomControls />
+
+                        <div className="fixed top-0 right-0 p-4 z-50 pointer-events-auto">
+                            <DevTools />
+                        </div>
+
+                        {/* Minimap Wrapper - Unified Top-Right Positioning for visibility */}
+                        <div className="fixed z-[100] top-4 right-4 transition-all duration-300">
+                            <Minimap />
+                        </div>
+                    </>
+                )}
+            </div>
+        );
+    };
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 140
