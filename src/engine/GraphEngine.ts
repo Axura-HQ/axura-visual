@@ -36,6 +36,8 @@ export class GraphEngine {
 
     // Sync
     public onTick: (() => void) | null = null;
+    private unsubscribeFilterStore: (() => void) | null = null;
+    private lastFilterState: Partial<FilterState> = {};
     private isInitialized = false;
     private isDestroyed = false;
 
@@ -80,6 +82,13 @@ export class GraphEngine {
                 this.cameraSystem.trackNode(state.selectedNodeId);
             }
         }
+
+        // Subscribe to Filter Store for automatic updates
+        this.unsubscribeFilterStore = useFilterStore.subscribe((state) => {
+            if (this.hasFilterStateChanged(state)) {
+                this.updateFilters(state);
+            }
+        });
 
         // Navigation Handler (Clicking an arrow guide)
         this.renderSystem.setNavigationHandler((targetId) => {
@@ -251,6 +260,28 @@ export class GraphEngine {
         useGraphStore.getState().triggerVisualUpdate();
     }
 
+    private hasFilterStateChanged(state: FilterState): boolean {
+        const changed = 
+            state.nodeFilters !== this.lastFilterState.nodeFilters ||
+            state.edgeFilters !== this.lastFilterState.edgeFilters ||
+            state.relationshipDepth !== this.lastFilterState.relationshipDepth ||
+            state.depthOrigin !== this.lastFilterState.depthOrigin ||
+            state.composition !== this.lastFilterState.composition ||
+            state.presets !== this.lastFilterState.presets;
+
+        if (changed) {
+            this.lastFilterState = {
+                nodeFilters: state.nodeFilters,
+                edgeFilters: state.edgeFilters,
+                relationshipDepth: state.relationshipDepth,
+                depthOrigin: state.depthOrigin,
+                composition: state.composition,
+                presets: state.presets
+            };
+        }
+        return changed;
+    }
+
     setGroupingEnabled(enabled: boolean) {
         this.isGroupingEnabled = enabled;
         this.updateGroupStructure(true);
@@ -289,26 +320,23 @@ export class GraphEngine {
     }
 
     updateFilters(state: FilterState) {
-        const { visibleNodes } = this.filterEngine.computeVisibleSet(state);
-        const selectedId = useGraphStore.getState().selectedNodeId;
-        
-        // 1. Construct the Effective Visible Set (Filters + Force-Show Selected)
-        const effectiveVisibleSet = new Set(visibleNodes);
-        if (selectedId !== null) {
-            effectiveVisibleSet.add(selectedId);
-        }
+        if (this.isDestroyed) return;
 
-        // 2. Smart Diff: If the set of visible nodes hasn't changed, 
-        // don't wake up physics or re-compute groups.
-        if (this.isVisibleSetEqual(effectiveVisibleSet)) {
+        const selectedId = useGraphStore.getState().selectedNodeId;
+        const alwaysVisible = selectedId ? new Set([selectedId]) : undefined;
+        
+        // Compute visibility (incorporating force-shown nodes directly)
+        const { visibleNodes } = this.filterEngine.computeVisibleSet(state, alwaysVisible);
+
+        // Smart Diff: If the set of visible nodes hasn't changed, ignore
+        if (this.isVisibleSetEqual(visibleNodes)) {
             return;
         }
-        this.lastVisibleNodeIds = effectiveVisibleSet;
+        this.lastVisibleNodeIds = visibleNodes;
 
         let visibleCount = 0;
         this.graphData.nodes.forEach(node => {
-            // Use the effective set which already includes the selected node logic
-            const isHidden = !effectiveVisibleSet.has(node.id);
+            const isHidden = !visibleNodes.has(node.id);
             
             (node as any)._isHidden = isHidden;
             if (!isHidden) {
@@ -319,6 +347,7 @@ export class GraphEngine {
         });
 
         // Update count in store for UI
+        // The subscription guard prevents infinite loops
         useFilterStore.getState().setVisibleCount(visibleCount, this.graphData.nodes.length);
 
         // Recompute groups because empty groups should disappear
@@ -433,6 +462,9 @@ export class GraphEngine {
     }
 
     destroy() {
+        if (this.unsubscribeFilterStore) {
+            this.unsubscribeFilterStore();
+        }
         this.isDestroyed = true;
         if (this.isInitialized) {
             this.app.destroy(true, { children: true });

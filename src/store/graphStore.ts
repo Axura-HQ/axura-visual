@@ -54,16 +54,17 @@ interface GraphState {
   fitToFocusedNode: () => void;
 }
 
+const withEngine = (get: () => GraphState, fn: (engine: GraphEngine) => void) => {
+    const engine = get().engine;
+    if (engine) fn(engine);
+};
+
 export const useGraphStore = create<GraphState>((set, get) => ({
   data: { nodes: [], edges: [], groups: [] },
   
   setData: (data) => {
     set({ data });
-    // Sync to engine if it exists
-    const engine = get().engine;
-    if (engine) {
-        engine.setData(data);
-    }
+    withEngine(get, (e) => e.setData(data));
   },
 
   engine: null,
@@ -90,57 +91,38 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   hoveredNodeId: null,
   
   setSelectedNode: (id) => {
-    if (get().selectedNodeId === id) return; // Prevent loop/redundant updates
+    if (get().selectedNodeId === id) return;
     set({ selectedNodeId: id });
-    // Notify engine to update visuals
-    const engine = get().engine;
-    if (engine) {
-        engine.handleStoreSelectionChange(id);
-    }
+    withEngine(get, (e) => e.handleStoreSelectionChange(id));
   },
   
   setHoveredNode: (id) => {
     set({ hoveredNodeId: id });
-    // Notify engine to update visuals
-    const engine = get().engine;
-    if (engine) {
-        engine.handleStoreHoverChange(id);
-    }
+    withEngine(get, (e) => e.handleStoreHoverChange(id));
   },
 
   isGroupingEnabled: true,
   toggleGrouping: () => {
     const newState = !get().isGroupingEnabled;
     set({ isGroupingEnabled: newState });
-    const engine = get().engine;
-    if (engine) {
-        engine.setGroupingEnabled(newState);
-    }
+    withEngine(get, (e) => e.setGroupingEnabled(newState));
   },
 
   isTunnelVisionEnabled: false,
   toggleTunnelVision: () => {
       const nextState = !get().isTunnelVisionEnabled;
       set({ isTunnelVisionEnabled: nextState });
-
-      // If turning ON and we have a selection, ensure camera tracks it
-      const { engine, selectedNodeId } = get();
-      if (engine) {
-          engine.setTunnelVision(nextState);
-
-          if (nextState && selectedNodeId) {
-              engine.cameraSystem.trackNode(selectedNodeId);
+      withEngine(get, (e) => {
+          if (nextState && get().selectedNodeId) {
+              e.cameraSystem.trackNode(get().selectedNodeId);
           }
-      }
+      });
   },
 
   renderMode: 'react',
   setRenderMode: (mode) => {
     set({ renderMode: mode });
-    const engine = get().engine;
-    if (engine) {
-        engine.setRenderMode(mode);
-    }
+    withEngine(get, (e) => e.setRenderMode(mode));
   },
 
   activePanel: 'none',
@@ -148,12 +130,12 @@ export const useGraphStore = create<GraphState>((set, get) => ({
 
   physicsConfig: {
     gravity: 0.25,
-    friction: 0.85, // Higher friction (lower value) for better stability
+    friction: 0.85,
     repulsion: 0.8,
     stiffness: 0.05,
-    collisionRadius: 80, // Slightly smaller default to prevent huge spreads
+    collisionRadius: 80,
     groupingForce: 0.8,
-    groupDistance: 100, // Tighter default group spacing
+    groupDistance: 100,
     orbitSpeed: 1.0
   },
 
@@ -161,49 +143,27 @@ export const useGraphStore = create<GraphState>((set, get) => ({
 
   setPhysicsConfig: (config) => {
     set((state) => ({ physicsConfig: { ...state.physicsConfig, ...config } }));
-    const engine = get().engine;
-    if (engine) {
-      engine.updatePhysicsConfig(get().physicsConfig);
-    }
+    withEngine(get, (e) => e.updatePhysicsConfig(get().physicsConfig));
   },
 
   setGroupingField: (field) => {
     set({ groupingField: field });
-    const engine = get().engine;
-    if (engine) {
-      engine.setGroupingField(field);
-    }
+    withEngine(get, (e) => e.setGroupingField(field));
   },
 
   cardScale: { mini: 1.0, full: 1.0 },
   
   setCardScale: (scale) => {
     set((state) => ({ cardScale: { ...state.cardScale, ...scale } }));
-    const engine = get().engine;
-    if (engine) {
-      engine.updateCardScale(get().cardScale);
-    }
+    withEngine(get, (e) => e.updateCardScale(get().cardScale));
   },
 
-  zoomIn: () => {
-    const engine = get().engine;
-    if (engine) engine.zoomIn();
-  },
-  
-  zoomOut: () => {
-    const engine = get().engine;
-    if (engine) engine.zoomOut();
-  },
-  
-  fitView: () => {
-    const engine = get().engine;
-    if (engine) engine.fitView();
-  },
+  zoomIn: () => withEngine(get, (e) => e.zoomIn()),
+  zoomOut: () => withEngine(get, (e) => e.zoomOut()),
+  fitView: () => withEngine(get, (e) => e.fitView()),
   
   fitToFocusedNode: () => {
-    const { engine, selectedNodeId } = get();
-    if (engine && selectedNodeId) {
-      engine.fitToFocusedNode(selectedNodeId);
-    }
+    const id = get().selectedNodeId;
+    if (id) withEngine(get, (e) => e.fitToFocusedNode(id));
   }
 }));

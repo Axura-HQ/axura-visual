@@ -34,76 +34,44 @@ type FilterStore = FilterState & FilterStoreActions;
 
 const generateId = () => Math.random().toString(36).substring(2, 9);
 
+// Generic Reducers
+const addItem = <T>(list: T[], item: Omit<T, 'id' | 'enabled'>): { list: T[], id: string } => {
+    const id = generateId();
+    return { list: [...list, { ...item, id, enabled: true } as unknown as T], id };
+};
+const removeItem = <T extends { id: string }>(list: T[], id: string) => list.filter(i => i.id !== id);
+const toggleItem = <T extends { id: string, enabled: boolean }>(list: T[], id: string) => list.map(i => i.id === id ? { ...i, enabled: !i.enabled } : i);
+const updateItem = <T extends { id: string }>(list: T[], id: string, u: Partial<T>) => list.map(i => i.id === id ? { ...i, ...u } : i);
+
 export const useFilterStore = create<FilterStore>((set, get) => ({
     // Initial State
     nodeFilters: [],
     edgeFilters: [],
-    relationshipDepth: -1, // Default to all visible (based on Zoom limits)
+    relationshipDepth: -1, 
     depthOrigin: null,
     composition: 'AND',
     presets: [],
     visibleCount: 0,
     totalCount: 0,
 
-    // Node Filters
-    addNodeFilter: (filter) => {
-        const id = generateId();
-        set((state) => ({
-            nodeFilters: [
-                ...state.nodeFilters,
-                { ...filter, id, enabled: true }
-            ]
-        }));
+    // Node Filters Actions
+    addNodeFilter: (f) => {
+        const { list, id } = addItem(get().nodeFilters, f);
+        set({ nodeFilters: list });
         return id;
     },
+    removeNodeFilter: (id) => set(s => ({ nodeFilters: removeItem(s.nodeFilters, id) })),
+    toggleNodeFilter: (id) => set(s => ({ nodeFilters: toggleItem(s.nodeFilters, id) })),
+    updateNodeFilter: (id, u) => set(s => ({ nodeFilters: updateItem(s.nodeFilters, id, u) })),
 
-    removeNodeFilter: (id) => {
-        set((state) => ({
-            nodeFilters: state.nodeFilters.filter(f => f.id !== id)
-        }));
-    },
-
-    toggleNodeFilter: (id) => {
-        set((state) => ({
-            nodeFilters: state.nodeFilters.map(f =>
-                f.id === id ? { ...f, enabled: !f.enabled } : f
-            )
-        }));
-    },
-
-    updateNodeFilter: (id, updates) => {
-        set((state) => ({
-            nodeFilters: state.nodeFilters.map(f =>
-                f.id === id ? { ...f, ...updates } : f
-            )
-        }));
-    },
-
-    // Edge Filters
-    addEdgeFilter: (filter) => {
-        const id = generateId();
-        set((state) => ({
-            edgeFilters: [
-                ...state.edgeFilters,
-                { ...filter, id, enabled: true }
-            ]
-        }));
+    // Edge Filters Actions
+    addEdgeFilter: (f) => {
+        const { list, id } = addItem(get().edgeFilters, f);
+        set({ edgeFilters: list });
         return id;
     },
-
-    removeEdgeFilter: (id) => {
-        set((state) => ({
-            edgeFilters: state.edgeFilters.filter(f => f.id !== id)
-        }));
-    },
-
-    toggleEdgeFilter: (id) => {
-        set((state) => ({
-            edgeFilters: state.edgeFilters.map(f =>
-                f.id === id ? { ...f, enabled: !f.enabled } : f
-            )
-        }));
-    },
+    removeEdgeFilter: (id) => set(s => ({ edgeFilters: removeItem(s.edgeFilters, id) })),
+    toggleEdgeFilter: (id) => set(s => ({ edgeFilters: toggleItem(s.edgeFilters, id) })),
 
     // Depth
     setRelationshipDepth: (depth) => set({ relationshipDepth: depth }),

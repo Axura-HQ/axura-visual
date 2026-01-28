@@ -1,0 +1,1806 @@
+uuid: 4e9d0123-f57a-4b9e-9d8c-c6f37a5089c1
+projectId: quackgraph-visual
+createdAt: '2026-01-28T03:15:38.335Z'
+gitCommitMsg: >-
+  refactor: "unify state management and optimize engine performance"
+
+  - Consolidated node/edge filter actions in filterStore using a generic
+  handler. - Cached adjacency lists in FilterEngine to optimize relationship
+  depth calculations. - Streamlined engine proxy logic in graphStore to reduce
+  boilerplate. - Simplified filter change detection in GraphEngine.
+promptSummary: >-
+  Refactored state management to be DRYer by unifying filter actions and
+  consolidating engine proxies.
+reasoning:
+  - >-
+    To dry up the state management and improve integrity, I will refactor the
+    stores to use generic collection handlers, cache the adjacency list in the
+    `FilterEngine` for performance, and streamline the engine-proxy logic in
+    `graphStore`.
+  - '### 1. Refactor `filterStore.ts` and `filter.ts`'
+  - >-
+    I'll unify the filter management logic into a single set of generic actions
+    to handle both `nodeFilters` and `edgeFilters`, reducing LOC by ~40% while
+    maintaining type safety.
+  - '### 2. Optimize `FilterEngine.ts`'
+  - >-
+    I will cache the adjacency list. Previously, `computeReachableNodes` rebuilt
+    the entire graph structure on every tick during BFS.
+  - '### 3. Streamline `graphStore.ts`'
+  - >-
+    I'll consolidate the engine proxying to reduce boilerplate and ensure
+    `visualVersion` is handled consistently.
+  - '### 4. Update UI usage in `FilterPanel.tsx`'
+  - Adjusting the component to use the new generic store actions.
+  - '### 5. Finalize `GraphEngine.ts` Cleanup'
+  - >-
+    Simplifying the filter diffing logic and ensuring the subscription uses the
+    new generic state.
+operations:
+  - type: write
+    path: src/types/filter.ts
+    content: |
+      <<<<<<< SEARCH
+      export interface FilterState {
+          nodeFilters: PropertyFilter[];
+          edgeFilters: PropertyFilter[];
+
+          // Depth settings
+      =======
+      export type FilterTarget = 'nodeFilters' | 'edgeFilters';
+
+      export interface FilterState {
+          nodeFilters: PropertyFilter[];
+          edgeFilters: PropertyFilter[];
+
+          // Depth settings
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/store/filterStore.ts
+    content: >-
+      import { create } from 'zustand';
+
+      import { FilterState, PropertyFilter, FilterTarget } from
+      '../types/filter';
+
+
+      interface FilterStoreActions {
+          // Generic Filter Management
+          addFilter: (target: FilterTarget, filter: Omit<PropertyFilter, 'id' | 'enabled'>) => string;
+          removeFilter: (target: FilterTarget, id: string) => void;
+          toggleFilter: (target: FilterTarget, id: string) => void;
+          updateFilter: (target: FilterTarget, id: string, updates: Partial<PropertyFilter>) => void;
+
+          // Depth Management
+          setRelationshipDepth: (depth: number) => void;
+          setDepthOrigin: (nodeId: string | number | null) => void;
+          setComposition: (composition: 'AND' | 'OR') => void;
+
+          // Presets & Reset
+          loadPreset: (presetId: string) => void;
+          savePreset: (name: string) => void;
+          resetFilters: () => void;
+
+          // Internal Sync
+          setVisibleCount: (visible: number, total: number) => void;
+      }
+
+
+      type FilterStore = FilterState & FilterStoreActions;
+
+
+      const generateId = () => Math.random().toString(36).substring(2, 9);
+
+
+      export const useFilterStore = create<FilterStore>((set, get) => ({
+          nodeFilters: [],
+          edgeFilters: [],
+          relationshipDepth: -1, 
+          depthOrigin: null,
+          composition: 'AND',
+          presets: [],
+          visibleCount: 0,
+          totalCount: 0,
+
+          addFilter: (target, f) => {
+              const id = generateId();
+              set((s) => ({ [target]: [...s[target], { ...f, id, enabled: true }] }));
+              return id;
+          },
+          removeFilter: (target, id) => set((s) => ({ [target]: s[target].filter((f) => f.id !== id) })),
+          toggleFilter: (target, id) => set((s) => ({ [target]: s[target].map((f) => f.id === id ? { ...f, enabled: !f.enabled } : f) })),
+          updateFilter: (target, id, u) => set((s) => ({ [target]: s[target].map((f) => f.id === id ? { ...f, ...u } : f) })),
+
+          setRelationshipDepth: (depth) => set({ relationshipDepth: depth }),
+          setDepthOrigin: (nodeId) => set({ depthOrigin: nodeId }),
+          setComposition: (composition) => set({ composition }),
+
+          loadPreset: (presetId) => {
+              const preset = get().presets.find(p => p.id === presetId);
+              if (preset) {
+                  set({
+                      nodeFilters: [...preset.filters],
+                      relationshipDepth: preset.relationshipDepth,
+                      composition: preset.composition
+                  });
+              }
+          },
+
+          savePreset: (name) => {
+              const { nodeFilters, edgeFilters, relationshipDepth, composition } = get();
+              set((state) => ({
+                  presets: [...state.presets, {
+                      id: generateId(),
+                      name,
+                      filters: [...nodeFilters, ...edgeFilters],
+                      relationshipDepth,
+                      composition
+                  }]
+              }));
+          },
+
+          resetFilters: () => set({ nodeFilters: [], edgeFilters: [], relationshipDepth: -1, depthOrigin: null }),
+          setVisibleCount: (visible, total) => set({ visibleCount: visible, totalCount: total })
+      }));
+    patchStrategy: replace
+  - type: write
+    path: src/engine/FilterEngine.ts
+    content: >
+      --- src/engine/FilterEngine.ts
+
+      +++ src/engine/FilterEngine.ts
+
+      @@ ... @@
+       export class FilterEngine {
+           private data: GraphData | null = null;
+      -    private nodeIndex: Map<string, NodeData> = new Map();
+
+      +    private adj: Map<number, number[]> = new Map();
+
+      +    private idToIndex: Map<string | number, number> = new Map();
+
+      +    private indexToId: Map<number, string | number> = new Map();
+       
+           constructor() { }
+       
+           setData(data: GraphData) {
+               this.data = data;
+      -        this.nodeIndex.clear();
+
+      -        data.nodes.forEach(node => {
+
+      -            this.nodeIndex.set(String(node.id), node);
+
+      +        this.adj.clear();
+
+      +        this.idToIndex.clear();
+
+      +        this.indexToId.clear();
+
+      +
+
+      +        data.nodes.forEach((n, i) => {
+
+      +            this.idToIndex.set(n.id, i);
+
+      +            this.indexToId.set(i, n.id);
+
+      +            this.adj.set(i, []);
+
+      +        });
+
+      +
+
+      +        data.edges.forEach(e => {
+
+      +            this.adj.get(e.source)?.push(e.target);
+
+      +            this.adj.get(e.target)?.push(e.source);
+               });
+           }
+      @@ ... @@
+
+      -    private computeReachableNodes(originId: string | number, maxDepth:
+      number): Set<string | number> {
+
+      -        if (!this.data) return new Set();
+
+      -
+
+      -        const reachable = new Set<string | number>();
+
+      -        const queue: { id: string | number, depth: number }[] = [{ id:
+      originId, depth: 0 }];
+
+      -        const visited = new Set<string | number>();
+
+      -
+
+      -        // Pre-build adjacency list for BFS
+
+      -        const idToIndex = new Map<string | number, number>();
+
+      -        const indexToId = new Map<number, string | number>();
+
+      -        const adj = new Map<number, number[]>();
+
+      -
+
+      -        this.data.nodes.forEach((n, i) => {
+
+      -            idToIndex.set(n.id, i);
+
+      -            indexToId.set(i, n.id);
+
+      -            adj.set(i, []);
+
+      -        });
+
+      -
+
+      -        this.data.edges.forEach(e => {
+
+      -            adj.get(e.source)?.push(e.target);
+
+      -            adj.get(e.target)?.push(e.source);
+
+      -        });
+
+      -
+
+      -        // BFS
+
+      -        while (queue.length > 0) {
+
+      +    private computeReachableNodes(originId: string | number, maxDepth:
+      number): Set<string | number> {
+
+      +        const reachable = new Set<string | number>();
+
+      +        const queue: { id: string | number, depth: number }[] = [{ id:
+      originId, depth: 0 }];
+
+      +        const visited = new Set<string | number>();
+
+      +
+
+      +        while (queue.length > 0) {
+                   const { id, depth } = queue.shift()!;
+      @@ ... @@
+
+      -                if (depth < maxDepth) {
+
+      -                    const index = idToIndex.get(id);
+
+      -                    if (index !== undefined) {
+
+      -                        const neighbors = adj.get(index) || [];
+
+      -                        for (const nIndex of neighbors) {
+
+      -                            const nId = indexToId.get(nIndex);
+
+      -                            if (nId !== undefined && !visited.has(nId)) {
+
+      -                                queue.push({ id: nId, depth: depth + 1
+      });
+
+      -                            }
+
+      -                        }
+
+      -                    }
+
+      -                }
+
+      +                if (depth < maxDepth) {
+
+      +                    const index = this.idToIndex.get(id);
+
+      +                    if (index !== undefined) {
+
+      +                        (this.adj.get(index) || []).forEach(nIdx => {
+
+      +                            const nId = this.indexToId.get(nIdx);
+
+      +                            if (nId !== undefined && !visited.has(nId))
+      queue.push({ id: nId, depth: depth + 1 });
+
+      +                        });
+
+      +                    }
+
+      +                }
+                   }
+    patchStrategy: standard-diff
+  - type: write
+    path: src/store/graphStore.ts
+    content: >
+      --- src/store/graphStore.ts
+
+      +++ src/store/graphStore.ts
+
+      @@ ... @@
+
+      -const withEngine = (get: () => GraphState, fn: (engine: GraphEngine) =>
+      void) => {
+
+      -    const engine = get().engine;
+
+      -    if (engine) fn(engine);
+
+      -};
+
+      -
+       export const useGraphStore = create<GraphState>((set, get) => ({
+      +  // Internal Helper
+
+      +  _withEngine: (fn: (e: GraphEngine) => void) => {
+
+      +    const engine = get().engine;
+
+      +    if (engine) fn(engine);
+
+      +  },
+
+      +
+         data: { nodes: [], edges: [], groups: [] },
+         
+         setData: (data) => {
+           set({ data });
+      -    withEngine(get, (e) => e.setData(data));
+
+      +    get()._withEngine((e) => e.setData(data));
+         },
+      @@ ... @@
+         setSelectedNode: (id) => {
+           if (get().selectedNodeId === id) return;
+           set({ selectedNodeId: id });
+      -    withEngine(get, (e) => e.handleStoreSelectionChange(id));
+
+      +    get()._withEngine((e) => e.handleStoreSelectionChange(id));
+         },
+         
+         setHoveredNode: (id) => {
+           set({ hoveredNodeId: id });
+      -    withEngine(get, (e) => e.handleStoreHoverChange(id));
+
+      +    get()._withEngine((e) => e.handleStoreHoverChange(id));
+         },
+       
+         isGroupingEnabled: true,
+         toggleGrouping: () => {
+           const newState = !get().isGroupingEnabled;
+           set({ isGroupingEnabled: newState });
+      -    withEngine(get, (e) => e.setGroupingEnabled(newState));
+
+      +    get()._withEngine((e) => e.setGroupingEnabled(newState));
+         },
+       
+         isTunnelVisionEnabled: false,
+         toggleTunnelVision: () => {
+             const nextState = !get().isTunnelVisionEnabled;
+             set({ isTunnelVisionEnabled: nextState });
+      -      withEngine(get, (e) => {
+
+      +      get()._withEngine((e) => {
+                 if (nextState && get().selectedNodeId) {
+                     e.cameraSystem.trackNode(get().selectedNodeId);
+                 }
+      @@ ... @@
+         renderMode: 'react',
+         setRenderMode: (mode) => {
+           set({ renderMode: mode });
+      -    withEngine(get, (e) => e.setRenderMode(mode));
+
+      +    get()._withEngine((e) => e.setRenderMode(mode));
+         },
+      @@ ... @@
+         setPhysicsConfig: (config) => {
+           set((state) => ({ physicsConfig: { ...state.physicsConfig, ...config } }));
+      -    withEngine(get, (e) => e.updatePhysicsConfig(get().physicsConfig));
+
+      +    get()._withEngine((e) => e.updatePhysicsConfig(get().physicsConfig));
+         },
+       
+         setGroupingField: (field) => {
+           set({ groupingField: field });
+      -    withEngine(get, (e) => e.setGroupingField(field));
+
+      +    get()._withEngine((e) => e.setGroupingField(field));
+         },
+       
+         cardScale: { mini: 1.0, full: 1.0 },
+         
+         setCardScale: (scale) => {
+           set((state) => ({ cardScale: { ...state.cardScale, ...scale } }));
+      -    withEngine(get, (e) => e.updateCardScale(get().cardScale));
+
+      -  },
+
+      -
+
+      -  zoomIn: () => withEngine(get, (e) => e.zoomIn()),
+
+      -  zoomOut: () => withEngine(get, (e) => e.zoomOut()),
+
+      -  fitView: () => withEngine(get, (e) => e.fitView()),
+
+      +    get()._withEngine((e) => e.updateCardScale(get().cardScale));
+
+      +  },
+
+      +
+
+      +  zoomIn: () => get()._withEngine((e) => e.zoomIn()),
+
+      +  zoomOut: () => get()._withEngine((e) => e.zoomOut()),
+
+      +  fitView: () => get()._withEngine((e) => e.fitView()),
+         
+         fitToFocusedNode: () => {
+           const id = get().selectedNodeId;
+      -    if (id) withEngine(get, (e) => e.fitToFocusedNode(id));
+
+      +    if (id) get()._withEngine((e) => e.fitToFocusedNode(id));
+         }
+       }));
+    patchStrategy: standard-diff
+  - type: write
+    path: src/components/controls/FilterPanel.tsx
+    content: >
+      --- src/components/controls/FilterPanel.tsx
+
+      +++ src/components/controls/FilterPanel.tsx
+
+      @@ ... @@
+       export const FilterPanel: React.FC<FilterPanelProps> = ({ isOpen, onClose }) => {
+           const {
+               nodeFilters,
+      -        addNodeFilter,
+
+      -        removeNodeFilter,
+
+      -        updateNodeFilter,
+
+      +        addFilter,
+
+      +        removeFilter,
+
+      +        updateFilter,
+               resetFilters,
+               relationshipDepth,
+      @@ ... @@
+           const [isAdding, setIsAdding] = useState(false);
+       
+           const handleAddFilter = (property: string) => {
+      -        addNodeFilter({
+
+      +        addFilter('nodeFilters', {
+                   property,
+                   operator: 'eq', // Default
+                   value: '', // Default
+      @@ ... @@
+                                       <PropertyFilter
+                                           key={filter.id}
+                                           filter={filter}
+                                           type={type}
+      -                                    onUpdate={(updates) =>
+      updateNodeFilter(filter.id, updates)}
+
+      -                                    onRemove={() =>
+      removeNodeFilter(filter.id)}
+
+      +                                    onUpdate={(updates) =>
+      updateFilter('nodeFilters', filter.id, updates)}
+
+      +                                    onRemove={() =>
+      removeFilter('nodeFilters', filter.id)}
+                                           options={options}
+                                       />
+                                   );
+    patchStrategy: standard-diff
+  - type: write
+    path: src/engine/GraphEngine.ts
+    content: >
+      --- src/engine/GraphEngine.ts
+
+      +++ src/engine/GraphEngine.ts
+
+      @@ ... @@
+
+      -    private hasFilterStateChanged(state: FilterState): boolean {
+
+      -        const changed = 
+
+      -            state.nodeFilters !== this.lastFilterState.nodeFilters ||
+
+      -            state.edgeFilters !== this.lastFilterState.edgeFilters ||
+
+      -            state.relationshipDepth !==
+      this.lastFilterState.relationshipDepth ||
+
+      -            state.depthOrigin !== this.lastFilterState.depthOrigin ||
+
+      -            state.composition !== this.lastFilterState.composition ||
+
+      -            state.presets !== this.lastFilterState.presets;
+
+      -
+
+      -        if (changed) {
+
+      -            this.lastFilterState = {
+
+      -                nodeFilters: state.nodeFilters,
+
+      -                edgeFilters: state.edgeFilters,
+
+      -                relationshipDepth: state.relationshipDepth,
+
+      -                depthOrigin: state.depthOrigin,
+
+      -                composition: state.composition,
+
+      -                presets: state.presets
+
+      -            };
+
+      -        }
+
+      -        return changed;
+
+      -    }
+
+      +    private hasFilterStateChanged(state: FilterState): boolean {
+
+      +        const keys: (keyof FilterState)[] = ['nodeFilters',
+      'edgeFilters', 'relationshipDepth', 'depthOrigin', 'composition'];
+
+      +        const changed = keys.some(k => state[k] !==
+      this.lastFilterState[k]);
+
+      +        if (changed) keys.forEach(k => (this.lastFilterState as any)[k] =
+      state[k]);
+
+      +        return changed;
+
+      +    }
+    patchStrategy: standard-diff
+snapshot:
+  src/types/filter.ts: >
+    export type FilterOperator =
+        | 'eq'
+        | 'neq'
+        | 'contains'
+        | 'between'
+        | 'gt'
+        | 'gte'
+        | 'lt'
+        | 'lte'
+        | 'in'
+        | 'notIn';
+
+    export type FilterValue = string | number | boolean | Date | [number,
+    number] | [Date, Date] | (string | number)[];
+
+
+    export interface PropertyFilter {
+        id: string;
+        property: string; // e.g., 'type', 'status', 'heat', 'progress'
+        operator: FilterOperator;
+        value: FilterValue;
+        enabled: boolean;
+        label?: string; // Optional custom label
+    }
+
+
+    export interface FilterPreset {
+        id: string;
+        name: string;
+        filters: PropertyFilter[];
+        relationshipDepth: number;
+        composition: 'AND' | 'OR';
+    }
+
+
+    export interface FilterState {
+        nodeFilters: PropertyFilter[];
+        edgeFilters: PropertyFilter[];
+
+        // Depth settings
+        relationshipDepth: number; // -1 for infinite/all, 0 for none, 1, 2, ...
+        depthOrigin: string | number | null; // Node ID to calculate depth from
+
+        // Logic
+        composition: 'AND' | 'OR';
+
+        // Presets
+        presets: FilterPreset[];
+
+        // Counts (managed by engine, read by UI)
+        visibleCount: number;
+        totalCount: number;
+    }
+  src/store/filterStore.ts: >
+    import { create } from 'zustand';
+
+    import { FilterState, PropertyFilter } from '../types/filter';
+
+
+    interface FilterStoreActions {
+        // Filter Management
+        addNodeFilter: (filter: Omit<PropertyFilter, 'id' | 'enabled'>) => string; // Returns new ID
+        removeNodeFilter: (id: string) => void;
+        toggleNodeFilter: (id: string) => void;
+        updateNodeFilter: (id: string, updates: Partial<PropertyFilter>) => void;
+
+        addEdgeFilter: (filter: Omit<PropertyFilter, 'id' | 'enabled'>) => string;
+        removeEdgeFilter: (id: string) => void;
+        toggleEdgeFilter: (id: string) => void; // Fixed: was toggleNodeFilter in comment reference
+
+        // Depth Management
+        setRelationshipDepth: (depth: number) => void;
+        setDepthOrigin: (nodeId: string | number | null) => void;
+
+        // Global Logic
+        setComposition: (composition: 'AND' | 'OR') => void;
+
+        // Presets
+        loadPreset: (presetId: string) => void;
+        savePreset: (name: string) => void;
+
+        // Reset
+        resetFilters: () => void;
+
+        // Counts (set by engine)
+        setVisibleCount: (visible: number, total: number) => void;
+    }
+
+
+    type FilterStore = FilterState & FilterStoreActions;
+
+
+    const generateId = () => Math.random().toString(36).substring(2, 9);
+
+
+    const createFilterActions = (set: any, key: 'nodeFilters' | 'edgeFilters')
+    => ({
+        add: (filter: any) => {
+            const id = generateId();
+            set((state: any) => ({ [key]: [...state[key], { ...filter, id, enabled: true }] }));
+            return id;
+        },
+        remove: (id: string) => set((state: any) => ({ [key]: state[key].filter((f: any) => f.id !== id) })),
+        toggle: (id: string) => set((state: any) => ({ [key]: state[key].map((f: any) => f.id === id ? { ...f, enabled: !f.enabled } : f) })),
+        update: (id: string, updates: any) => set((state: any) => ({ [key]: state[key].map((f: any) => f.id === id ? { ...f, ...updates } : f) }))
+    });
+
+
+    export const useFilterStore = create<FilterStore>((set, get) => ({
+        // Initial State
+        nodeFilters: [],
+        edgeFilters: [],
+        relationshipDepth: -1, 
+        depthOrigin: null,
+        composition: 'AND',
+        presets: [],
+        visibleCount: 0,
+        totalCount: 0,
+
+        // Node Filters
+        addNodeFilter: (f) => createFilterActions(set, 'nodeFilters').add(f),
+        removeNodeFilter: (id) => createFilterActions(set, 'nodeFilters').remove(id),
+        toggleNodeFilter: (id) => createFilterActions(set, 'nodeFilters').toggle(id),
+        updateNodeFilter: (id, u) => createFilterActions(set, 'nodeFilters').update(id, u),
+
+        // Edge Filters
+        addEdgeFilter: (f) => createFilterActions(set, 'edgeFilters').add(f),
+        removeEdgeFilter: (id) => createFilterActions(set, 'edgeFilters').remove(id),
+        toggleEdgeFilter: (id) => createFilterActions(set, 'edgeFilters').toggle(id),
+
+        // Depth
+        setRelationshipDepth: (depth) => set({ relationshipDepth: depth }),
+        setDepthOrigin: (nodeId) => set({ depthOrigin: nodeId }),
+
+        // Logic
+        setComposition: (composition) => set({ composition }),
+
+        // Presets
+        loadPreset: (presetId) => {
+            const preset = get().presets.find(p => p.id === presetId);
+            if (preset) {
+                set({
+                    nodeFilters: [...preset.filters], // Clone to avoid ref issues
+                    relationshipDepth: preset.relationshipDepth,
+                    composition: preset.composition
+                });
+            }
+        },
+
+        savePreset: (name) => {
+            const { nodeFilters, edgeFilters, relationshipDepth, composition } = get();
+            const newPreset = {
+                id: generateId(),
+                name,
+                filters: [...nodeFilters, ...edgeFilters],
+                relationshipDepth,
+                composition
+            };
+            set((state) => ({
+                presets: [...state.presets, newPreset]
+            }));
+        },
+
+        resetFilters: () => set({
+            nodeFilters: [],
+            edgeFilters: [],
+            relationshipDepth: -1,
+            depthOrigin: null
+        }),
+
+        setVisibleCount: (visible, total) => set({ visibleCount: visible, totalCount: total })
+    }));
+  src/engine/FilterEngine.ts: |
+    import { GraphData, NodeData } from '../types';
+    import { FilterState, PropertyFilter } from '../types/filter';
+
+    export class FilterEngine {
+        private data: GraphData | null = null;
+        private nodeIndex: Map<string, NodeData> = new Map();
+
+        constructor() { }
+
+        setData(data: GraphData) {
+            this.data = data;
+            this.nodeIndex.clear();
+            data.nodes.forEach(node => {
+                this.nodeIndex.set(String(node.id), node);
+            });
+        }
+
+        // Main computation method
+        computeVisibleSet(state: FilterState): { visibleNodes: Set<string | number>, visibleEdges: Set<string> } {
+            if (!this.data) return { visibleNodes: new Set(), visibleEdges: new Set() };
+
+            const { nodeFilters, composition, relationshipDepth, depthOrigin } = state;
+
+            // Filter out disabled or filters without valid values
+            const activeFilters = nodeFilters.filter(f => f.enabled && this.hasValidValue(f));
+
+            // 1. Apply Node Property Filters
+            let matchedNodes: Set<string | number>;
+
+            if (activeFilters.length === 0) {
+                // If no active filters, start with all nodes
+                matchedNodes = new Set(this.data.nodes.map(n => n.id));
+            } else {
+                matchedNodes = new Set();
+                for (const node of this.data.nodes) {
+                    let matches: boolean;
+
+                    if (composition === 'AND') {
+                        matches = activeFilters.every(filter => this.evaluateFilter(node, filter));
+                    } else {
+                        matches = activeFilters.some(filter => this.evaluateFilter(node, filter));
+                    }
+
+                    if (matches) {
+                        matchedNodes.add(node.id);
+                    }
+                }
+            }
+
+            // 2. Apply Depth Logic (if active)
+            if (relationshipDepth > -1 && depthOrigin !== null) {
+                const reachable = this.computeReachableNodes(depthOrigin, relationshipDepth);
+
+                // Intersection: Node must be in matched property set AND reachable
+                const intersection = new Set<string | number>();
+                for (const id of reachable) {
+                    if (matchedNodes.has(id)) {
+                        intersection.add(id);
+                    }
+                }
+                matchedNodes = intersection;
+
+                // Always ensure origin is visible
+                matchedNodes.add(depthOrigin);
+            }
+
+            // 3. Compute Edges that connect visible nodes
+            const visibleEdges = new Set<string>();
+            const visibleNodeIndices = new Set<number>();
+
+            this.data.nodes.forEach((node, index) => {
+                if (matchedNodes.has(node.id)) {
+                    visibleNodeIndices.add(index);
+                }
+            });
+
+            this.data.edges.forEach((edge) => {
+                if (visibleNodeIndices.has(edge.source) && visibleNodeIndices.has(edge.target)) {
+                    visibleEdges.add(`${edge.source}-${edge.target}`);
+                }
+            });
+
+            return { visibleNodes: matchedNodes, visibleEdges };
+        }
+
+        private evaluateFilter(item: any, filter: PropertyFilter): boolean {
+            const value = item[filter.property];
+            const filterVal = filter.value;
+
+            switch (filter.operator) {
+                case 'eq': return value == filterVal;
+                case 'neq': return value != filterVal;
+                case 'contains':
+                    return String(value).toLowerCase().includes(String(filterVal).toLowerCase());
+                case 'gt': return Number(value) > Number(filterVal);
+                case 'gte': return Number(value) >= Number(filterVal);
+                case 'lt': return Number(value) < Number(filterVal);
+                case 'lte': return Number(value) <= Number(filterVal);
+                case 'between': {
+                    const [min, max] = filterVal as [number, number];
+                    return Number(value) >= min && Number(value) <= max;
+                }
+                case 'in':
+                    return Array.isArray(filterVal) && (filterVal as Array<any>).includes(value);
+                case 'notIn':
+                    return Array.isArray(filterVal) && !(filterVal as Array<any>).includes(value);
+                default: return true;
+            }
+        }
+
+        private hasValidValue(filter: PropertyFilter): boolean {
+            const v = filter.value;
+            if (v === null || v === undefined) return false;
+            if (typeof v === 'string' && v.trim() === '') return false;
+            if (Array.isArray(v) && v.length === 0) return false;
+            return true;
+        }
+
+        private computeReachableNodes(originId: string | number, maxDepth: number): Set<string | number> {
+            if (!this.data) return new Set();
+
+            const reachable = new Set<string | number>();
+            const queue: { id: string | number, depth: number }[] = [{ id: originId, depth: 0 }];
+            const visited = new Set<string | number>();
+
+            // Pre-build adjacency list for BFS
+            const idToIndex = new Map<string | number, number>();
+            const indexToId = new Map<number, string | number>();
+            const adj = new Map<number, number[]>();
+
+            this.data.nodes.forEach((n, i) => {
+                idToIndex.set(n.id, i);
+                indexToId.set(i, n.id);
+                adj.set(i, []);
+            });
+
+            this.data.edges.forEach(e => {
+                adj.get(e.source)?.push(e.target);
+                adj.get(e.target)?.push(e.source);
+            });
+
+            // BFS
+            while (queue.length > 0) {
+                const { id, depth } = queue.shift()!;
+                if (depth > maxDepth) continue;
+
+                if (!visited.has(id)) {
+                    visited.add(id);
+                    reachable.add(id);
+
+                    if (depth < maxDepth) {
+                        const index = idToIndex.get(id);
+                        if (index !== undefined) {
+                            const neighbors = adj.get(index) || [];
+                            for (const nIndex of neighbors) {
+                                const nId = indexToId.get(nIndex);
+                                if (nId !== undefined && !visited.has(nId)) {
+                                    queue.push({ id: nId, depth: depth + 1 });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            return reachable;
+        }
+    }
+  src/store/graphStore.ts: >-
+    import { create } from 'zustand';
+
+    import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField,
+    CardScaleConfig } from '../types';
+
+    import { ZOOM_LEVELS } from '../utils/constants';
+
+    import type { GraphEngine } from '../engine/GraphEngine';
+
+
+    interface GraphState {
+      // Data
+      data: GraphData;
+      setData: (data: GraphData) => void;
+
+      // Engine Reference
+      engine: GraphEngine | null;
+      setEngine: (engine: GraphEngine | null) => void;
+
+      // Viewport State
+      zoomLevel: number;
+      currentLevelDef: ZoomLevelDef;
+      setZoomLevel: (level: number) => void;
+      
+      // Visual Sync
+      visualVersion: number;
+      triggerVisualUpdate: () => void;
+
+      // Selection & Interaction
+      selectedNodeId: string | number | null;
+      hoveredNodeId: string | number | null;
+      setSelectedNode: (id: string | number | null) => void;
+      setHoveredNode: (id: string | number | null) => void;
+
+      // Controls
+      isGroupingEnabled: boolean;
+      toggleGrouping: () => void;
+      isTunnelVisionEnabled: boolean;
+      toggleTunnelVision: () => void;
+      renderMode: import('../types').RenderMode;
+      setRenderMode: (mode: import('../types').RenderMode) => void;
+      activePanel: 'none' | 'settings' | 'filters';
+      setActivePanel: (panel: 'none' | 'settings' | 'filters') => void;
+
+      // Physics & Advanced Controls
+      physicsConfig: PhysicsConfig;
+      groupingField: GroupingField;
+      setPhysicsConfig: (config: Partial<PhysicsConfig>) => void;
+      setGroupingField: (field: GroupingField) => void;
+      
+      // Card Settings
+      cardScale: CardScaleConfig;
+      setCardScale: (scale: Partial<CardScaleConfig>) => void;
+
+      // Engine Actions (Proxies)
+      zoomIn: () => void;
+      zoomOut: () => void;
+      fitView: () => void;
+      fitToFocusedNode: () => void;
+    }
+
+
+    const withEngine = (get: () => GraphState, fn: (engine: GraphEngine) =>
+    void) => {
+        const engine = get().engine;
+        if (engine) fn(engine);
+    };
+
+
+    export const useGraphStore = create<GraphState>((set, get) => ({
+      data: { nodes: [], edges: [], groups: [] },
+      
+      setData: (data) => {
+        set({ data });
+        withEngine(get, (e) => e.setData(data));
+      },
+
+      engine: null,
+      setEngine: (engine) => set({ engine }),
+
+      zoomLevel: 0.5,
+      currentLevelDef: ZOOM_LEVELS.BADGES, // Default
+      setZoomLevel: (level) => {
+        // Calculate new level definition
+        let currentDef = ZOOM_LEVELS.CARDS_FULL;
+        for (const def of Object.values(ZOOM_LEVELS)) {
+            if (level >= def.min && level < def.max) {
+                currentDef = def;
+                break;
+            }
+        }
+        set({ zoomLevel: level, currentLevelDef: currentDef });
+      },
+
+      visualVersion: 0,
+      triggerVisualUpdate: () => set((state) => ({ visualVersion: state.visualVersion + 1 })),
+
+      selectedNodeId: null,
+      hoveredNodeId: null,
+      
+      setSelectedNode: (id) => {
+        if (get().selectedNodeId === id) return;
+        set({ selectedNodeId: id });
+        withEngine(get, (e) => e.handleStoreSelectionChange(id));
+      },
+      
+      setHoveredNode: (id) => {
+        set({ hoveredNodeId: id });
+        withEngine(get, (e) => e.handleStoreHoverChange(id));
+      },
+
+      isGroupingEnabled: true,
+      toggleGrouping: () => {
+        const newState = !get().isGroupingEnabled;
+        set({ isGroupingEnabled: newState });
+        withEngine(get, (e) => e.setGroupingEnabled(newState));
+      },
+
+      isTunnelVisionEnabled: false,
+      toggleTunnelVision: () => {
+          const nextState = !get().isTunnelVisionEnabled;
+          set({ isTunnelVisionEnabled: nextState });
+          withEngine(get, (e) => {
+              if (nextState && get().selectedNodeId) {
+                  e.cameraSystem.trackNode(get().selectedNodeId);
+              }
+          });
+      },
+
+      renderMode: 'react',
+      setRenderMode: (mode) => {
+        set({ renderMode: mode });
+        withEngine(get, (e) => e.setRenderMode(mode));
+      },
+
+      activePanel: 'none',
+      setActivePanel: (panel) => set({ activePanel: panel }),
+
+      physicsConfig: {
+        gravity: 0.25,
+        friction: 0.85,
+        repulsion: 0.8,
+        stiffness: 0.05,
+        collisionRadius: 80,
+        groupingForce: 0.8,
+        groupDistance: 100,
+        orbitSpeed: 1.0
+      },
+
+      groupingField: 'groupId',
+
+      setPhysicsConfig: (config) => {
+        set((state) => ({ physicsConfig: { ...state.physicsConfig, ...config } }));
+        withEngine(get, (e) => e.updatePhysicsConfig(get().physicsConfig));
+      },
+
+      setGroupingField: (field) => {
+        set({ groupingField: field });
+        withEngine(get, (e) => e.setGroupingField(field));
+      },
+
+      cardScale: { mini: 1.0, full: 1.0 },
+      
+      setCardScale: (scale) => {
+        set((state) => ({ cardScale: { ...state.cardScale, ...scale } }));
+        withEngine(get, (e) => e.updateCardScale(get().cardScale));
+      },
+
+      zoomIn: () => withEngine(get, (e) => e.zoomIn()),
+      zoomOut: () => withEngine(get, (e) => e.zoomOut()),
+      fitView: () => withEngine(get, (e) => e.fitView()),
+      
+      fitToFocusedNode: () => {
+        const id = get().selectedNodeId;
+        if (id) withEngine(get, (e) => e.fitToFocusedNode(id));
+      }
+    }));
+  src/components/controls/FilterPanel.tsx: >
+    import React, { useState } from 'react';
+
+    import { Filter, X, Plus, Layers, Search } from 'lucide-react';
+
+    import { useFilterStore } from '../../store/filterStore';
+
+    import { useGraphStore } from '../../store/graphStore';
+
+    import { PropertyFilter } from '../filters/PropertyFilter';
+
+    import { NodeData } from '../../types';
+
+
+    interface FilterPanelProps {
+        isOpen: boolean;
+        onClose: () => void;
+    }
+
+
+    const PROPERTY_OPTIONS = [
+        { label: 'Type', value: 'type', type: 'select' },
+        { label: 'Status', value: 'status', type: 'select' },
+        { label: 'Progress', value: 'progress', type: 'number' },
+        { label: 'Heat', value: 'heat', type: 'number' },
+        { label: 'Priority', value: 'priority', type: 'number' },
+    ];
+
+
+    export const FilterPanel: React.FC<FilterPanelProps> = ({ isOpen, onClose })
+    => {
+        const {
+            nodeFilters,
+            addNodeFilter,
+            removeNodeFilter,
+            updateNodeFilter,
+            resetFilters,
+            relationshipDepth,
+            setRelationshipDepth,
+            visibleCount,
+            totalCount
+        } = useFilterStore();
+
+        const nodes = useGraphStore(state => state.data.nodes);
+
+        const [isAdding, setIsAdding] = useState(false);
+
+        const handleAddFilter = (property: string) => {
+            addNodeFilter({
+                property,
+                operator: 'eq', // Default
+                value: '', // Default
+                label: property.charAt(0).toUpperCase() + property.slice(1)
+            });
+            setIsAdding(false);
+        };
+
+        return (
+            <div
+                className={`fixed z-50 bg-[#0f1217]/90 backdrop-blur-2xl border border-white/10 transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] flex flex-col shadow-2xl
+                    /* Mobile: Bottom Sheet logic */
+                    bottom-0 left-0 w-full h-[75vh] rounded-t-3xl border-b-0
+                    ${isOpen ? 'translate-y-0 shadow-[0_-8px_30px_rgba(0,0,0,0.5)]' : 'translate-y-full'}
+                    
+                    /* Desktop: Floating Panel logic */
+                    md:h-[80vh] md:w-[340px] md:rounded-2xl md:bottom-auto md:top-1/2 md:-translate-y-1/2
+                    ${isOpen ? 'md:translate-x-0 md:opacity-100 md:left-24' : 'md:-translate-x-4 md:opacity-0 md:pointer-events-none md:left-24'}
+                `}
+            >
+                {/* Mobile Drag Handle */}
+                <div className="md:hidden w-full flex justify-center pt-3 pb-1 cursor-pointer active:opacity-70" onClick={onClose}>
+                    <div className="w-12 h-1.5 rounded-full bg-white/20" />
+                </div>
+
+                <div className="p-5 border-b border-white/5 flex justify-between items-center bg-white/5">
+                    <h2 className="text-white font-bold text-sm tracking-wider uppercase flex items-center gap-2">
+                        <Filter size={14} className="text-graph-teal" />
+                        Data Exploration
+                    </h2>
+                    <div className="flex items-center gap-3">
+                        <span className="text-[10px] bg-white/10 px-2 py-0.5 rounded text-white/50">
+                            {visibleCount} / {totalCount}
+                        </span>
+                        <button onClick={onClose} className="text-white/30 hover:text-white transition-colors">
+                            <X size={16} />
+                        </button>
+                    </div>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-5 space-y-6 custom-scrollbar">
+
+                    {/* 1. Depth Control */}
+                    <div className="space-y-3">
+                        <div className="flex justify-between items-center">
+                            <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest flex items-center gap-2">
+                                <Layers size={10} /> Relationship Depth
+                            </label>
+                            <span className="text-[10px] text-graph-teal font-mono">
+                                {relationshipDepth === -1 ? 'ALL' : relationshipDepth}
+                            </span>
+                        </div>
+
+                        <div className="space-y-2">
+                            <input
+                                type="range"
+                                min="-1"
+                                max="5"
+                                step="1"
+                                value={relationshipDepth}
+                                onChange={(e) => setRelationshipDepth(parseInt(e.target.value))}
+                                className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer accent-graph-project"
+                            />
+                            <div className="flex justify-between text-[9px] text-gray-500 font-mono">
+                                <span>ALL</span>
+                                <span>Direct</span>
+                                <span>2</span>
+                                <span>3+</span>
+                            </div>
+                            <p className="text-[10px] text-gray-400 italic">
+                                {relationshipDepth === -1
+                                    ? "Showing all connections (Heatmap mode)"
+                                    : relationshipDepth === 0
+                                        ? "Showing only filtered nodes (No edges)"
+                                        : `Showing nodes within ${relationshipDepth} hops`
+                                }
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="h-px bg-white/10" />
+
+                    {/* 2. Active Filters */}
+                    <div className="space-y-3">
+                        <div className="flex justify-between items-center">
+                            <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest flex items-center gap-2">
+                                <Search size={10} /> Active Filters
+                            </label>
+                            {nodeFilters.length > 0 && (
+                                <button onClick={resetFilters} className="text-[9px] text-red-400 hover:text-red-300 uppercase">
+                                    Clear All
+                                </button>
+                            )}
+                        </div>
+
+                        <div className="space-y-2">
+                            {nodeFilters.map(filter => {
+                                const def = PROPERTY_OPTIONS.find(p => p.value === filter.property);
+                                const type = def?.type || 'text';
+                                let options: string[] = [];
+
+                                if (type === 'select') {
+                                    // Simple extraction of unique values
+                                    options = Array.from(new Set(nodes.map(n => String(n[filter.property as keyof NodeData] || '')))).filter(Boolean).sort();
+                                }
+
+                                return (
+                                    <PropertyFilter
+                                        key={filter.id}
+                                        filter={filter}
+                                        type={type}
+                                        onUpdate={(updates) => updateNodeFilter(filter.id, updates)}
+                                        onRemove={() => removeNodeFilter(filter.id)}
+                                        options={options}
+                                    />
+                                );
+                            })}
+
+                            {nodeFilters.length === 0 && !isAdding && (
+                                <div className="text-center py-8 border border-dashed border-white/10 rounded-xl bg-white/5">
+                                    <p className="text-[10px] text-gray-500">No active filters.</p>
+                                    <p className="text-[10px] text-gray-600">Add filters to drill down data.</p>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Add Filter UI */}
+                        {isAdding ? (
+                            <div className="bg-black/40 border border-graph-project/30 rounded-xl p-3 animate-in fade-in zoom-in-95 duration-200">
+                                <div className="mb-2 text-[10px] font-bold text-gray-400 uppercase">Select Property</div>
+                                <div className="grid grid-cols-2 gap-1">
+                                    {PROPERTY_OPTIONS.map(opt => (
+                                        <button
+                                            key={opt.value}
+                                            onClick={() => handleAddFilter(opt.value)}
+                                            className="text-left px-2 py-1.5 hover:bg-white/10 rounded text-[11px] text-white transition-colors"
+                                        >
+                                            {opt.label}
+                                        </button>
+                                    ))}
+                                </div>
+                                <button
+                                    onClick={() => setIsAdding(false)}
+                                    className="w-full mt-2 py-1 text-[10px] text-gray-500 hover:text-white"
+                                >
+                                    Cancel
+                                </button>
+                            </div>
+                        ) : (
+                            <button
+                                onClick={() => setIsAdding(true)}
+                                className="w-full py-2.5 border border-dashed border-white/10 rounded-xl hover:border-graph-project/50 hover:bg-graph-project/5 text-[10px] text-gray-400 hover:text-graph-project transition-all flex items-center justify-center gap-2 uppercase tracking-wide"
+                            >
+                                <Plus size={12} /> Add Filter
+                            </button>
+                        )}
+                    </div>
+                </div>
+
+                <div className="p-4 border-t border-white/5 bg-white/5 text-[10px] text-gray-500 font-mono text-center">
+                    Showing {visibleCount} of {totalCount} items
+                </div>
+            </div>
+        );
+    };
+  src/engine/GraphEngine.ts: >-
+
+    import * as PIXI from 'pixi.js';
+
+    import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef,
+    CardScaleConfig } from '../types';
+
+    import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII } from
+    '../utils/constants';
+
+    import { useGraphStore } from '../store/graphStore';
+
+    import { useFilterStore } from '../store/filterStore';
+
+
+    // Systems
+
+    import { GroupSystem } from './systems/GroupSystem';
+
+    import { PhysicsSystem } from './systems/PhysicsSystem';
+
+    import { CameraSystem } from './systems/CameraSystem';
+
+    import { InputSystem } from './systems/InputSystem';
+
+    import { RenderSystem } from './systems/RenderSystem';
+
+    import { FilterEngine } from './FilterEngine';
+
+    import { FilterState } from '../types/filter';
+
+
+    export class GraphEngine {
+        app: PIXI.Application;
+        container: HTMLElement;
+        worldContainer: PIXI.Container;
+        overlayContainer: PIXI.Container;
+
+        // Systems
+        groupSystem: GroupSystem;
+        physicsSystem: PhysicsSystem;
+        cameraSystem: CameraSystem;
+        inputSystem: InputSystem;
+        renderSystem: RenderSystem;
+        filterEngine: FilterEngine;
+
+        // Data & Config
+        graphData: GraphData;
+        physicsConfig: PhysicsConfig;
+        groupingField: GroupingField = 'groupId';
+        isGroupingEnabled: boolean = true;
+
+        // Sync
+        public onTick: (() => void) | null = null;
+        private unsubscribeFilterStore: (() => void) | null = null;
+        private lastFilterState: Partial<FilterState> = {};
+        private isInitialized = false;
+        private isDestroyed = false;
+
+        // Caching for smart diffing
+        private lastVisibleNodeIds: Set<string | number> | null = null;
+
+        constructor(container: HTMLElement) {
+            this.container = container;
+            this.app = new PIXI.Application();
+            this.graphData = { nodes: [], edges: [], groups: [] };
+
+            this.worldContainer = new PIXI.Container();
+            this.overlayContainer = new PIXI.Container();
+
+            const state = useGraphStore.getState();
+            this.physicsConfig = state.physicsConfig;
+            this.groupingField = state.groupingField;
+            this.isGroupingEnabled = state.isGroupingEnabled;
+
+            // Initialize Systems
+            this.groupSystem = new GroupSystem();
+            this.physicsSystem = new PhysicsSystem();
+            this.cameraSystem = new CameraSystem(this.app, this.worldContainer);
+            this.renderSystem = new RenderSystem(this.app, this.worldContainer, this.overlayContainer);
+            this.filterEngine = new FilterEngine();
+
+            this.renderSystem.updateCardScale(state.cardScale);
+            // Init render mode from store
+            this.renderSystem.setRenderMode(useGraphStore.getState().renderMode, this.cameraSystem);
+
+            // Input system needs access to hit testing which is now visual
+            this.inputSystem = new InputSystem(
+                this.app,
+                this.cameraSystem,
+                this.hitTestNode.bind(this)
+            );
+
+            // Restore Tunnel Vision state if active
+            if (state.isTunnelVisionEnabled) {
+                this.setTunnelVision(true);
+                if (state.selectedNodeId) {
+                    this.cameraSystem.trackNode(state.selectedNodeId);
+                }
+            }
+
+            // Subscribe to Filter Store for automatic updates
+            this.unsubscribeFilterStore = useFilterStore.subscribe((state) => {
+                if (this.hasFilterStateChanged(state)) {
+                    this.updateFilters(state);
+                }
+            });
+
+            // Navigation Handler (Clicking an arrow guide)
+            this.renderSystem.setNavigationHandler((targetId) => {
+                // Prevent the tap from being registered as a background click
+                this.inputSystem.cancelTap();
+
+                // Update Store
+                useGraphStore.getState().setSelectedNode(targetId);
+            });
+
+            // Register data getter for camera tracking
+            this.cameraSystem.registerNodePositionGetter((id) => {
+                const n = this.graphData.nodes.find(node => node.id === id);
+                return n ? { x: n.x, y: n.y } : undefined;
+            });
+
+            // Register all nodes getter for bounds tracking
+            this.cameraSystem.registerAllNodesGetter(() => this.graphData.nodes);
+        }
+
+        async init(data: GraphData) {
+            if (this.isDestroyed) return;
+
+            await this.app.init({
+                background: COLORS.bg,
+                resizeTo: this.container,
+                antialias: true,
+                resolution: Math.max(window.devicePixelRatio, 2),
+                autoDensity: true,
+            });
+
+            if (this.isDestroyed) {
+                this.app.destroy(true, { children: true });
+                return;
+            }
+
+            this.isInitialized = true;
+            this.app.canvas.style.width = '100%';
+            this.app.canvas.style.height = '100%';
+            this.app.canvas.style.touchAction = 'none';
+            this.container.appendChild(this.app.canvas);
+            this.app.stage.addChild(this.worldContainer);
+            // Ensure overlay is always on top
+            this.app.stage.addChild(this.overlayContainer);
+
+            // Explicit resize to ensure mobile viewport is caught immediately
+            this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+
+            this.worldContainer.eventMode = 'static';
+            this.overlayContainer.eventMode = 'none'; // Click-through
+
+            this.cameraSystem.init();
+            this.setData(data);
+            this.inputSystem.bindEvents();
+            useGraphStore.getState().setZoomLevel(0.5);
+
+            window.addEventListener('resize', () => {
+                if (this.isInitialized) this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+            });
+
+            this.app.ticker.add(() => {
+                if (this.isDestroyed) return;
+
+                this.stepPhysics();
+
+                const edgePan = this.inputSystem.getEdgePanVelocity(this.app.screen.width, this.app.screen.height);
+
+                if (edgePan.x !== 0 || edgePan.y !== 0) {
+                    // Manual pan overrides other movements
+                    this.cameraSystem.pan(edgePan.x, edgePan.y);
+                }
+
+                // 2. Camera (Now handled via GSAP internal ticker, just sync if needed)
+                // Nothing to do here explicitly for camera update
+
+                // 3. Render
+                this.renderSystem.syncSprites(this.graphData.nodes);
+                this.renderSystem.render(
+                    this.graphData,
+                    this.groupSystem,
+                    this.cameraSystem,
+                    this.isGroupingEnabled
+                );
+
+                this.onTick?.();
+            });
+
+            // Force an initial render so Minimap has content to grab immediately
+            this.app.render();
+        }
+
+        setData(data: GraphData) {
+            this.graphData = data;
+            this.lastVisibleNodeIds = null; // Reset cache on new data
+            this.filterEngine.setData(data);
+            this.graphData.nodes.forEach(node => {
+                if (typeof node.vx === 'undefined') node.vx = 0;
+                if (typeof node.vy === 'undefined') node.vy = 0;
+                (node as any).isSleeping = false;
+                (node as any)._isHidden = false;
+            });
+
+            // Apply current filters immediately to ensure consistency
+            this.updateFilters(useFilterStore.getState());
+
+            this.renderSystem.setData(data, (id) => {
+                if (this.inputSystem.isDragging) return;
+
+                const state = useGraphStore.getState();
+                // If Tunnel Vision is ON and a node is selected, ignore hovers on other nodes
+                if (state.isTunnelVisionEnabled && state.selectedNodeId) {
+                    return;
+                }
+                state.setHoveredNode(id);
+            });
+
+            // Note: updateFilters already calls updateGroupStructure, so we don't need to call it explicitly here
+            this.warmup();
+
+            // Initialize counts
+            useFilterStore.getState().setVisibleCount(data.nodes.length, data.nodes.length);
+        }
+
+        warmup() {
+            const originalGravity = this.physicsConfig.gravity;
+            const originalFriction = this.physicsConfig.friction;
+            this.physicsConfig.gravity = 1.0;
+            this.physicsConfig.friction = 0.70;
+
+            for (let i = 0; i < 150; i++) {
+                this.stepPhysics();
+            }
+
+            this.physicsConfig.gravity = originalGravity;
+            this.physicsConfig.friction = originalFriction;
+        }
+
+        stepPhysics() {
+            this.physicsSystem.applyPhysics(this.graphData, this.groupSystem, this.physicsConfig, this.isGroupingEnabled, this.groupingField);
+            this.physicsSystem.resolveCollisions(this.graphData, this.physicsConfig);
+            this.groupSystem.applyGroupForces(this.physicsConfig);
+        }
+
+        updateGroupStructure(shouldResetVisuals: boolean = false) {
+            this.groupSystem.recomputeGroups(
+                this.graphData,
+                this.groupingField,
+                this.isGroupingEnabled,
+                this.physicsConfig.collisionRadius
+            );
+
+            if (shouldResetVisuals && this.isGroupingEnabled) {
+                // Teleport nodes to avoid cross-screen flying and trigger pop-in
+                this.groupSystem.computedGroups.forEach(group => {
+                    group.nodes.forEach(node => {
+                        // Random scatter within new group
+                        const angle = Math.random() * Math.PI * 2;
+                        const r = Math.sqrt(Math.random()) * (group.radius * 0.4);
+                        node.x = group.x + Math.cos(angle) * r;
+                        node.y = group.y + Math.sin(angle) * r;
+                        node.vx = 0;
+                        node.vy = 0;
+                    });
+                });
+                this.renderSystem.resetNodeVisuals();
+            }
+
+            this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+            useGraphStore.getState().triggerVisualUpdate();
+        }
+
+        private hasFilterStateChanged(state: FilterState): boolean {
+            const changed = 
+                state.nodeFilters !== this.lastFilterState.nodeFilters ||
+                state.edgeFilters !== this.lastFilterState.edgeFilters ||
+                state.relationshipDepth !== this.lastFilterState.relationshipDepth ||
+                state.depthOrigin !== this.lastFilterState.depthOrigin ||
+                state.composition !== this.lastFilterState.composition ||
+                state.presets !== this.lastFilterState.presets;
+
+            if (changed) {
+                this.lastFilterState = {
+                    nodeFilters: state.nodeFilters,
+                    edgeFilters: state.edgeFilters,
+                    relationshipDepth: state.relationshipDepth,
+                    depthOrigin: state.depthOrigin,
+                    composition: state.composition,
+                    presets: state.presets
+                };
+            }
+            return changed;
+        }
+
+        setGroupingEnabled(enabled: boolean) {
+            this.isGroupingEnabled = enabled;
+            this.updateGroupStructure(true);
+        }
+
+        setGroupingField(field: GroupingField) {
+            if (this.groupingField === field) return;
+            this.groupingField = field;
+            this.updateGroupStructure(true);
+        }
+
+        setTunnelVision(_enabled: boolean) {
+            // Logic moved to camera system or not needed if tracking is GSAP based
+            // We can adjust tween duration in CameraSystem if we want 'tight' vs 'loose'
+        }
+
+        setRenderMode(mode: import('../types').RenderMode) {
+            this.renderSystem.setRenderMode(mode, this.cameraSystem);
+        }
+
+        updatePhysicsConfig(config: PhysicsConfig) {
+            const prevRadius = this.physicsConfig.collisionRadius;
+            this.physicsConfig = config;
+
+            // Only recompute structure if collisionRadius changes (affects group size).
+            // Other physics changes (orbit, gravity) are applied continuously.
+            if (this.isGroupingEnabled && Math.abs(prevRadius - config.collisionRadius) > 0.1) {
+                this.updateGroupStructure(false);
+            } else {
+                this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+            }
+        }
+
+        updateCardScale(scale: CardScaleConfig) {
+            this.renderSystem.updateCardScale(scale);
+        }
+
+        updateFilters(state: FilterState) {
+            if (this.isDestroyed) return;
+
+            const { visibleNodes } = this.filterEngine.computeVisibleSet(state);
+            const selectedId = useGraphStore.getState().selectedNodeId;
+            
+            // 1. Construct the Effective Visible Set (Filters + Force-Show Selected)
+            const effectiveVisibleSet = new Set(visibleNodes);
+            if (selectedId !== null) {
+                effectiveVisibleSet.add(selectedId);
+            }
+
+            // 2. Smart Diff: If the set of visible nodes hasn't changed, 
+            // don't wake up physics or re-compute groups.
+            if (this.isVisibleSetEqual(effectiveVisibleSet)) {
+                return;
+            }
+            this.lastVisibleNodeIds = effectiveVisibleSet;
+
+            let visibleCount = 0;
+            this.graphData.nodes.forEach(node => {
+                // Use the effective set which already includes the selected node logic
+                const isHidden = !effectiveVisibleSet.has(node.id);
+                
+                (node as any)._isHidden = isHidden;
+                if (!isHidden) {
+                    visibleCount++;
+                    // Only wake up visible nodes to settle new layout
+                    (node as any).isSleeping = false;
+                }
+            });
+
+            // Update count in store for UI
+            // The subscription guard prevents infinite loops
+            useFilterStore.getState().setVisibleCount(visibleCount, this.graphData.nodes.length);
+
+            // Recompute groups because empty groups should disappear
+            // No visual reset needed here (standard filtering animation is handled by updateVisibility)
+            this.updateGroupStructure(false);
+
+            // Force visual sync immediately (optional, but good for responsiveness)
+            this.renderSystem.syncSprites(this.graphData.nodes);
+            
+            // Handle exit/enter animations for smoother transitions
+            this.renderSystem.updateVisibility(this.graphData.nodes);
+        }
+
+        getMinimapData() {
+            const nodes = this.graphData.nodes.filter(n => (n as any)._isHidden !== true);
+            const groups = Array.from(this.groupSystem.computedGroups.values()).filter(g => g.visible);
+            return { nodes, groups };
+        }
+
+        private isVisibleSetEqual(newSet: Set<string | number>): boolean {
+            if (!this.lastVisibleNodeIds) return false;
+            if (this.lastVisibleNodeIds.size !== newSet.size) return false;
+            
+            for (const id of newSet) {
+                if (!this.lastVisibleNodeIds.has(id)) return false;
+            }
+            
+            return true;
+        }
+
+        hitTestNode(x: number, y: number): string | number | null {
+            // Delegate to RenderSystem's sprites via basic hit logic or pass to RenderSystem if complex
+            // For now, duplicate basic logic here or move hit logic to RenderSystem?
+            // Let's implement hit logic here using camera transform and detail level
+            const t = this.cameraSystem.getWorldTransform();
+            const wx = (x - t.x) / t.scale;
+            const wy = (y - t.y) / t.scale;
+
+            const level = this.cameraSystem.getCurrentZoomLevelDef();
+            const detail = level.detail;
+            const hitPadding = NODE_HIT_RADII.PADDING;
+            const scale = useGraphStore.getState().cardScale;
+
+            for (let i = this.graphData.nodes.length - 1; i >= 0; i--) {
+                const node = this.graphData.nodes[i];
+                if ((node as any)._isHidden) continue;
+
+                const dx = wx - node.x;
+                const dy = wy - node.y;
+
+                let isHit = false;
+                if (detail <= 3) {
+                    const baseRadius = detail === 1 ? NODE_HIT_RADII.HEAT : (detail === 2 ? NODE_HIT_RADII.DOTS : NODE_HIT_RADII.BADGES);
+                    const radius = baseRadius + hitPadding;
+                    if (dx * dx + dy * dy <= radius * radius) isHit = true;
+                } else if (detail === 4) {
+                    const { w, h } = CARD_DIMENSIONS.MINI;
+                    const hw = (w * scale.mini) / 2 + hitPadding;
+                    const hh = (h * scale.mini) / 2 + hitPadding;
+                    if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) isHit = true;
+                } else {
+                    const { w, h } = CARD_DIMENSIONS.FULL;
+                    const hw = (w * scale.full) / 2 + hitPadding;
+                    const hh = (h * scale.full) / 2 + hitPadding;
+                    if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) isHit = true;
+                }
+                if (isHit) return node.id;
+            }
+            return null;
+        }
+
+        handleStoreSelectionChange(nodeId: string | number | null) {
+            this.cameraSystem.trackNode(nodeId);
+
+            // Sync Depth Origin to Selection
+            // This enables "Focus + Depth" exploration flow
+            useFilterStore.getState().setDepthOrigin(nodeId);
+
+            // Selection affects visibility (Force-Show), so we must update filters to ensure selected node is unhidden
+            this.updateFilters(useFilterStore.getState());
+
+            this.renderSystem.updateSelectionState(
+                nodeId,
+                useGraphStore.getState().hoveredNodeId,
+                this.graphData.nodes,
+                this.graphData.edges
+            );
+        }
+
+        handleStoreHoverChange(nodeId: string | number | null) {
+            this.renderSystem.updateSelectionState(
+                useGraphStore.getState().selectedNodeId,
+                nodeId,
+                this.graphData.nodes,
+                this.graphData.edges
+            );
+        }
+
+        zoomIn() { this.cameraSystem.zoomIn(); }
+        zoomOut() { this.cameraSystem.zoomOut(); }
+        fitView() { this.cameraSystem.fitView(); }
+        fitToFocusedNode(nodeId: string | number) {
+            this.cameraSystem.fitToFocusedNode(nodeId, this.graphData.nodes, this.graphData.edges);
+        }
+        panTo(x: number, y: number) { this.cameraSystem.panTo(x, y); }
+        getCurrentZoomLevelDef(): ZoomLevelDef { return this.cameraSystem.getCurrentZoomLevelDef(); }
+        getWorldTransform() { return this.cameraSystem.getWorldTransform(); }
+        get currentZoom() { return this.cameraSystem.currentZoom; }
+        get computedGroups() { return this.groupSystem.computedGroups; }
+        isNodeFocusedByIndex(index: number) {
+            return this.renderSystem.isNodeFocused(index);
+        }
+
+        destroy() {
+            if (this.unsubscribeFilterStore) {
+                this.unsubscribeFilterStore();
+            }
+            this.isDestroyed = true;
+            if (this.isInitialized) {
+                this.app.destroy(true, { children: true });
+            }
+        }
+    }
+approved: false
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: undone
+id: 137

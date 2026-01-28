@@ -16,7 +16,7 @@ export class FilterEngine {
     }
 
     // Main computation method
-    computeVisibleSet(state: FilterState): { visibleNodes: Set<string | number>, visibleEdges: Set<string> } {
+    computeVisibleSet(state: FilterState, alwaysVisible?: Set<string | number>): { visibleNodes: Set<string | number>, visibleEdges: Set<string> } {
         if (!this.data) return { visibleNodes: new Set(), visibleEdges: new Set() };
 
         const { nodeFilters, composition, relationshipDepth, depthOrigin } = state;
@@ -64,7 +64,14 @@ export class FilterEngine {
             matchedNodes.add(depthOrigin);
         }
 
-        // 3. Compute Edges that connect visible nodes
+        // 3. Apply Always Visible Overrides (e.g. Selected Nodes)
+        if (alwaysVisible && alwaysVisible.size > 0) {
+            for (const id of alwaysVisible) {
+                matchedNodes.add(id);
+            }
+        }
+
+        // 4. Compute Edges that connect visible nodes
         const visibleEdges = new Set<string>();
         const visibleNodeIndices = new Set<number>();
 
