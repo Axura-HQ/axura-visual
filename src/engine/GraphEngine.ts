@@ -223,26 +223,43 @@ export class GraphEngine {
         this.groupSystem.applyGroupForces(this.physicsConfig);
     }
 
-    updateGroupStructure() {
+    updateGroupStructure(shouldResetVisuals: boolean = false) {
         this.groupSystem.recomputeGroups(
             this.graphData,
             this.groupingField,
             this.isGroupingEnabled,
             this.physicsConfig.collisionRadius
         );
+
+        if (shouldResetVisuals && this.isGroupingEnabled) {
+            // Teleport nodes to avoid cross-screen flying and trigger pop-in
+            this.groupSystem.computedGroups.forEach(group => {
+                group.nodes.forEach(node => {
+                    // Random scatter within new group
+                    const angle = Math.random() * Math.PI * 2;
+                    const r = Math.sqrt(Math.random()) * (group.radius * 0.4);
+                    node.x = group.x + Math.cos(angle) * r;
+                    node.y = group.y + Math.sin(angle) * r;
+                    node.vx = 0;
+                    node.vy = 0;
+                });
+            });
+            this.renderSystem.resetNodeVisuals();
+        }
+
         this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
         useGraphStore.getState().triggerVisualUpdate();
     }
 
     setGroupingEnabled(enabled: boolean) {
         this.isGroupingEnabled = enabled;
-        this.updateGroupStructure();
+        this.updateGroupStructure(true);
     }
 
     setGroupingField(field: GroupingField) {
         if (this.groupingField === field) return;
         this.groupingField = field;
-        this.updateGroupStructure();
+        this.updateGroupStructure(true);
     }
 
     setTunnelVision(_enabled: boolean) {
@@ -261,7 +278,7 @@ export class GraphEngine {
         // Only recompute structure if collisionRadius changes (affects group size).
         // Other physics changes (orbit, gravity) are applied continuously.
         if (this.isGroupingEnabled && Math.abs(prevRadius - config.collisionRadius) > 0.1) {
-            this.updateGroupStructure();
+            this.updateGroupStructure(false);
         } else {
             this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
         }
@@ -305,7 +322,8 @@ export class GraphEngine {
         useFilterStore.getState().setVisibleCount(visibleCount, this.graphData.nodes.length);
 
         // Recompute groups because empty groups should disappear
-        this.updateGroupStructure();
+        // No visual reset needed here (standard filtering animation is handled by updateVisibility)
+        this.updateGroupStructure(false);
 
         // Force visual sync immediately (optional, but good for responsiveness)
         this.renderSystem.syncSprites(this.graphData.nodes);

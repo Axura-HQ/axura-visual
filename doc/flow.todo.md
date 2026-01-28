@@ -4,6 +4,10 @@ do you know gource visualization? I like it, especially the visual actors hittin
 
 ===
 
+remove all labels from grouping
+
+===
+
 currently on changing grouping data from default to type to etc... the group circle entrance is like from corner to centering... this not universe way, the correct way is like blackhole or starts appearing dissapearing. so make sure group circle and nodes within, has correct entrance and exit. we have gsap right?
 
 ===

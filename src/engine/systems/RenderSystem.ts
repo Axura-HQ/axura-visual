@@ -33,7 +33,13 @@ export class RenderSystem {
     private connectedNodes: Set<number> = new Set();
 
     // Group Visuals Cache (GSAP managed)
-    private groupVisuals: Map<string, { x: number, y: number, radius: number }> = new Map();
+    private groupVisuals: Map<string, { 
+        x: number, 
+        y: number, 
+        radius: number,
+        scale: number, // 0 to 1 multiplier for entrance/exit
+        isExiting: boolean
+    }> = new Map();
 
     // Guide/Navigation State
     private activeGuides: PIXI.Container[] = [];
@@ -384,54 +390,123 @@ export class RenderSystem {
         this.updateDetailLevel(cameraSystem);
     }
 
+    resetNodeVisuals() {
+        this.nodeSprites.forEach(sprite => {
+            if (!sprite.visible || (sprite as any).isHiding) return;
+            
+            // Pop effect: Scale to 0 then back to 1
+            gsap.killTweensOf(sprite.scale);
+            sprite.scale.set(0);
+            
+            gsap.to(sprite.scale, {
+                x: 1, y: 1,
+                duration: 0.5,
+                delay: Math.random() * 0.15,
+                ease: "back.out(1.5)"
+            });
+        });
+    }
+
     private drawGroups(groupSystem: GroupSystem, cameraSystem: CameraSystem, isGroupingEnabled: boolean) {
         if (!isGroupingEnabled) {
             this.groupsGraphics.clear();
             this.groupLabels.visible = false;
+            this.groupVisuals.clear();
+            this.groupTextMap.forEach(l => l.visible = false);
             return;
         }
         this.groupLabels.visible = true;
         this.groupsGraphics.clear();
         const zoomLevel = cameraSystem.getCurrentZoomLevelDef();
 
+        const currentIds = new Set<string>();
+
+        // 1. Sync Computed Groups -> Visuals (Enter & Update)
         groupSystem.computedGroups.forEach(group => {
             if (group.nodes.length === 0) return;
+            currentIds.add(group.id);
 
             let visual = this.groupVisuals.get(group.id);
             if (!visual) {
-                visual = { x: group.x, y: group.y, radius: group.radius };
+                // ENTER: "Blackhole" open
+                visual = { 
+                    x: group.x, 
+                    y: group.y, 
+                    radius: group.radius, 
+                    scale: 0, 
+                    isExiting: false 
+                };
                 this.groupVisuals.set(group.id, visual);
             }
 
-            // Use GSAP to smooth the visual coordinates
-            // We use overwriting tweens which acts like a "lag" or "follow"
+            if (visual.isExiting) {
+                visual.isExiting = false;
+                gsap.killTweensOf(visual);
+            }
+
+            // Persist color/label data on visual for exit phase
+            (visual as any)._color = group.color;
+            (visual as any)._label = group.label;
+            (visual as any)._count = group.nodes.length;
+
             gsap.to(visual, {
                 x: group.x,
                 y: group.y,
                 radius: group.radius,
-                duration: 0.3,
+                scale: 1,
+                duration: 0.6,
                 overwrite: 'auto',
-                ease: "power1.out"
+                ease: "back.out(0.6)"
             });
+        });
 
-            const alpha = zoomLevel.detail >= 4 ? 0.03 : 0.08;
-            const borderAlpha = zoomLevel.detail >= 4 ? 0.08 : 0.2;
+        // 2. Handle Exits
+        this.groupVisuals.forEach((visual, id) => {
+            if (!currentIds.has(id) && !visual.isExiting) {
+                visual.isExiting = true;
+                // EXIT: "Blackhole" close
+                gsap.to(visual, {
+                    scale: 0,
+                    duration: 0.4,
+                    ease: "back.in(0.6)",
+                    onComplete: () => {
+                        this.groupVisuals.delete(id);
+                        const label = this.groupTextMap.get(id);
+                        if (label) label.visible = false;
+                    }
+                });
+            }
+        });
+
+        // 3. Draw Active Visuals
+        this.groupVisuals.forEach((visual, id) => {
+            if (visual.scale < 0.01) return;
+
+            const color = (visual as any)._color || COLORS.project;
+            const labelText = (visual as any)._label || id;
+            const count = (visual as any)._count || 0;
+
+            const r = visual.radius * visual.scale;
+            const alphaScale = visual.scale;
+
+            const alpha = (zoomLevel.detail >= 4 ? 0.03 : 0.08) * alphaScale;
+            const borderAlpha = (zoomLevel.detail >= 4 ? 0.08 : 0.2) * alphaScale;
 
             this.groupsGraphics.beginPath();
-            this.groupsGraphics.circle(visual.x, visual.y, visual.radius);
-            this.groupsGraphics.fill({ color: group.color, alpha: alpha });
-            this.groupsGraphics.stroke({ color: group.color, width: 2, alpha: borderAlpha });
-            this.groupsGraphics.stroke({ color: group.color, width: visual.radius * 0.1, alpha: 0.03 });
+            this.groupsGraphics.circle(visual.x, visual.y, r);
+            this.groupsGraphics.fill({ color, alpha });
+            this.groupsGraphics.stroke({ color, width: 2, alpha: borderAlpha });
+            this.groupsGraphics.stroke({ color, width: r * 0.1, alpha: 0.03 * alphaScale });
             this.groupsGraphics.closePath();
 
-            let label = this.groupTextMap.get(group.id);
+            let label = this.groupTextMap.get(id);
             if (!label) {
                 label = new PIXI.Text({
                     text: '',
                     style: {
                         fontFamily: 'SF Mono, monospace',
                         fontSize: 14,
-                        fill: group.color,
+                        fill: color,
                         fontWeight: 'bold',
                         letterSpacing: 1,
                         align: 'center'
@@ -440,13 +515,15 @@ export class RenderSystem {
                 });
                 label.anchor.set(0.5);
                 this.groupLabels.addChild(label);
-                this.groupTextMap.set(group.id, label);
+                this.groupTextMap.set(id, label);
             }
 
+            label.visible = true;
+            label.style.fill = color;
             label.x = visual.x;
-            label.y = visual.y - visual.radius - 20;
-            label.text = `${group.label.toUpperCase()}\n${group.nodes.length}`;
-            label.alpha = zoomLevel.detail === 5 ? 0.15 : 0.9;
+            label.y = visual.y - r - 20;
+            label.text = `${labelText.toUpperCase()}\n${count}`;
+            label.alpha = (zoomLevel.detail === 5 ? 0.15 : 0.9) * alphaScale;
         });
     }
 
