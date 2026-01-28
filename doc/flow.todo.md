@@ -1,6 +1,7 @@
-===
+=== DOING
 
-do you know gource visualization? I like it, especially the visual actors hitting nodes around, I want to have it.
+do you know gource visualization https://gource.io/ ? I like it, especially the visual actors hitting nodes around, I want to have it.
+lets implement it as AgentSystem, dont forget the laser beam and amazing UI UX
 
 ===
 
