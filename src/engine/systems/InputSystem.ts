@@ -1,7 +1,8 @@
 import * as PIXI from 'pixi.js';
 import { CameraSystem } from './CameraSystem';
-import { ZOOM_LEVELS } from '../../utils/constants';
+import { ZOOM_LEVELS, DEFAULT_CAMERA_CONFIG } from '../../utils/constants';
 import { useGraphStore } from '../../store/graphStore';
+import { CameraConfig } from '../../types';
 
 export interface HitTestCallback {
     (x: number, y: number): string | number | null;
@@ -11,6 +12,8 @@ export class InputSystem {
     private app: PIXI.Application;
     private camera: CameraSystem;
     private hitTestNode: HitTestCallback;
+
+    private config: CameraConfig = DEFAULT_CAMERA_CONFIG;
     
     // Interaction State
     isDragging: boolean = false;
@@ -28,6 +31,7 @@ export class InputSystem {
 
     // Velocity Tracking
     private dragVelocity = { x: 0, y: 0 };
+    private cursorPanVelocity = { x: 0, y: 0 }; // State for joystick momentum
     private lastDragTime = 0;
     
     // Hit Testing State
@@ -44,10 +48,17 @@ export class InputSystem {
     private tapTimer: any = null;
     private shouldIgnoreNextTap = false;
 
+    // Keyboard State
+    private pressedKeys = new Set<string>();
+
     constructor(app: PIXI.Application, camera: CameraSystem, hitTestNode: HitTestCallback) {
         this.app = app;
         this.camera = camera;
         this.hitTestNode = hitTestNode;
+    }
+
+    updateConfig(config: CameraConfig) {
+        this.config = config;
     }
 
     bindEvents() {
@@ -58,7 +69,8 @@ export class InputSystem {
             const rect = canvas.getBoundingClientRect();
             const x = e.clientX - rect.left;
             const y = e.clientY - rect.top;
-            const delta = e.deltaY > 0 ? 0.9 : 1.1;
+            const factor = 1 + (this.config.zoomSensitivity || 0.15);
+            const delta = e.deltaY > 0 ? (1 / factor) : factor;
             this.camera.setZoom(this.camera.currentZoom * delta, x, y);
         }, { passive: false });
         
@@ -117,6 +129,18 @@ export class InputSystem {
         canvas.addEventListener('pointerup', onPointerUp);
         canvas.addEventListener('pointercancel', onPointerUp);
         canvas.addEventListener('pointerleave', onPointerLeave);
+
+        // Keyboard events for modifiers
+        window.addEventListener('keydown', (e) => {
+            this.pressedKeys.add(e.key);
+        });
+        window.addEventListener('keyup', (e) => {
+            this.pressedKeys.delete(e.key);
+        });
+        // Clear keys on blur to avoid stuck keys
+        window.addEventListener('blur', () => {
+            this.pressedKeys.clear();
+        });
     }
 
     handlePointerDown() {
@@ -183,8 +207,12 @@ export class InputSystem {
             this.app.canvas.style.cursor = 'grab';
             
             // Apply momentum if the fling was recent (within 50ms)
-            if (Date.now() - this.lastDragTime < 50) {
-                this.camera.throwMomentum(this.dragVelocity.x, this.dragVelocity.y);
+            if (this.config.panMomentum && Date.now() - this.lastDragTime < 50) {
+                this.camera.throwMomentum(
+                    this.dragVelocity.x,
+                    this.dragVelocity.y,
+                    this.config.panFriction
+                );
             }
         } else {
             this.lastCentroid = this.getCentroid();
@@ -299,20 +327,84 @@ export class InputSystem {
         return { x: x / size, y: y / size };
     }
 
-    getEdgePanVelocity(width: number, height: number): { x: number, y: number } {
-        // Disable if dragging camera or if mouse is not over canvas
-        if (this.isDragging || this.lastMouseX === null || this.lastMouseY === null) {
+    processAutoPan(width: number, height: number): { x: number, y: number } {
+        // Check if enabled
+        const conf = this.config.panning;
+        if (!conf.enabled) {
             return { x: 0, y: 0 };
         }
 
-        const margin = 75; // Distance from edge to start panning
-        const maxSpeed = 25; // Max speed at the very edge
-        const power = 2; // Easing power (squared) for smoother gradient
-        
+        // Check mode (Always vs Keypress)
+        if (conf.activeMode === 'keypress') {
+             const key = conf.activationKey || 'Control';
+             if (!this.pressedKeys.has(key)) {
+                 // Decelerate if in cursor mode with momentum
+                 if (conf.mode === 'cursor') {
+                     this.cursorPanVelocity.x *= 0.8;
+                     this.cursorPanVelocity.y *= 0.8;
+                     if (Math.abs(this.cursorPanVelocity.x) < 0.1 && Math.abs(this.cursorPanVelocity.y) < 0.1) {
+                         return { x: 0, y: 0 };
+                     }
+                     return { ...this.cursorPanVelocity };
+                 }
+                 return { x: 0, y: 0 };
+             }
+        }
+
+        // Disable if dragging camera or if mouse is not over canvas
+        if (this.isDragging || this.lastMouseX === null || this.lastMouseY === null) {
+             // Quick decay to stop
+             this.cursorPanVelocity.x = 0;
+             this.cursorPanVelocity.y = 0;
+             return { x: 0, y: 0 };
+        }
+
+        let targetVx = 0;
+        let targetVy = 0;
+
+        // --- CURSOR / JOYSTICK MODE ---
+        if (conf.mode === 'cursor') {
+            const cx = width / 2;
+            const cy = height / 2;
+            const dx = this.lastMouseX - cx;
+            const dy = this.lastMouseY - cy;
+
+            // Normalize distance relative to screen size (using smallest dimension for consistent circular deadzone)
+            const maxDist = Math.min(width, height) / 2;
+            const dist = Math.hypot(dx, dy);
+            const normDist = Math.min(dist / maxDist, 1.0);
+
+            if (normDist > conf.deadzone) {
+                // Re-map 0..1 from deadzone edge to screen edge
+                // This creates the "highest zone as small area movement" effect because we curve the start
+                const activeT = (normDist - conf.deadzone) / (1.0 - conf.deadzone);
+                
+                // Power curve: Small movements = very slow precision. Large movements = fast.
+                const intensity = Math.pow(activeT, 2.5); // 2.5 power for fine control near center
+                
+                const speed = conf.speed * intensity;
+                
+                // Opposite direction: Negate the offset to pull the world toward the cursor
+                targetVx = -(dx / dist) * speed;
+                targetVy = -(dy / dist) * speed;
+            }
+            
+            // Apply Momentum (Smoothing)
+            const alpha = conf.smoothing; // e.g. 0.1
+            this.cursorPanVelocity.x += (targetVx - this.cursorPanVelocity.x) * alpha;
+            this.cursorPanVelocity.y += (targetVy - this.cursorPanVelocity.y) * alpha;
+
+            return { ...this.cursorPanVelocity };
+        }
+
+        // --- EDGE MODE (Classic) ---
+        const margin = conf.zoneSize;
+        const maxSpeed = conf.speed;
+        const power = 2; 
+        const ease = (t: number) => Math.pow(t, power);
+
         let vx = 0;
         let vy = 0;
-
-        const ease = (t: number) => Math.pow(t, power);
 
         // X axis
         if (this.lastMouseX < margin) {
@@ -332,6 +424,7 @@ export class InputSystem {
             vy = -maxSpeed * ease(t);
         }
 
+        // No momentum state for edge panning (usually preferred snappy)
         return { x: vx, y: vy };
     }
 }

@@ -77,3 +77,19 @@ export interface BackgroundConfig {
   opacity: number;
   nebulaDensity: number;
 }
+
+export interface CameraConfig {
+  zoomSensitivity: number;
+  panMomentum: boolean;
+  panFriction: number;     // 0.0 to 1.0 (For drag flinging)
+  panning: {
+    enabled: boolean;
+    mode: 'edge' | 'cursor'; // 'edge' = Classic RTS, 'cursor' = Joystick/Touchpad feel
+    activeMode: 'always' | 'keypress';
+    activationKey: 'Control' | 'Shift' | 'Alt';
+    speed: number;        // Max speed
+    zoneSize: number;     // Pixel distance for Edge mode
+    deadzone: number;     // 0.0-1.0% radius for Cursor mode
+    smoothing: number;    // 0.0-1.0, Lower = more momentum/slide
+  };
+}

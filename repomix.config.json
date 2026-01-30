@@ -29,19 +29,13 @@
   },
   "include": 
 [
-  "src/engine/systems/RenderSystem.ts",
-  "src/engine/GraphEngine.ts",
-  "src/engine/systems/GroupSystem.ts",
   "src/engine/systems/CameraSystem.ts",
-  "src/utils/constants.ts",
-  "src/engine/visuals/shared.ts",
-          "src/types.ts",
+  "src/engine/systems/InputSystem.ts",
   "src/store/graphStore.ts",
+  "src/types.ts",
   "src/components/controls/GraphInspector.tsx",
-  "src/engine/systems/RenderSystem.ts",
+  "src/components/GraphControls.tsx",
   "src/engine/GraphEngine.ts",
-  "src/engine/systems/CameraSystem.ts",
-  "src/engine/systems/GroupSystem.ts",
   "src/utils/constants.ts"
 ]
 ,

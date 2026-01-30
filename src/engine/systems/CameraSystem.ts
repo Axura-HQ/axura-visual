@@ -265,12 +265,15 @@ export class CameraSystem {
         this.worldContainer.y += dy;
     }
 
-    throwMomentum(vx: number, vy: number) {
+    throwMomentum(vx: number, vy: number, friction: number = 0.92) {
         this.stopTracking();
+        const decay = Math.max(0.01, Math.min(0.99, friction));
+        const distanceMult = 1 / (1 - decay);
+        const duration = Math.log(0.01) / Math.log(decay) / 60;
         gsap.to(this.worldContainer, {
-            x: `+=${vx * 10}`,
-            y: `+=${vy * 10}`,
-            duration: 0.8,
+            x: `+=${vx * distanceMult}`,
+            y: `+=${vy * distanceMult}`,
+            duration: Math.min(duration, 2.0),
             ease: "power2.out"
         });
     }

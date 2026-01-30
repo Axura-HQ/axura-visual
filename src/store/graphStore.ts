@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField, CardScaleConfig, BackgroundConfig } from '../types';
-import { ZOOM_LEVELS } from '../utils/constants';
+import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField, CardScaleConfig, BackgroundConfig, CameraConfig } from '../types';
+import { ZOOM_LEVELS, DEFAULT_CAMERA_CONFIG } from '../utils/constants';
 import type { GraphEngine } from '../engine/GraphEngine';
 
 interface GraphState {
@@ -50,6 +50,10 @@ interface GraphState {
   // Background Settings
   backgroundConfig: BackgroundConfig;
   setBackgroundConfig: (config: Partial<BackgroundConfig>) => void;
+
+  // Camera Settings
+  cameraConfig: CameraConfig;
+  setCameraConfig: (config: Partial<CameraConfig> | ((prev: CameraConfig) => Partial<CameraConfig>)) => void;
 
   // Engine Actions (Proxies)
   zoomIn: () => void;
@@ -172,6 +176,27 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   setBackgroundConfig: (config) => {
     set((state) => ({ backgroundConfig: { ...state.backgroundConfig, ...config } }));
     withEngine(get, (e) => e.updateBackgroundConfig(get().backgroundConfig));
+  },
+
+  cameraConfig: DEFAULT_CAMERA_CONFIG,
+
+  setCameraConfig: (input) => {
+    set((state) => {
+      const newConfig = typeof input === 'function' ? input(state.cameraConfig) : input;
+      // Deep merge for panning object to prevent overwrites
+      let panning = state.cameraConfig.panning;
+      if (newConfig.panning) {
+          panning = { ...panning, ...newConfig.panning };
+      }
+      
+      const merged = { 
+          ...state.cameraConfig, 
+          ...newConfig,
+          panning 
+      };
+      return { cameraConfig: merged };
+    });
+    withEngine(get, (e) => e.updateCameraConfig(get().cameraConfig));
   },
 
   zoomIn: () => withEngine(get, (e) => e.zoomIn()),

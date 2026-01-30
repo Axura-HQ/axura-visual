@@ -1,6 +1,6 @@
 
 import * as PIXI from 'pixi.js';
-import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef, CardScaleConfig } from '../types';
+import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef, CardScaleConfig, CameraConfig } from '../types';
 import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII } from '../utils/constants';
 import { useGraphStore } from '../store/graphStore';
 import { useFilterStore } from '../store/filterStore';
@@ -35,6 +35,7 @@ export class GraphEngine {
     physicsConfig: PhysicsConfig;
     groupingField: GroupingField = 'groupId';
     isGroupingEnabled: boolean = true;
+    cameraConfig: CameraConfig;
 
     // Sync
     public onTick: (() => void) | null = null;
@@ -58,6 +59,7 @@ export class GraphEngine {
         this.physicsConfig = state.physicsConfig;
         this.groupingField = state.groupingField;
         this.isGroupingEnabled = state.isGroupingEnabled;
+        this.cameraConfig = state.cameraConfig;
 
         // Initialize Systems
         this.groupSystem = new GroupSystem();
@@ -77,6 +79,7 @@ export class GraphEngine {
             this.cameraSystem,
             this.hitTestNode.bind(this)
         );
+        this.inputSystem.updateConfig(this.cameraConfig);
 
         // Restore Tunnel Vision state if active
         if (state.isTunnelVisionEnabled) {
@@ -167,11 +170,11 @@ export class GraphEngine {
 
             this.stepPhysics();
 
-            const edgePan = this.inputSystem.getEdgePanVelocity(this.app.screen.width, this.app.screen.height);
+            const autoPan = this.inputSystem.processAutoPan(this.app.screen.width, this.app.screen.height);
 
-            if (edgePan.x !== 0 || edgePan.y !== 0) {
+            if (Math.abs(autoPan.x) > 0.01 || Math.abs(autoPan.y) > 0.01) {
                 // Manual pan overrides other movements
-                this.cameraSystem.pan(edgePan.x, edgePan.y);
+                this.cameraSystem.pan(autoPan.x, autoPan.y);
             }
 
             // 2. Update Background (Parallax)
@@ -327,6 +330,11 @@ export class GraphEngine {
         } else {
             this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
         }
+    }
+
+    updateCameraConfig(config: CameraConfig) {
+        this.cameraConfig = config;
+        this.inputSystem.updateConfig(config);
     }
 
     updateCardScale(scale: CardScaleConfig) {

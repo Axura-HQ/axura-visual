@@ -1,6 +1,6 @@
 import React from 'react';
-import { Sliders, X, RotateCcw, ChevronRight, Zap, Cpu } from 'lucide-react';
-import { PhysicsConfig, GroupingField, RenderMode, BackgroundConfig } from '../../types';
+import { Sliders, X, RotateCcw, ChevronRight, Zap, Cpu, Move } from 'lucide-react';
+import { PhysicsConfig, GroupingField, RenderMode, BackgroundConfig, CameraConfig } from '../../types';
 import { PhysicsSlider } from './PhysicsSlider';
 import { useGraphStore } from '../../store/graphStore';
 
@@ -23,12 +23,15 @@ interface GraphInspectorProps {
 export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
     const {
         cardScale, setCardScale,
-        backgroundConfig, setBackgroundConfig
+        backgroundConfig, setBackgroundConfig,
+        cameraConfig, setCameraConfig
     } = useGraphStore(state => ({
         cardScale: state.cardScale,
         setCardScale: state.setCardScale,
         backgroundConfig: state.backgroundConfig,
-        setBackgroundConfig: state.setBackgroundConfig
+        setBackgroundConfig: state.setBackgroundConfig,
+        cameraConfig: state.cameraConfig,
+        setCameraConfig: state.setCameraConfig
     }));
     return (
         <div
@@ -147,6 +150,119 @@ export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
                             <Zap size={12} /> GPU / PIXI
                         </button>
                     </div>
+                </div>
+
+                <div className="h-px bg-white/10" />
+
+                {/* Camera / RTS Controls */}
+                <div className="space-y-4">
+                    <div className="flex justify-between items-center">
+                        <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">RTS Camera</label>
+                    </div>
+                    
+                    {/* Panning Controls */}
+                    <div className="bg-black/20 p-3 rounded-xl border border-white/5 space-y-3">
+                        <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-medium text-white flex items-center gap-2">
+                                <Move size={12} className="text-graph-amber" />
+                                Auto Panning
+                            </span>
+                            <div
+                                className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${cameraConfig.panning.enabled ? 'bg-graph-amber' : 'bg-gray-700'}`}
+                                onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, enabled: !prev.panning.enabled } }))}
+                            >
+                                <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${cameraConfig.panning.enabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                            </div>
+                        </div>
+
+                        {cameraConfig.panning.enabled && (
+                            <>
+                                {/* Mode Toggle */}
+                                <div className="flex bg-black/40 p-1 rounded-lg mb-2">
+                                    <button
+                                        onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, mode: 'edge' } }))}
+                                        className={`flex-1 text-[9px] py-1 rounded transition-all ${cameraConfig.panning.mode === 'edge' ? 'bg-graph-teal text-black font-bold' : 'text-gray-400 hover:text-white'}`}
+                                    >
+                                        EDGE
+                                    </button>
+                                    <button
+                                        onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, mode: 'cursor' } }))}
+                                        className={`flex-1 text-[9px] py-1 rounded transition-all ${cameraConfig.panning.mode === 'cursor' ? 'bg-graph-teal text-black font-bold' : 'text-gray-400 hover:text-white'}`}
+                                    >
+                                        CURSOR
+                                    </button>
+                                </div>
+
+                                <div className="flex items-center gap-2 text-[10px]">
+                                    <button 
+                                        onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, activeMode: 'always' } }))}
+                                        className={`flex-1 py-1.5 rounded border transition-colors ${cameraConfig.panning.activeMode === 'always' ? 'bg-white/10 border-white/30 text-white' : 'border-transparent text-gray-500 hover:text-gray-300'}`}
+                                    >
+                                        Always On
+                                    </button>
+                                    <button 
+                                        onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, activeMode: 'keypress' } }))}
+                                        className={`flex-1 py-1.5 rounded border transition-colors ${cameraConfig.panning.activeMode === 'keypress' ? 'bg-white/10 border-white/30 text-white' : 'border-transparent text-gray-500 hover:text-gray-300'}`}
+                                    >
+                                        Hold Key
+                                    </button>
+                                </div>
+                                
+                                {cameraConfig.panning.activeMode === 'keypress' && (
+                                    <div className="flex justify-between items-center px-1">
+                                        <span className="text-[10px] text-gray-400">Activation Key</span>
+                                        <select 
+                                            value={cameraConfig.panning.activationKey}
+                                            onChange={(e) => setCameraConfig(prev => ({ panning: { ...prev.panning, activationKey: e.target.value as any } }))}
+                                            className="bg-black border border-white/20 rounded text-[10px] text-white px-2 py-0.5 outline-none"
+                                        >
+                                            <option value="Control">Ctrl</option>
+                                            <option value="Shift">Shift</option>
+                                            <option value="Alt">Alt</option>
+                                        </select>
+                                    </div>
+                                )}
+
+                                {cameraConfig.panning.mode === 'edge' ? (
+                                    <PhysicsSlider
+                                        label="Edge Zone"
+                                        value={cameraConfig.panning.zoneSize}
+                                        min={10} max={200} step={10}
+                                        onChange={(v) => setCameraConfig(prev => ({ panning: { ...prev.panning, zoneSize: v } }))}
+                                    />
+                                ) : (
+                                    <>
+                                        <PhysicsSlider
+                                            label="Deadzone"
+                                            value={cameraConfig.panning.deadzone}
+                                            min={0} max={0.4} step={0.01}
+                                            onChange={(v) => setCameraConfig(prev => ({ panning: { ...prev.panning, deadzone: v } }))}
+                                        />
+                                        <PhysicsSlider
+                                            label="Momentum"
+                                            value={1 - cameraConfig.panning.smoothing}
+                                            min={0.1} max={0.99} step={0.01}
+                                            onChange={(v) => setCameraConfig(prev => ({ panning: { ...prev.panning, smoothing: 1 - v } }))}
+                                        />
+                                    </>
+                                )}
+
+                                <PhysicsSlider
+                                    label="Max Speed"
+                                    value={cameraConfig.panning.speed}
+                                    min={5} max={50} step={1}
+                                    onChange={(v) => setCameraConfig(prev => ({ panning: { ...prev.panning, speed: v } }))}
+                                />
+                            </>
+                        )}
+                    </div>
+
+                    <PhysicsSlider
+                        label="Zoom Sensitivity"
+                        value={cameraConfig.zoomSensitivity}
+                        min={0.05} max={0.5} step={0.05}
+                        onChange={(v) => setCameraConfig({ zoomSensitivity: v })}
+                    />
                 </div>
 
                 <div className="h-px bg-white/10" />

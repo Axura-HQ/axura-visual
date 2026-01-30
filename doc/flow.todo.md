@@ -1,3 +1,26 @@
+===
+
+search bar/field only expand on hover
+
+===
+
+while on focused node state, pixi blur effect for unfocused node. also the group circle
+
+=== DONE
+
+RTS Camera / RTS-style Camera should really follow cursor user intent direction... and there must be granular control on setting UI like how edge, on off, sensitivity, panning momentum etc, also has mode of always on vs holding ctrl+pan 
+
+===
+
+replace rectangle minimap with round like Ephemeris YrdVaab game , should also auto big on hover so no need expand button anymore... but for mobile view should stay rectangle
+
+[
+  "src/components/Minimap.tsx",
+  "src/components/WorkforceGraph.tsx",
+  "src/index.css",
+  "src/store/graphStore.ts"
+]
+
 === DONE
 
 pixi: add depth perceived and cool smoky nebulas cloud effect so everything as good as Ephemeris YrdVaab game

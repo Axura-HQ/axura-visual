@@ -49,3 +49,19 @@ export const ZOOM_LEVELS: Record<string, import('../types').ZoomLevelDef> = {
   CARDS_MINI: { min: 0.8, max: 1.5, name: 'MINI CARDS', detail: 4 },
   CARDS_FULL: { min: 1.5, max: 5.0, name: 'FULL DETAILS', detail: 5 }
 };
+
+export const DEFAULT_CAMERA_CONFIG: import('../types').CameraConfig = {
+  zoomSensitivity: 0.15,
+  panMomentum: true,
+  panFriction: 0.88,
+  panning: {
+    enabled: true,
+    mode: 'cursor',       // Defaulting to the requested "Cursor/Touchpad" feel
+    activeMode: 'always',
+    activationKey: 'Control',
+    speed: 12,
+    zoneSize: 100,
+    deadzone: 0.15,       // 15% center deadzone
+    smoothing: 0.08       // Low value = high momentum/smoothness
+  }
+};
