@@ -87,23 +87,26 @@ export const SearchBar: React.FC = () => {
         inputRef.current?.blur();
     };
 
+    const isExpanded = isOpen || query.length > 0;
+
     return (
         <div 
             ref={containerRef}
-            className="fixed z-50 transition-all duration-300 ease-out font-sans pointer-events-auto
+            className={`fixed z-50 transition-all duration-300 ease-out font-sans pointer-events-auto
                 /* Mobile: Top center with margin, preventing overlap with top-right elements */
                 top-4 left-4 right-16
                 /* Desktop: Top Left specific width */
-                md:top-6 md:left-6 md:right-auto md:w-96
-            "
+                md:top-6 md:left-6 md:right-auto
+                ${isExpanded ? 'md:w-96' : 'md:w-12 hover:md:w-96 focus-within:md:w-96'}
+            `}
         >
             {/* Input Container */}
             <div className={`
                 relative flex items-center bg-[#1c1f26]/90 backdrop-blur-xl border border-white/10 
-                rounded-2xl shadow-2xl transition-all duration-200 group
+                rounded-2xl shadow-2xl transition-all duration-200 group overflow-hidden
                 ${isOpen ? 'rounded-b-none border-b-0 bg-[#1c1f26]' : 'hover:bg-[#1c1f26]'}
             `}>
-                <div className="pl-4 text-gray-400 group-focus-within:text-graph-teal transition-colors">
+                <div className="w-12 flex justify-center items-center text-gray-400 group-focus-within:text-graph-teal transition-colors shrink-0">
                     <Search size={20} />
                 </div>
                 
@@ -120,7 +123,7 @@ export const SearchBar: React.FC = () => {
                     spellCheck="false"
                 />
 
-                <div className="pr-3 flex items-center gap-2">
+                <div className="pr-3 flex items-center gap-2 shrink-0">
                     {query ? (
                         <button 
                             onClick={() => { setQuery(''); inputRef.current?.focus(); }}

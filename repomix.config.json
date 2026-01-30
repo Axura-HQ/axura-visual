@@ -29,10 +29,9 @@
   },
   "include": 
 [
-  "src/components/Minimap.tsx",
-  "src/components/WorkforceGraph.tsx",
+  "src/components/SearchBar.tsx",
   "src/index.css",
-  "src/store/graphStore.ts"
+  "tailwind.config.js"
 ]
 ,
   "ignore": {

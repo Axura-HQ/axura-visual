@@ -1,4 +1,4 @@
-===
+=== DONE
 
 search bar/field only expand on hover
 
@@ -14,12 +14,12 @@ RTS Camera / RTS-style Camera should really follow cursor user intent direction.
 
 replace rectangle minimap with round like Ephemeris YrdVaab game , should also auto big on hover so no need expand button anymore... but for mobile view should stay rectangle
 
-[
-  "src/components/Minimap.tsx",
-  "src/components/WorkforceGraph.tsx",
-  "src/index.css",
-  "src/store/graphStore.ts"
-]
+---
+
+fix minimap
+
+1. nodes color within minimap should be the same as nodes canvas color on cluster view
+2. minimap touch/drag pan not working.
 
 === DONE
 
