@@ -15,9 +15,12 @@ export class RenderSystem {
     overlayContainer: PIXI.Container;
     groupsContainer: PIXI.Container;
     nodesContainer: PIXI.Container;
+    focusedNodesContainer: PIXI.Container;
     guidesContainer: PIXI.Container;
     edgesContainer: PIXI.Container;
+    focusedEdgesContainer: PIXI.Container;
     edgesGraphics: PIXI.Graphics;
+    focusedEdgesGraphics: PIXI.Graphics;
     groupsGraphics: PIXI.Graphics;
     groupLabels: PIXI.Container;
 
@@ -51,6 +54,9 @@ export class RenderSystem {
     private lastRenderMode: RenderMode = 'react';
     private lastCameraSystem: CameraSystem | null = null;
 
+    // Filters
+    private blurFilter: PIXI.BlurFilter;
+
     constructor(app: PIXI.Application, worldContainer: PIXI.Container, overlayContainer: PIXI.Container) {
         this.app = app;
         this.worldContainer = worldContainer;
@@ -60,19 +66,28 @@ export class RenderSystem {
         this.edgesContainer = new PIXI.Container();
         this.guidesContainer = new PIXI.Container();
         this.nodesContainer = new PIXI.Container();
+        this.focusedNodesContainer = new PIXI.Container();
+        this.focusedEdgesContainer = new PIXI.Container();
         this.groupLabels = new PIXI.Container();
 
         this.edgesGraphics = new PIXI.Graphics();
+        this.focusedEdgesGraphics = new PIXI.Graphics();
         this.groupsGraphics = new PIXI.Graphics();
 
         this.worldContainer.addChild(this.groupsContainer);
         this.worldContainer.addChild(this.edgesContainer);
         this.worldContainer.addChild(this.guidesContainer);
         this.worldContainer.addChild(this.nodesContainer);
+        this.worldContainer.addChild(this.focusedEdgesContainer);
+        this.worldContainer.addChild(this.focusedNodesContainer);
         this.worldContainer.addChild(this.groupLabels);
 
         this.groupsContainer.addChild(this.groupsGraphics);
         this.edgesContainer.addChild(this.edgesGraphics);
+        this.focusedEdgesContainer.addChild(this.focusedEdgesGraphics);
+
+        this.blurFilter = new PIXI.BlurFilter();
+        this.blurFilter.strength = 5;
     }
 
     setNavigationHandler(handler: (targetId: string | number) => void) {
@@ -117,6 +132,7 @@ export class RenderSystem {
 
     setData(data: GraphData, onHover: (id: string | number | null) => void) {
         this.nodesContainer.removeChildren();
+        this.focusedNodesContainer.removeChildren();
         this.groupLabels.removeChildren();
         this.nodeSprites = [];
         this.groupVisuals.clear();
@@ -334,6 +350,15 @@ export class RenderSystem {
         this.selectedNodeSprite = null;
         this.hoveredNodeSprite = null;
 
+        const isFocusMode = selectedId !== null;
+        const blurFilters = isFocusMode ? [this.blurFilter] : null;
+
+        // Apply Blur to Background Layers
+        this.groupsContainer.filters = blurFilters;
+        this.edgesContainer.filters = blurFilters;
+        this.nodesContainer.filters = blurFilters;
+        this.groupLabels.filters = blurFilters;
+
         if (selectedId !== null) {
             const index = nodes.findIndex(n => n.id === selectedId);
             if (index !== -1) {
@@ -374,6 +399,29 @@ export class RenderSystem {
             const index = nodes.findIndex(n => n.id === hoveredId);
             if (index !== -1) {
                 this.hoveredNodeSprite = this.nodeSprites[index];
+            }
+        }
+
+        // Sort nodes into focused/unfocused containers
+        if (isFocusMode) {
+            this.nodeSprites.forEach((sprite, index) => {
+                // Keep connected nodes and hovered node sharp
+                const isFocused = this.connectedNodes.has(index) || sprite === this.hoveredNodeSprite;
+                
+                if (isFocused) {
+                    if (sprite.parent !== this.focusedNodesContainer) {
+                        this.focusedNodesContainer.addChild(sprite);
+                    }
+                } else {
+                    if (sprite.parent !== this.nodesContainer) {
+                        this.nodesContainer.addChild(sprite);
+                    }
+                }
+            });
+        } else {
+            // Reset: Move everything back to nodesContainer
+            while (this.focusedNodesContainer.children.length > 0) {
+                this.nodesContainer.addChild(this.focusedNodesContainer.children[0]);
             }
         }
 
@@ -529,7 +577,9 @@ export class RenderSystem {
 
     private drawEdges(data: GraphData, cameraSystem: CameraSystem) {
         this.edgesGraphics.clear();
+        this.focusedEdgesGraphics.clear();
         const level = cameraSystem.getCurrentZoomLevelDef();
+        const isFocusMode = this.selectedNodeSprite !== null;
 
         data.edges.forEach(edge => {
             const source = data.nodes[edge.source];
@@ -541,13 +591,15 @@ export class RenderSystem {
                 (this.selectedNodeSprite && ((this.selectedNodeSprite as any).nodeIndex === edge.source || (this.selectedNodeSprite as any).nodeIndex === edge.target)) ||
                 (this.hoveredNodeSprite && ((this.hoveredNodeSprite as any).nodeIndex === edge.source || (this.hoveredNodeSprite as any).nodeIndex === edge.target));
 
+            const targetGraphics = (isHighlighted && isFocusMode) ? this.focusedEdgesGraphics : this.edgesGraphics;
+
             const alpha = isHighlighted ? 0.8 : (level.detail <= 2 ? 0.15 : 0.3);
             const color = isHighlighted ? COLORS.edgeActive : COLORS.edge;
             const width = isHighlighted ? 2 : 1;
 
-            this.edgesGraphics.moveTo(source.x, source.y);
-            this.edgesGraphics.lineTo(target.x, target.y);
-            this.edgesGraphics.stroke({ color, width, alpha });
+            targetGraphics.moveTo(source.x, source.y);
+            targetGraphics.lineTo(target.x, target.y);
+            targetGraphics.stroke({ color, width, alpha });
         });
     }
 

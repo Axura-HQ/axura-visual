@@ -2,7 +2,7 @@
 
 search bar/field only expand on hover
 
-===
+=== DONE
 
 while on focused node state, pixi blur effect for unfocused node. also the group circle
 

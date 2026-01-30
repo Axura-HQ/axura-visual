@@ -29,9 +29,11 @@
   },
   "include": 
 [
-  "src/components/SearchBar.tsx",
-  "src/index.css",
-  "tailwind.config.js"
+  "src/engine/systems/RenderSystem.ts",
+  "src/engine/systems/GroupSystem.ts",
+  "src/engine/GraphEngine.ts",
+  "src/utils/constants.ts",
+  "src/store/graphStore.ts"
 ]
 ,
   "ignore": {
