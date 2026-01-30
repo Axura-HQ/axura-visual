@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField, CardScaleConfig } from '../types';
+import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField, CardScaleConfig, BackgroundConfig } from '../types';
 import { ZOOM_LEVELS } from '../utils/constants';
 import type { GraphEngine } from '../engine/GraphEngine';
 
@@ -46,6 +46,10 @@ interface GraphState {
   // Card Settings
   cardScale: CardScaleConfig;
   setCardScale: (scale: Partial<CardScaleConfig>) => void;
+
+  // Background Settings
+  backgroundConfig: BackgroundConfig;
+  setBackgroundConfig: (config: Partial<BackgroundConfig>) => void;
 
   // Engine Actions (Proxies)
   zoomIn: () => void;
@@ -152,10 +156,22 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   },
 
   cardScale: { mini: 1.0, full: 1.0 },
-  
+
   setCardScale: (scale) => {
     set((state) => ({ cardScale: { ...state.cardScale, ...scale } }));
     withEngine(get, (e) => e.updateCardScale(get().cardScale));
+  },
+
+  backgroundConfig: {
+    enabled: true,
+    speed: 1.0,
+    opacity: 1.0,
+    nebulaDensity: 0.5
+  },
+
+  setBackgroundConfig: (config) => {
+    set((state) => ({ backgroundConfig: { ...state.backgroundConfig, ...config } }));
+    withEngine(get, (e) => e.updateBackgroundConfig(get().backgroundConfig));
   },
 
   zoomIn: () => withEngine(get, (e) => e.zoomIn()),

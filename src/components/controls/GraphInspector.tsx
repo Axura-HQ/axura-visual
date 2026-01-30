@@ -1,6 +1,6 @@
 import React from 'react';
 import { Sliders, X, RotateCcw, ChevronRight, Zap, Cpu } from 'lucide-react';
-import { PhysicsConfig, GroupingField, RenderMode } from '../../types';
+import { PhysicsConfig, GroupingField, RenderMode, BackgroundConfig } from '../../types';
 import { PhysicsSlider } from './PhysicsSlider';
 import { useGraphStore } from '../../store/graphStore';
 
@@ -21,7 +21,15 @@ interface GraphInspectorProps {
 }
 
 export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
-    const { cardScale, setCardScale } = useGraphStore(state => ({ cardScale: state.cardScale, setCardScale: state.setCardScale }));
+    const {
+        cardScale, setCardScale,
+        backgroundConfig, setBackgroundConfig
+    } = useGraphStore(state => ({
+        cardScale: state.cardScale,
+        setCardScale: state.setCardScale,
+        backgroundConfig: state.backgroundConfig,
+        setBackgroundConfig: state.setBackgroundConfig
+    }));
     return (
         <div
             className={`fixed z-50 bg-[#0f1217]/90 backdrop-blur-2xl border border-white/10 transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] flex flex-col shadow-2xl
@@ -55,6 +63,8 @@ export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
                     <div className="flex justify-between items-center">
                         <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Visuals</label>
                     </div>
+
+                    {/* Tunnel Vision Toggle */}
                     <div className="flex items-center justify-between bg-black/20 p-3 rounded-xl border border-white/5">
                         <div className="flex flex-col">
                             <span className="text-[11px] font-medium text-white">Tunnel Vision</span>
@@ -66,6 +76,45 @@ export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
                         >
                             <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isTunnelVisionEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
                         </div>
+                    </div>
+
+                    {/* Atmosphere Settings */}
+                    <div className="bg-black/20 p-3 rounded-xl border border-white/5 space-y-3">
+                        <div className="flex items-center justify-between mb-1">
+                            <span className="text-[11px] font-medium text-white flex items-center gap-2">
+                                <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+                                Atmosphere
+                            </span>
+                            <div
+                                className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${backgroundConfig.enabled ? 'bg-indigo-600' : 'bg-gray-700'}`}
+                                onClick={() => setBackgroundConfig({ enabled: !backgroundConfig.enabled })}
+                            >
+                                <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${backgroundConfig.enabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                            </div>
+                        </div>
+
+                        {backgroundConfig.enabled && (
+                            <>
+                                <PhysicsSlider
+                                    label="Density"
+                                    value={backgroundConfig.nebulaDensity}
+                                    min={0} max={1} step={0.05}
+                                    onChange={(v) => setBackgroundConfig({ nebulaDensity: v })}
+                                />
+                                <PhysicsSlider
+                                    label="Flow Speed"
+                                    value={backgroundConfig.speed}
+                                    min={0} max={3} step={0.1}
+                                    onChange={(v) => setBackgroundConfig({ speed: v })}
+                                />
+                                <PhysicsSlider
+                                    label="Opacity"
+                                    value={backgroundConfig.opacity}
+                                    min={0} max={1} step={0.05}
+                                    onChange={(v) => setBackgroundConfig({ opacity: v })}
+                                />
+                            </>
+                        )}
                     </div>
                 </div>
 

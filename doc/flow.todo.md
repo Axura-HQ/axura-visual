@@ -1,3 +1,7 @@
+=== DONE
+
+pixi: add depth perceived and cool smoky nebulas cloud effect so everything as good as Ephemeris YrdVaab game
+
 === DOING
 
 do you know gource visualization https://gource.io/ ? I like it, especially the visual actors hitting nodes around, I want to have it.

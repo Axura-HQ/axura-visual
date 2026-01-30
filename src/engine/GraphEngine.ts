@@ -11,6 +11,7 @@ import { PhysicsSystem } from './systems/PhysicsSystem';
 import { CameraSystem } from './systems/CameraSystem';
 import { InputSystem } from './systems/InputSystem';
 import { RenderSystem } from './systems/RenderSystem';
+import { BackgroundSystem } from './systems/BackgroundSystem';
 import { FilterEngine } from './FilterEngine';
 import { FilterState } from '../types/filter';
 
@@ -23,6 +24,7 @@ export class GraphEngine {
     // Systems
     groupSystem: GroupSystem;
     physicsSystem: PhysicsSystem;
+    backgroundSystem: BackgroundSystem;
     cameraSystem: CameraSystem;
     inputSystem: InputSystem;
     renderSystem: RenderSystem;
@@ -60,6 +62,7 @@ export class GraphEngine {
         // Initialize Systems
         this.groupSystem = new GroupSystem();
         this.physicsSystem = new PhysicsSystem();
+        this.backgroundSystem = new BackgroundSystem(this.app);
         this.cameraSystem = new CameraSystem(this.app, this.worldContainer);
         this.renderSystem = new RenderSystem(this.app, this.worldContainer, this.overlayContainer);
         this.filterEngine = new FilterEngine();
@@ -82,6 +85,9 @@ export class GraphEngine {
                 this.cameraSystem.trackNode(state.selectedNodeId);
             }
         }
+
+        // Apply initial background config
+        this.backgroundSystem.updateConfig(state.backgroundConfig);
 
         // Subscribe to Filter Store for automatic updates
         this.unsubscribeFilterStore = useFilterStore.subscribe((state) => {
@@ -113,7 +119,7 @@ export class GraphEngine {
         if (this.isDestroyed) return;
 
         await this.app.init({
-            background: COLORS.bg,
+            background: 0x000000,
             resizeTo: this.container,
             antialias: true,
             resolution: Math.max(window.devicePixelRatio, 2),
@@ -131,6 +137,10 @@ export class GraphEngine {
         this.app.canvas.style.touchAction = 'none';
         this.container.appendChild(this.app.canvas);
         this.app.stage.addChild(this.worldContainer);
+        
+        this.backgroundSystem.init(this.app.screen.width, this.app.screen.height);
+        this.app.stage.addChildAt(this.backgroundSystem.container, 0);
+
         // Ensure overlay is always on top
         this.app.stage.addChild(this.overlayContainer);
 
@@ -146,7 +156,10 @@ export class GraphEngine {
         useGraphStore.getState().setZoomLevel(0.5);
 
         window.addEventListener('resize', () => {
-            if (this.isInitialized) this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+            if (this.isInitialized) {
+                this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+                this.backgroundSystem.resize(this.app.screen.width, this.app.screen.height);
+            }
         });
 
         this.app.ticker.add(() => {
@@ -161,8 +174,9 @@ export class GraphEngine {
                 this.cameraSystem.pan(edgePan.x, edgePan.y);
             }
 
-            // 2. Camera (Now handled via GSAP internal ticker, just sync if needed)
-            // Nothing to do here explicitly for camera update
+            // 2. Update Background (Parallax)
+            const worldTransform = this.cameraSystem.getWorldTransform();
+            this.backgroundSystem.update(-worldTransform.x / worldTransform.scale, -worldTransform.y / worldTransform.scale, worldTransform.scale);
 
             // 3. Render
             this.renderSystem.syncSprites(this.graphData.nodes);
@@ -317,6 +331,10 @@ export class GraphEngine {
 
     updateCardScale(scale: CardScaleConfig) {
         this.renderSystem.updateCardScale(scale);
+    }
+
+    updateBackgroundConfig(config: import('../types').BackgroundConfig) {
+        this.backgroundSystem.updateConfig(config);
     }
 
     updateFilters(state: FilterState) {

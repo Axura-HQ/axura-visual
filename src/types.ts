@@ -70,3 +70,10 @@ export interface ZoomLevelDef {
   name: string;
   detail: number;
 }
+
+export interface BackgroundConfig {
+  enabled: boolean;
+  speed: number;
+  opacity: number;
+  nebulaDensity: number;
+}

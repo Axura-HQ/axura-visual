@@ -1,6 +1,6 @@
 export const COLORS = {
   bg: 0x0a0c0f,
-  bgLight: 0x0f1217,
+  bgLight: 0x1e293b,
   
   // Node type colors
   project: 0x38bdba,    // Teal
@@ -20,6 +20,13 @@ export const COLORS = {
   heatLow: 0x1e3a5f,
   heatMid: 0x38bdba,
   heatHigh: 0xf59e42
+};
+
+export const NEBULA_COLORS = {
+  void: 0x050505,       // Deepest background
+  dust: 0x1e293b,       // Subtle particulate
+  nebulaPrimary: 0x312e81, // Deep Indigo
+  nebulaSecondary: 0x115e59 // Deep Teal
 };
 
 export const CARD_DIMENSIONS = {

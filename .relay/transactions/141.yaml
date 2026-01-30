@@ -1,0 +1,835 @@
+uuid: a67b9c21-d3e4-4f5a-8b6c-1234567890ab
+projectId: quackgraph-visual
+createdAt: '2026-01-30T11:09:11.715Z'
+gitCommitMsg: 'feat: add atmospheric parallax nebula background system'
+promptSummary: >-
+  Implement a smoky nebula background effect with parallax depth using
+  search-replace strategy.
+reasoning:
+  - >-
+    I will implement the atmospheric background system using the
+    `search-replace` strategy for existing files and provide the new system
+    file. This addition includes procedural noise textures, multi-layered
+    parallax scrolling, and zoom-aware "mist" effects to create deep perceived
+    volume.
+  - '### 1. Configure Nebula Colors'
+  - '### 2. Create the Background System'
+  - '### 3. Integrate into Engine'
+operations:
+  - type: write
+    path: src/utils/constants.ts
+    content: |
+      <<<<<<< SEARCH
+        bg: 0x0a0c0f,
+        bgLight: 0x0f1217,
+      =======
+        bg: 0x0a0c0f,
+        bgLight: 0x1e293b,
+      >>>>>>> REPLACE
+      <<<<<<< SEARCH
+        heatHigh: 0xf59e42
+      };
+      =======
+        heatHigh: 0xf59e42
+      };
+
+      export const NEBULA_COLORS = {
+        void: 0x050505,       // Deepest background
+        dust: 0x1e293b,       // Subtle particulate
+        nebulaPrimary: 0x312e81, // Deep Indigo
+        nebulaSecondary: 0x115e59 // Deep Teal
+      };
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/engine/systems/BackgroundSystem.ts
+    content: |-
+      import * as PIXI from 'pixi.js';
+      import { NEBULA_COLORS } from '../../utils/constants';
+
+      interface Layer {
+          sprite: PIXI.TilingSprite;
+          speed: number;
+          scaleBase: number;
+          alphaBase: number;
+          isAdditive: boolean;
+      }
+
+      export class BackgroundSystem {
+          container: PIXI.Container;
+          app: PIXI.Application;
+          
+          private layers: Layer[] = [];
+          private width: number = 0;
+          private height: number = 0;
+          private generatedTextures: PIXI.Texture[] = [];
+
+          constructor(app: PIXI.Application) {
+              this.app = app;
+              this.container = new PIXI.Container();
+              this.container.eventMode = 'none';
+          }
+
+          init(width: number, height: number) {
+              this.width = width;
+              this.height = height;
+              this.createLayers();
+          }
+
+          resize(width: number, height: number) {
+              this.width = width;
+              this.height = height;
+              this.layers.forEach(l => {
+                  l.sprite.width = width;
+                  l.sprite.height = height;
+              });
+          }
+
+          private createNoiseTexture(color: number, density: number, size: number): PIXI.Texture {
+              const renderSize = 1024;
+              const tempContainer = new PIXI.Container();
+              const gfx = new PIXI.Graphics();
+              
+              gfx.rect(0, 0, renderSize, renderSize);
+              gfx.fill({ color: 0x000000, alpha: 0 });
+
+              for (let i = 0; i < density; i++) {
+                  const x = Math.random() * renderSize;
+                  const y = Math.random() * renderSize;
+                  const r = size * (0.5 + Math.random());
+                  const alpha = 0.05 + Math.random() * 0.1;
+
+                  gfx.circle(x, y, r);
+                  gfx.fill({ color: color, alpha });
+
+                  const wrapX = x < r ? x + renderSize : (x > renderSize - r ? x - renderSize : null);
+                  const wrapY = y < r ? y + renderSize : (y > renderSize - r ? y - renderSize : null);
+
+                  if (wrapX !== null) { gfx.circle(wrapX, y, r); gfx.fill({ color, alpha }); }
+                  if (wrapY !== null) { gfx.circle(x, wrapY, r); gfx.fill({ color, alpha }); }
+                  if (wrapX !== null && wrapY !== null) { gfx.circle(wrapX, wrapY, r); gfx.fill({ color, alpha }); }
+              }
+
+              tempContainer.addChild(gfx);
+              const texture = this.app.renderer.generateTexture({
+                  target: tempContainer,
+                  resolution: 1,
+                  frame: new PIXI.Rectangle(0, 0, renderSize, renderSize)
+              });
+              
+              this.generatedTextures.push(texture);
+              return texture;
+          }
+
+          private createLayers() {
+              const bg = new PIXI.Graphics();
+              bg.rect(0, 0, this.width, this.height);
+              bg.fill(NEBULA_COLORS.void);
+              this.container.addChild(bg);
+
+              this.app.renderer.on('resize', () => {
+                   bg.clear();
+                   bg.rect(0, 0, this.app.screen.width, this.app.screen.height);
+                   bg.fill(NEBULA_COLORS.void);
+              });
+
+              // Layer 1: Distant Dust
+              this.addLayer(this.createNoiseTexture(NEBULA_COLORS.dust, 80, 150), {
+                  speed: 0.05, scaleBase: 2.0, alphaBase: 0.4, isAdditive: false
+              });
+
+              // Layer 2: Deep Nebula
+              this.addLayer(this.createNoiseTexture(NEBULA_COLORS.nebulaPrimary, 60, 200), {
+                  speed: 0.1, scaleBase: 1.5, alphaBase: 0.3, isAdditive: true
+              });
+
+              // Layer 3: Foreground Mist
+              this.addLayer(this.createNoiseTexture(NEBULA_COLORS.nebulaSecondary, 40, 250), {
+                  speed: 0.2, scaleBase: 1.2, alphaBase: 0.2, isAdditive: true
+              });
+
+              // Layer 4: Stars
+              const starGfx = new PIXI.Graphics();
+              starGfx.rect(0,0,1024,1024).fill({alpha:0});
+              for(let i=0;i<200;i++) starGfx.circle(Math.random()*1024, Math.random()*1024, Math.random()*1.5).fill({color:0xffffff, alpha:Math.random()});
+              const starTex = this.app.renderer.generateTexture({target: starGfx});
+              this.generatedTextures.push(starTex);
+              this.addLayer(starTex, { speed: 0.02, scaleBase: 1.0, alphaBase: 0.8, isAdditive: true });
+          }
+
+          private addLayer(texture: PIXI.Texture, config: Omit<Layer, 'sprite'>) {
+              const sprite = new PIXI.TilingSprite({ texture, width: this.width, height: this.height });
+              sprite.tileScale.set(config.scaleBase);
+              sprite.alpha = config.alphaBase;
+              if (config.isAdditive) sprite.blendMode = 'add';
+              this.container.addChild(sprite);
+              this.layers.push({ ...config, sprite });
+          }
+
+          update(worldX: number, worldY: number, zoom: number) {
+              this.layers.forEach(layer => {
+                  layer.sprite.tilePosition.x = -(worldX * layer.speed);
+                  layer.sprite.tilePosition.y = -(worldY * layer.speed);
+                  const depthScale = layer.scaleBase * (1 + (zoom - 0.5) * (layer.speed * 0.5));
+                  layer.sprite.tileScale.set(depthScale);
+                  if (zoom > 2.5 && layer.isAdditive) {
+                      layer.sprite.alpha = layer.alphaBase * Math.max(0, 1 - (zoom - 2.5));
+                  } else {
+                      layer.sprite.alpha = layer.alphaBase;
+                  }
+              });
+          }
+
+          destroy() {
+              this.generatedTextures.forEach(t => t.destroy());
+              this.container.destroy({ children: true });
+          }
+      }
+    patchStrategy: replace
+  - type: write
+    path: src/engine/GraphEngine.ts
+    content: |
+      <<<<<<< SEARCH
+      import { CameraSystem } from './systems/CameraSystem';
+      import { InputSystem } from './systems/InputSystem';
+      import { RenderSystem } from './systems/RenderSystem';
+      import { FilterEngine } from './FilterEngine';
+      =======
+      import { CameraSystem } from './systems/CameraSystem';
+      import { InputSystem } from './systems/InputSystem';
+      import { RenderSystem } from './systems/RenderSystem';
+      import { BackgroundSystem } from './systems/BackgroundSystem';
+      import { FilterEngine } from './FilterEngine';
+      >>>>>>> REPLACE
+      <<<<<<< SEARCH
+          physicsSystem: PhysicsSystem;
+          cameraSystem: CameraSystem;
+          inputSystem: InputSystem;
+          renderSystem: RenderSystem;
+          filterEngine: FilterEngine;
+      =======
+          physicsSystem: PhysicsSystem;
+          backgroundSystem: BackgroundSystem;
+          cameraSystem: CameraSystem;
+          inputSystem: InputSystem;
+          renderSystem: RenderSystem;
+          filterEngine: FilterEngine;
+      >>>>>>> REPLACE
+      <<<<<<< SEARCH
+              // Initialize Systems
+              this.groupSystem = new GroupSystem();
+              this.physicsSystem = new PhysicsSystem();
+              this.cameraSystem = new CameraSystem(this.app, this.worldContainer);
+              this.renderSystem = new RenderSystem(this.app, this.worldContainer, this.overlayContainer);
+      =======
+              // Initialize Systems
+              this.groupSystem = new GroupSystem();
+              this.physicsSystem = new PhysicsSystem();
+              this.backgroundSystem = new BackgroundSystem(this.app);
+              this.cameraSystem = new CameraSystem(this.app, this.worldContainer);
+              this.renderSystem = new RenderSystem(this.app, this.worldContainer, this.overlayContainer);
+      >>>>>>> REPLACE
+      <<<<<<< SEARCH
+              await this.app.init({
+                  background: COLORS.bg,
+                  resizeTo: this.container,
+      =======
+              await this.app.init({
+                  background: 0x000000,
+                  resizeTo: this.container,
+      >>>>>>> REPLACE
+      <<<<<<< SEARCH
+              this.app.stage.addChild(this.worldContainer);
+              // Ensure overlay is always on top
+              this.app.stage.addChild(this.overlayContainer);
+      =======
+              this.app.stage.addChild(this.worldContainer);
+              
+              this.backgroundSystem.init(this.app.screen.width, this.app.screen.height);
+              this.app.stage.addChildAt(this.backgroundSystem.container, 0);
+
+              // Ensure overlay is always on top
+              this.app.stage.addChild(this.overlayContainer);
+      >>>>>>> REPLACE
+      <<<<<<< SEARCH
+              window.addEventListener('resize', () => {
+                  if (this.isInitialized) this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+              });
+      =======
+              window.addEventListener('resize', () => {
+                  if (this.isInitialized) {
+                      this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+                      this.backgroundSystem.resize(this.app.screen.width, this.app.screen.height);
+                  }
+              });
+      >>>>>>> REPLACE
+      <<<<<<< SEARCH
+                  if (edgePan.x !== 0 || edgePan.y !== 0) {
+                      // Manual pan overrides other movements
+                      this.cameraSystem.pan(edgePan.x, edgePan.y);
+                  }
+
+                  // 2. Camera (Now handled via GSAP internal ticker, just sync if needed)
+                  // Nothing to do here explicitly for camera update
+
+                  // 3. Render
+      =======
+                  if (edgePan.x !== 0 || edgePan.y !== 0) {
+                      // Manual pan overrides other movements
+                      this.cameraSystem.pan(edgePan.x, edgePan.y);
+                  }
+
+                  // 2. Update Background (Parallax)
+                  const worldTransform = this.cameraSystem.getWorldTransform();
+                  this.backgroundSystem.update(-worldTransform.x / worldTransform.scale, -worldTransform.y / worldTransform.scale, worldTransform.scale);
+
+                  // 3. Render
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+snapshot:
+  src/engine/systems/BackgroundSystem.ts: null
+  src/utils/constants.ts: >-
+    export const COLORS = {
+      bg: 0x0a0c0f,
+      bgLight: 0x0f1217,
+      
+      // Node type colors
+      project: 0x38bdba,    // Teal
+      task: 0xf59e42,       // Amber
+      person: 0xa78bfa,     // Purple
+      milestone: 0x34d399,  // Green
+      blocker: 0xef4444,    // Red
+      
+      // UI colors
+      edge: 0x2a3441,
+      edgeActive: 0x38bdba,
+      guide: 0xffffff,
+      text: 0xe8f4f3,
+      textMuted: 0x6b7280,
+      
+      // Heat map gradient
+      heatLow: 0x1e3a5f,
+      heatMid: 0x38bdba,
+      heatHigh: 0xf59e42
+    };
+
+
+    export const CARD_DIMENSIONS = {
+      MINI: { w: 140, h: 48, r: 8 },
+      FULL: { w: 200, h: 100, r: 8 }
+    };
+
+
+    export const NODE_HIT_RADII = {
+      HEAT: 15,
+      DOTS: 25,
+      BADGES: 28,
+      PADDING: 15
+    };
+
+
+    export const ZOOM_LEVELS: Record<string, import('../types').ZoomLevelDef> =
+    {
+      // Adjusted zoom thresholds to allow seeing stable clusters before details pop in
+      HEAT: { min: 0.05, max: 0.2, name: 'HEAT MAP', detail: 1 },
+      DOTS: { min: 0.2, max: 0.4, name: 'CLUSTERS', detail: 2 },
+      BADGES: { min: 0.4, max: 0.8, name: 'BADGES', detail: 3 },
+      CARDS_MINI: { min: 0.8, max: 1.5, name: 'MINI CARDS', detail: 4 },
+      CARDS_FULL: { min: 1.5, max: 5.0, name: 'FULL DETAILS', detail: 5 }
+    };
+  src/engine/GraphEngine.ts: >-
+
+    import * as PIXI from 'pixi.js';
+
+    import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef,
+    CardScaleConfig } from '../types';
+
+    import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII } from
+    '../utils/constants';
+
+    import { useGraphStore } from '../store/graphStore';
+
+    import { useFilterStore } from '../store/filterStore';
+
+
+    // Systems
+
+    import { GroupSystem } from './systems/GroupSystem';
+
+    import { PhysicsSystem } from './systems/PhysicsSystem';
+
+    import { CameraSystem } from './systems/CameraSystem';
+
+    import { InputSystem } from './systems/InputSystem';
+
+    import { RenderSystem } from './systems/RenderSystem';
+
+    import { FilterEngine } from './FilterEngine';
+
+    import { FilterState } from '../types/filter';
+
+
+    export class GraphEngine {
+        app: PIXI.Application;
+        container: HTMLElement;
+        worldContainer: PIXI.Container;
+        overlayContainer: PIXI.Container;
+
+        // Systems
+        groupSystem: GroupSystem;
+        physicsSystem: PhysicsSystem;
+        cameraSystem: CameraSystem;
+        inputSystem: InputSystem;
+        renderSystem: RenderSystem;
+        filterEngine: FilterEngine;
+
+        // Data & Config
+        graphData: GraphData;
+        physicsConfig: PhysicsConfig;
+        groupingField: GroupingField = 'groupId';
+        isGroupingEnabled: boolean = true;
+
+        // Sync
+        public onTick: (() => void) | null = null;
+        private unsubscribeFilterStore: (() => void) | null = null;
+        private lastFilterState: Partial<FilterState> = {};
+        private isInitialized = false;
+        private isDestroyed = false;
+
+        // Caching for smart diffing
+        private lastVisibleNodeIds: Set<string | number> | null = null;
+
+        constructor(container: HTMLElement) {
+            this.container = container;
+            this.app = new PIXI.Application();
+            this.graphData = { nodes: [], edges: [], groups: [] };
+
+            this.worldContainer = new PIXI.Container();
+            this.overlayContainer = new PIXI.Container();
+
+            const state = useGraphStore.getState();
+            this.physicsConfig = state.physicsConfig;
+            this.groupingField = state.groupingField;
+            this.isGroupingEnabled = state.isGroupingEnabled;
+
+            // Initialize Systems
+            this.groupSystem = new GroupSystem();
+            this.physicsSystem = new PhysicsSystem();
+            this.cameraSystem = new CameraSystem(this.app, this.worldContainer);
+            this.renderSystem = new RenderSystem(this.app, this.worldContainer, this.overlayContainer);
+            this.filterEngine = new FilterEngine();
+
+            this.renderSystem.updateCardScale(state.cardScale);
+            // Init render mode from store
+            this.renderSystem.setRenderMode(useGraphStore.getState().renderMode, this.cameraSystem);
+
+            // Input system needs access to hit testing which is now visual
+            this.inputSystem = new InputSystem(
+                this.app,
+                this.cameraSystem,
+                this.hitTestNode.bind(this)
+            );
+
+            // Restore Tunnel Vision state if active
+            if (state.isTunnelVisionEnabled) {
+                this.setTunnelVision(true);
+                if (state.selectedNodeId) {
+                    this.cameraSystem.trackNode(state.selectedNodeId);
+                }
+            }
+
+            // Subscribe to Filter Store for automatic updates
+            this.unsubscribeFilterStore = useFilterStore.subscribe((state) => {
+                if (this.hasFilterStateChanged(state)) {
+                    this.updateFilters(state);
+                }
+            });
+
+            // Navigation Handler (Clicking an arrow guide)
+            this.renderSystem.setNavigationHandler((targetId) => {
+                // Prevent the tap from being registered as a background click
+                this.inputSystem.cancelTap();
+
+                // Update Store
+                useGraphStore.getState().setSelectedNode(targetId);
+            });
+
+            // Register data getter for camera tracking
+            this.cameraSystem.registerNodePositionGetter((id) => {
+                const n = this.graphData.nodes.find(node => node.id === id);
+                return n ? { x: n.x, y: n.y } : undefined;
+            });
+
+            // Register all nodes getter for bounds tracking
+            this.cameraSystem.registerAllNodesGetter(() => this.graphData.nodes);
+        }
+
+        async init(data: GraphData) {
+            if (this.isDestroyed) return;
+
+            await this.app.init({
+                background: COLORS.bg,
+                resizeTo: this.container,
+                antialias: true,
+                resolution: Math.max(window.devicePixelRatio, 2),
+                autoDensity: true,
+            });
+
+            if (this.isDestroyed) {
+                this.app.destroy(true, { children: true });
+                return;
+            }
+
+            this.isInitialized = true;
+            this.app.canvas.style.width = '100%';
+            this.app.canvas.style.height = '100%';
+            this.app.canvas.style.touchAction = 'none';
+            this.container.appendChild(this.app.canvas);
+            this.app.stage.addChild(this.worldContainer);
+            // Ensure overlay is always on top
+            this.app.stage.addChild(this.overlayContainer);
+
+            // Explicit resize to ensure mobile viewport is caught immediately
+            this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+
+            this.worldContainer.eventMode = 'static';
+            this.overlayContainer.eventMode = 'none'; // Click-through
+
+            this.cameraSystem.init();
+            this.setData(data);
+            this.inputSystem.bindEvents();
+            useGraphStore.getState().setZoomLevel(0.5);
+
+            window.addEventListener('resize', () => {
+                if (this.isInitialized) this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
+            });
+
+            this.app.ticker.add(() => {
+                if (this.isDestroyed) return;
+
+                this.stepPhysics();
+
+                const edgePan = this.inputSystem.getEdgePanVelocity(this.app.screen.width, this.app.screen.height);
+
+                if (edgePan.x !== 0 || edgePan.y !== 0) {
+                    // Manual pan overrides other movements
+                    this.cameraSystem.pan(edgePan.x, edgePan.y);
+                }
+
+                // 2. Camera (Now handled via GSAP internal ticker, just sync if needed)
+                // Nothing to do here explicitly for camera update
+
+                // 3. Render
+                this.renderSystem.syncSprites(this.graphData.nodes);
+                this.renderSystem.render(
+                    this.graphData,
+                    this.groupSystem,
+                    this.cameraSystem,
+                    this.isGroupingEnabled
+                );
+
+                this.onTick?.();
+            });
+
+            // Force an initial render so Minimap has content to grab immediately
+            this.app.render();
+        }
+
+        setData(data: GraphData) {
+            this.graphData = data;
+            this.lastVisibleNodeIds = null; // Reset cache on new data
+            this.filterEngine.setData(data);
+            this.graphData.nodes.forEach(node => {
+                if (typeof node.vx === 'undefined') node.vx = 0;
+                if (typeof node.vy === 'undefined') node.vy = 0;
+                (node as any).isSleeping = false;
+                (node as any)._isHidden = false;
+            });
+
+            // Apply current filters immediately to ensure consistency
+            this.updateFilters(useFilterStore.getState());
+
+            this.renderSystem.setData(data, (id) => {
+                if (this.inputSystem.isDragging) return;
+
+                const state = useGraphStore.getState();
+                // If Tunnel Vision is ON and a node is selected, ignore hovers on other nodes
+                if (state.isTunnelVisionEnabled && state.selectedNodeId) {
+                    return;
+                }
+                state.setHoveredNode(id);
+            });
+
+            // Note: updateFilters already calls updateGroupStructure, so we don't need to call it explicitly here
+            this.warmup();
+
+            // Initialize counts
+            useFilterStore.getState().setVisibleCount(data.nodes.length, data.nodes.length);
+        }
+
+        warmup() {
+            const originalGravity = this.physicsConfig.gravity;
+            const originalFriction = this.physicsConfig.friction;
+            this.physicsConfig.gravity = 1.0;
+            this.physicsConfig.friction = 0.70;
+
+            for (let i = 0; i < 150; i++) {
+                this.stepPhysics();
+            }
+
+            this.physicsConfig.gravity = originalGravity;
+            this.physicsConfig.friction = originalFriction;
+        }
+
+        stepPhysics() {
+            this.physicsSystem.applyPhysics(this.graphData, this.groupSystem, this.physicsConfig, this.isGroupingEnabled, this.groupingField);
+            this.physicsSystem.resolveCollisions(this.graphData, this.physicsConfig);
+            this.groupSystem.applyGroupForces(this.physicsConfig);
+        }
+
+        updateGroupStructure(shouldResetVisuals: boolean = false) {
+            this.groupSystem.recomputeGroups(
+                this.graphData,
+                this.groupingField,
+                this.isGroupingEnabled,
+                this.physicsConfig.collisionRadius
+            );
+
+            if (shouldResetVisuals && this.isGroupingEnabled) {
+                // Teleport nodes to avoid cross-screen flying and trigger pop-in
+                this.groupSystem.computedGroups.forEach(group => {
+                    group.nodes.forEach(node => {
+                        // Random scatter within new group
+                        const angle = Math.random() * Math.PI * 2;
+                        const r = Math.sqrt(Math.random()) * (group.radius * 0.4);
+                        node.x = group.x + Math.cos(angle) * r;
+                        node.y = group.y + Math.sin(angle) * r;
+                        node.vx = 0;
+                        node.vy = 0;
+                    });
+                });
+                this.renderSystem.resetNodeVisuals();
+            }
+
+            this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+            useGraphStore.getState().triggerVisualUpdate();
+        }
+
+        private hasFilterStateChanged(state: FilterState): boolean {
+            const changed = 
+                state.nodeFilters !== this.lastFilterState.nodeFilters ||
+                state.edgeFilters !== this.lastFilterState.edgeFilters ||
+                state.relationshipDepth !== this.lastFilterState.relationshipDepth ||
+                state.depthOrigin !== this.lastFilterState.depthOrigin ||
+                state.composition !== this.lastFilterState.composition ||
+                state.presets !== this.lastFilterState.presets;
+
+            if (changed) {
+                this.lastFilterState = {
+                    nodeFilters: state.nodeFilters,
+                    edgeFilters: state.edgeFilters,
+                    relationshipDepth: state.relationshipDepth,
+                    depthOrigin: state.depthOrigin,
+                    composition: state.composition,
+                    presets: state.presets
+                };
+            }
+            return changed;
+        }
+
+        setGroupingEnabled(enabled: boolean) {
+            this.isGroupingEnabled = enabled;
+            this.updateGroupStructure(true);
+        }
+
+        setGroupingField(field: GroupingField) {
+            if (this.groupingField === field) return;
+            this.groupingField = field;
+            this.updateGroupStructure(true);
+        }
+
+        setTunnelVision(_enabled: boolean) {
+            // Logic moved to camera system or not needed if tracking is GSAP based
+            // We can adjust tween duration in CameraSystem if we want 'tight' vs 'loose'
+        }
+
+        setRenderMode(mode: import('../types').RenderMode) {
+            this.renderSystem.setRenderMode(mode, this.cameraSystem);
+        }
+
+        updatePhysicsConfig(config: PhysicsConfig) {
+            const prevRadius = this.physicsConfig.collisionRadius;
+            this.physicsConfig = config;
+
+            // Only recompute structure if collisionRadius changes (affects group size).
+            // Other physics changes (orbit, gravity) are applied continuously.
+            if (this.isGroupingEnabled && Math.abs(prevRadius - config.collisionRadius) > 0.1) {
+                this.updateGroupStructure(false);
+            } else {
+                this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+            }
+        }
+
+        updateCardScale(scale: CardScaleConfig) {
+            this.renderSystem.updateCardScale(scale);
+        }
+
+        updateFilters(state: FilterState) {
+            if (this.isDestroyed) return;
+
+            const selectedId = useGraphStore.getState().selectedNodeId;
+            const alwaysVisible = selectedId ? new Set([selectedId]) : undefined;
+            
+            // Compute visibility (incorporating force-shown nodes directly)
+            const { visibleNodes } = this.filterEngine.computeVisibleSet(state, alwaysVisible);
+
+            // Smart Diff: If the set of visible nodes hasn't changed, ignore
+            if (this.isVisibleSetEqual(visibleNodes)) {
+                return;
+            }
+            this.lastVisibleNodeIds = visibleNodes;
+
+            let visibleCount = 0;
+            this.graphData.nodes.forEach(node => {
+                const isHidden = !visibleNodes.has(node.id);
+                
+                (node as any)._isHidden = isHidden;
+                if (!isHidden) {
+                    visibleCount++;
+                    // Only wake up visible nodes to settle new layout
+                    (node as any).isSleeping = false;
+                }
+            });
+
+            // Update count in store for UI
+            // The subscription guard prevents infinite loops
+            useFilterStore.getState().setVisibleCount(visibleCount, this.graphData.nodes.length);
+
+            // Recompute groups because empty groups should disappear
+            // No visual reset needed here (standard filtering animation is handled by updateVisibility)
+            this.updateGroupStructure(false);
+
+            // Force visual sync immediately (optional, but good for responsiveness)
+            this.renderSystem.syncSprites(this.graphData.nodes);
+            
+            // Handle exit/enter animations for smoother transitions
+            this.renderSystem.updateVisibility(this.graphData.nodes);
+        }
+
+        getMinimapData() {
+            const nodes = this.graphData.nodes.filter(n => (n as any)._isHidden !== true);
+            const groups = Array.from(this.groupSystem.computedGroups.values()).filter(g => g.visible);
+            return { nodes, groups };
+        }
+
+        private isVisibleSetEqual(newSet: Set<string | number>): boolean {
+            if (!this.lastVisibleNodeIds) return false;
+            if (this.lastVisibleNodeIds.size !== newSet.size) return false;
+            
+            for (const id of newSet) {
+                if (!this.lastVisibleNodeIds.has(id)) return false;
+            }
+            
+            return true;
+        }
+
+        hitTestNode(x: number, y: number): string | number | null {
+            // Delegate to RenderSystem's sprites via basic hit logic or pass to RenderSystem if complex
+            // For now, duplicate basic logic here or move hit logic to RenderSystem?
+            // Let's implement hit logic here using camera transform and detail level
+            const t = this.cameraSystem.getWorldTransform();
+            const wx = (x - t.x) / t.scale;
+            const wy = (y - t.y) / t.scale;
+
+            const level = this.cameraSystem.getCurrentZoomLevelDef();
+            const detail = level.detail;
+            const hitPadding = NODE_HIT_RADII.PADDING;
+            const scale = useGraphStore.getState().cardScale;
+
+            for (let i = this.graphData.nodes.length - 1; i >= 0; i--) {
+                const node = this.graphData.nodes[i];
+                if ((node as any)._isHidden) continue;
+
+                const dx = wx - node.x;
+                const dy = wy - node.y;
+
+                let isHit = false;
+                if (detail <= 3) {
+                    const baseRadius = detail === 1 ? NODE_HIT_RADII.HEAT : (detail === 2 ? NODE_HIT_RADII.DOTS : NODE_HIT_RADII.BADGES);
+                    const radius = baseRadius + hitPadding;
+                    if (dx * dx + dy * dy <= radius * radius) isHit = true;
+                } else if (detail === 4) {
+                    const { w, h } = CARD_DIMENSIONS.MINI;
+                    const hw = (w * scale.mini) / 2 + hitPadding;
+                    const hh = (h * scale.mini) / 2 + hitPadding;
+                    if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) isHit = true;
+                } else {
+                    const { w, h } = CARD_DIMENSIONS.FULL;
+                    const hw = (w * scale.full) / 2 + hitPadding;
+                    const hh = (h * scale.full) / 2 + hitPadding;
+                    if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) isHit = true;
+                }
+                if (isHit) return node.id;
+            }
+            return null;
+        }
+
+        handleStoreSelectionChange(nodeId: string | number | null) {
+            this.cameraSystem.trackNode(nodeId);
+
+            // Sync Depth Origin to Selection
+            // This enables "Focus + Depth" exploration flow
+            useFilterStore.getState().setDepthOrigin(nodeId);
+
+            // Selection affects visibility (Force-Show), so we must update filters to ensure selected node is unhidden
+            this.updateFilters(useFilterStore.getState());
+
+            this.renderSystem.updateSelectionState(
+                nodeId,
+                useGraphStore.getState().hoveredNodeId,
+                this.graphData.nodes,
+                this.graphData.edges
+            );
+        }
+
+        handleStoreHoverChange(nodeId: string | number | null) {
+            this.renderSystem.updateSelectionState(
+                useGraphStore.getState().selectedNodeId,
+                nodeId,
+                this.graphData.nodes,
+                this.graphData.edges
+            );
+        }
+
+        zoomIn() { this.cameraSystem.zoomIn(); }
+        zoomOut() { this.cameraSystem.zoomOut(); }
+        fitView() { this.cameraSystem.fitView(); }
+        fitToFocusedNode(nodeId: string | number) {
+            this.cameraSystem.fitToFocusedNode(nodeId, this.graphData.nodes, this.graphData.edges);
+        }
+        panTo(x: number, y: number) { this.cameraSystem.panTo(x, y); }
+        getCurrentZoomLevelDef(): ZoomLevelDef { return this.cameraSystem.getCurrentZoomLevelDef(); }
+        getWorldTransform() { return this.cameraSystem.getWorldTransform(); }
+        get currentZoom() { return this.cameraSystem.currentZoom; }
+        get computedGroups() { return this.groupSystem.computedGroups; }
+        isNodeFocusedByIndex(index: number) {
+            return this.renderSystem.isNodeFocused(index);
+        }
+
+        destroy() {
+            if (this.unsubscribeFilterStore) {
+                this.unsubscribeFilterStore();
+            }
+            this.isDestroyed = true;
+            if (this.isInitialized) {
+                this.app.destroy(true, { children: true });
+            }
+        }
+    }
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 141

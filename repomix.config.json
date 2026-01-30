@@ -29,18 +29,20 @@
   },
   "include": 
 [
+  "src/engine/systems/RenderSystem.ts",
+  "src/engine/GraphEngine.ts",
+  "src/engine/systems/GroupSystem.ts",
+  "src/engine/systems/CameraSystem.ts",
+  "src/utils/constants.ts",
+  "src/engine/visuals/shared.ts",
+          "src/types.ts",
   "src/store/graphStore.ts",
+  "src/components/controls/GraphInspector.tsx",
+  "src/engine/systems/RenderSystem.ts",
   "src/engine/GraphEngine.ts",
   "src/engine/systems/CameraSystem.ts",
-  "src/components/WorkforceGraph.tsx",
-  "src/components/GraphControls.tsx",
-  "src/components/Search/SearchBar.tsx",
-  "src/components/Search/SearchResults.tsx",
-  "src/components/Search/SearchOverlay.tsx",
-  "src/utils/helpers.ts",
-  "src/types.ts",
-  "src/index.css",
-  "tailwind.config.js"
+  "src/engine/systems/GroupSystem.ts",
+  "src/utils/constants.ts"
 ]
 ,
   "ignore": {
