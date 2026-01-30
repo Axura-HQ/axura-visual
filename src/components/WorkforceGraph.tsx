@@ -269,8 +269,8 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
                         <DevTools />
                     </div>
 
-                    {/* Minimap Wrapper - Unified Top-Right Positioning for visibility */}
-                    <div className="fixed z-[100] top-4 right-4 transition-all duration-300">
+                    {/* Minimap Wrapper */}
+                    <div className="fixed z-[100] top-6 right-6 pointer-events-auto">
                         <Minimap />
                     </div>
                 </>

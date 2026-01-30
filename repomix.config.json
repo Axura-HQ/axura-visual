@@ -29,14 +29,10 @@
   },
   "include": 
 [
-  "src/engine/systems/CameraSystem.ts",
-  "src/engine/systems/InputSystem.ts",
-  "src/store/graphStore.ts",
-  "src/types.ts",
-  "src/components/controls/GraphInspector.tsx",
-  "src/components/GraphControls.tsx",
-  "src/engine/GraphEngine.ts",
-  "src/utils/constants.ts"
+  "src/components/Minimap.tsx",
+  "src/components/WorkforceGraph.tsx",
+  "src/index.css",
+  "src/store/graphStore.ts"
 ]
 ,
   "ignore": {

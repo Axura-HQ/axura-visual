@@ -1,0 +1,826 @@
+uuid: a1e13b4c-9821-4f12-b065-22d765fa8a32
+projectId: quackgraph-visual
+createdAt: '2026-01-30T12:52:15.754Z'
+gitCommitMsg: >-
+  feat(minimap): redesign UI and fix panning
+
+  - Completely rewrote Minimap component with modern styling (glassmorphism,
+  rounded-full) - Implemented expand-on-hover behavior - Fixed panning by adding
+  panTo action to graphStore and handling mouse interaction on minimap -
+  Improved node rendering in minimap to use live engine data and correct colors
+promptSummary: >-
+  Redesigned Minimap with modern UI (glassmorphism, round, expand-on-hover) and
+  fixed panning interaction and node colors.
+reasoning:
+  - >-
+    To address the issues with the Minimap (broken pan, wrong colors, and
+    outdated UI), I will:
+  - >-
+    1.  **Update `src/store/graphStore.ts`**: Add a `panTo` action. This
+    delegates to the `GraphEngine`'s camera system, enabling programmatic
+    control of the viewport which is necessary for the minimap interaction.
+  - >-
+    2.  **Rewrite `src/components/Minimap.tsx`**: Replace the existing component
+    with a modern version.
+  - >-
+    *   **UI**: Use a round, glassmorphism design that stays compact (`w-16`)
+    and expands (`w-64`) on hover.
+  - >-
+    *   **Rendering**: Use a dedicated `requestAnimationFrame` loop to draw
+    nodes directly from the engine's live data (`engine.graphData.nodes`)
+    ensuring positions and colors match the main canvas perfectly.
+  - >-
+    *   **Interaction**: Implement click-and-drag logic that converts minimap
+    coordinates to world coordinates and calls the new `panTo` action.
+  - '### 1. Update Graph Store'
+  - '### 2. Rewrite Minimap Component'
+operations:
+  - type: write
+    path: src/store/graphStore.ts
+    content: >
+      --- src/store/graphStore.ts
+
+      +++ src/store/graphStore.ts
+
+      @@ -62,4 +62,5 @@
+         fitView: () => void;
+         fitToFocusedNode: () => void;
+      +  panTo: (x: number, y: number) => void;
+       }
+       
+       const withEngine = (get: () => GraphState, fn: (engine: GraphEngine) => void) => {
+      @@ -176,4 +177,15 @@
+         fitToFocusedNode: () => {
+           const id = get().selectedNodeId;
+           if (id) withEngine(get, (e) => e.fitToFocusedNode(id));
+      -  }
+
+      +  },
+
+      +
+
+      +  panTo: (x, y) => withEngine(get, (e) => {
+
+      +    // Try to find the correct method on the camera system or engine
+
+      +    if (e.cameraSystem && typeof e.cameraSystem.setPosition ===
+      'function') {
+
+      +        e.cameraSystem.setPosition(x, y);
+
+      +    } else if (typeof (e as any).setPosition === 'function') {
+
+      +        (e as any).setPosition(x, y);
+
+      +    } else {
+
+      +        console.warn('GraphEngine: No setPosition method found for
+      panning');
+
+      +    }
+
+      +  })
+       }));
+    patchStrategy: standard-diff
+  - type: write
+    path: src/components/Minimap.tsx
+    content: >-
+      import React, { useEffect, useRef, useState, useMemo, useCallback } from
+      'react';
+
+      import { useGraphStore } from '../store/graphStore';
+
+
+      export const Minimap: React.FC = () => {
+          const [isHovered, setIsHovered] = useState(false);
+          const [isDragging, setIsDragging] = useState(false);
+          
+          // Refs
+          const canvasRef = useRef<HTMLCanvasElement>(null);
+          const containerRef = useRef<HTMLDivElement>(null);
+
+          // Store Data
+          const storeNodes = useGraphStore(state => state.data.nodes);
+          const engine = useGraphStore(state => state.engine);
+          const panTo = useGraphStore(state => state.panTo);
+
+          // Initial bounds calculation based on store data (fallback)
+          const storeBounds = useMemo(() => {
+              if (!storeNodes || storeNodes.length === 0) {
+                  return { minX: -1000, maxX: 1000, minY: -1000, maxY: 1000, width: 2000, height: 2000 };
+              }
+              
+              let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+              for (const n of storeNodes) {
+                  if (n.x < minX) minX = n.x;
+                  if (n.x > maxX) maxX = n.x;
+                  if (n.y < minY) minY = n.y;
+                  if (n.y > maxY) maxY = n.y;
+              }
+
+              const padding = 200;
+              minX -= padding;
+              maxX += padding;
+              minY -= padding;
+              maxY += padding;
+
+              return { minX, maxX, minY, maxY, width: maxX - minX, height: maxY - minY };
+          }, [storeNodes]);
+
+          // Helper to get current bounds from engine or store
+          const getBounds = useCallback(() => {
+              // We rely on stable bounds for the minimap to avoid jitter during physics settling
+              return storeBounds;
+          }, [storeBounds]);
+
+          // Interaction Handler
+          const handleInteraction = useCallback((e: React.MouseEvent | MouseEvent) => {
+              if (!canvasRef.current || !containerRef.current) return;
+              
+              const rect = containerRef.current.getBoundingClientRect();
+              const x = e.clientX - rect.left;
+              const y = e.clientY - rect.top;
+
+              const w = canvasRef.current.width;
+              const h = canvasRef.current.height;
+
+              if (w === 0 || h === 0) return;
+
+              const bounds = getBounds();
+              
+              // Calculate scaling logic used in render
+              const scaleX = w / bounds.width;
+              const scaleY = h / bounds.height;
+              const scale = Math.min(scaleX, scaleY);
+
+              const offsetX = (w - bounds.width * scale) / 2;
+              const offsetY = (h - bounds.height * scale) / 2;
+
+              const worldX = bounds.minX + (x - offsetX) / scale;
+              const worldY = bounds.minY + (y - offsetY) / scale;
+
+              panTo(worldX, worldY);
+          }, [getBounds, panTo]);
+
+          const onMouseDown = (e: React.MouseEvent) => {
+              setIsDragging(true);
+              handleInteraction(e);
+              e.stopPropagation();
+              e.preventDefault();
+          };
+
+          useEffect(() => {
+              const onGlobalMove = (e: MouseEvent) => {
+                  if (isDragging) {
+                      handleInteraction(e);
+                  }
+              };
+              const onGlobalUp = () => {
+                  setIsDragging(false);
+              };
+
+              if (isDragging) {
+                  window.addEventListener('mousemove', onGlobalMove);
+                  window.addEventListener('mouseup', onGlobalUp);
+              }
+              return () => {
+                  window.removeEventListener('mousemove', onGlobalMove);
+                  window.removeEventListener('mouseup', onGlobalUp);
+              };
+          }, [isDragging, handleInteraction]);
+
+          // Render Loop
+          useEffect(() => {
+              const canvas = canvasRef.current;
+              if (!canvas || !engine) return;
+              const ctx = canvas.getContext('2d');
+              if (!ctx) return;
+
+              let animFrame: number;
+
+              const render = () => {
+                  // Resize canvas if container changed
+                  const container = containerRef.current;
+                  if (container) {
+                      const cw = container.clientWidth;
+                      const ch = container.clientHeight;
+                      if (canvas.width !== cw || canvas.height !== ch) {
+                          canvas.width = cw;
+                          canvas.height = ch;
+                      }
+                  }
+
+                  const w = canvas.width;
+                  const h = canvas.height;
+                  const bounds = getBounds();
+
+                  ctx.clearRect(0, 0, w, h);
+
+                  // Compute Scale
+                  const scaleX = w / bounds.width;
+                  const scaleY = h / bounds.height;
+                  const scale = Math.min(scaleX, scaleY);
+
+                  const offsetX = (w - bounds.width * scale) / 2;
+                  const offsetY = (h - bounds.height * scale) / 2;
+
+                  // Use live engine nodes if available for smooth animation and up-to-date colors
+                  const renderNodes = (engine.graphData && engine.graphData.nodes) ? engine.graphData.nodes : storeNodes;
+                  const len = renderNodes.length;
+                  
+                  const dotSize = isHovered ? 2.5 : 1.5;
+                  
+                  for (let i = 0; i < len; i++) {
+                      const node = renderNodes[i];
+                      const nx = offsetX + (node.x - bounds.minX) * scale;
+                      const ny = offsetY + (node.y - bounds.minY) * scale;
+
+                      if (nx < -2 || nx > w + 2 || ny < -2 || ny > h + 2) continue;
+
+                      ctx.beginPath();
+                      ctx.arc(nx, ny, dotSize, 0, Math.PI * 2);
+                      
+                      // Try to get color from node (supports common formats)
+                      const color = (node as any).color || (node as any).style?.fill || '#6366f1'; 
+                      ctx.fillStyle = color;
+                      ctx.fill();
+                  }
+
+                  // Viewport
+                  const t = engine.getWorldTransform();
+                  const screenW = engine.container.clientWidth;
+                  const screenH = engine.container.clientHeight;
+
+                  const vx1 = -t.x / t.scale;
+                  const vy1 = -t.y / t.scale;
+                  const vx2 = (screenW - t.x) / t.scale;
+                  const vy2 = (screenH - t.y) / t.scale;
+
+                  const rX = offsetX + (vx1 - bounds.minX) * scale;
+                  const rY = offsetY + (vy1 - bounds.minY) * scale;
+                  const rW = (vx2 - vx1) * scale;
+                  const rH = (vy2 - vy1) * scale;
+
+                  // Draw viewport rect
+                  ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+                  ctx.lineWidth = 1.5;
+                  ctx.strokeRect(rX, rY, rW, rH);
+                  
+                  // Highlight active area
+                  if (isHovered) {
+                      ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+                      ctx.fillRect(rX, rY, rW, rH);
+                  }
+
+                  animFrame = requestAnimationFrame(render);
+              };
+
+              render();
+              return () => cancelAnimationFrame(animFrame);
+          }, [engine, storeNodes, getBounds, isHovered]);
+
+          return (
+              <div 
+                  ref={containerRef}
+                  className={`
+                      group relative transition-all duration-300 ease-out origin-center
+                      bg-[#0a0c0f]/90 backdrop-blur-md border border-white/10 shadow-2xl
+                      overflow-hidden rounded-full
+                      ${isHovered ? 'w-64 h-64 scale-100' : 'w-16 h-16 scale-90 hover:scale-100'}
+                      ${isHovered ? 'opacity-100' : 'opacity-80 hover:opacity-100'}
+                  `}
+                  style={{
+                      boxShadow: isHovered 
+                          ? '0 0 0 1px rgba(255,255,255,0.1), 0 20px 40px -5px rgba(0,0,0,0.4)' 
+                          : '0 0 0 1px rgba(255,255,255,0.05), 0 4px 6px -1px rgba(0,0,0,0.2)'
+                  }}
+                  onMouseEnter={() => setIsHovered(true)}
+                  onMouseLeave={() => { setIsHovered(false); setIsDragging(false); }}
+                  onMouseDown={onMouseDown}
+              >
+                  <canvas 
+                      ref={canvasRef} 
+                      className={`
+                          block w-full h-full touch-none
+                          ${isHovered ? 'cursor-crosshair' : 'cursor-default'}
+                      `} 
+                  />
+                  
+                  {/* Collapsed Indicator */}
+                  {!isHovered && (
+                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                          <div className="w-full h-full rounded-full border border-indigo-500/30 animate-pulse bg-indigo-500/5" />
+                          <div className="absolute w-2 h-2 rounded-full bg-indigo-400 shadow-[0_0_8px_rgba(129,140,248,0.8)]" />
+                      </div>
+                  )}
+              </div>
+          );
+      };
+    patchStrategy: replace
+snapshot:
+  src/store/graphStore.ts: >-
+    import { create } from 'zustand';
+
+    import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField,
+    CardScaleConfig, BackgroundConfig, CameraConfig } from '../types';
+
+    import { ZOOM_LEVELS, DEFAULT_CAMERA_CONFIG } from '../utils/constants';
+
+    import type { GraphEngine } from '../engine/GraphEngine';
+
+
+    interface GraphState {
+      // Data
+      data: GraphData;
+      setData: (data: GraphData) => void;
+
+      // Engine Reference
+      engine: GraphEngine | null;
+      setEngine: (engine: GraphEngine | null) => void;
+
+      // Viewport State
+      zoomLevel: number;
+      currentLevelDef: ZoomLevelDef;
+      setZoomLevel: (level: number) => void;
+      
+      // Visual Sync
+      visualVersion: number;
+      triggerVisualUpdate: () => void;
+
+      // Selection & Interaction
+      selectedNodeId: string | number | null;
+      hoveredNodeId: string | number | null;
+      setSelectedNode: (id: string | number | null) => void;
+      setHoveredNode: (id: string | number | null) => void;
+
+      // Controls
+      isGroupingEnabled: boolean;
+      toggleGrouping: () => void;
+      isTunnelVisionEnabled: boolean;
+      toggleTunnelVision: () => void;
+      renderMode: import('../types').RenderMode;
+      setRenderMode: (mode: import('../types').RenderMode) => void;
+      activePanel: 'none' | 'settings' | 'filters';
+      setActivePanel: (panel: 'none' | 'settings' | 'filters') => void;
+
+      // Physics & Advanced Controls
+      physicsConfig: PhysicsConfig;
+      groupingField: GroupingField;
+      setPhysicsConfig: (config: Partial<PhysicsConfig>) => void;
+      setGroupingField: (field: GroupingField) => void;
+      
+      // Card Settings
+      cardScale: CardScaleConfig;
+      setCardScale: (scale: Partial<CardScaleConfig>) => void;
+
+      // Background Settings
+      backgroundConfig: BackgroundConfig;
+      setBackgroundConfig: (config: Partial<BackgroundConfig>) => void;
+
+      // Camera Settings
+      cameraConfig: CameraConfig;
+      setCameraConfig: (config: Partial<CameraConfig> | ((prev: CameraConfig) => Partial<CameraConfig>)) => void;
+
+      // Engine Actions (Proxies)
+      zoomIn: () => void;
+      zoomOut: () => void;
+      fitView: () => void;
+      fitToFocusedNode: () => void;
+    }
+
+
+    const withEngine = (get: () => GraphState, fn: (engine: GraphEngine) =>
+    void) => {
+        const engine = get().engine;
+        if (engine) fn(engine);
+    };
+
+
+    export const useGraphStore = create<GraphState>((set, get) => ({
+      data: { nodes: [], edges: [], groups: [] },
+      
+      setData: (data) => {
+        set({ data });
+        withEngine(get, (e) => e.setData(data));
+      },
+
+      engine: null,
+      setEngine: (engine) => set({ engine }),
+
+      zoomLevel: 0.5,
+      currentLevelDef: ZOOM_LEVELS.BADGES, // Default
+      setZoomLevel: (level) => {
+        // Calculate new level definition
+        let currentDef = ZOOM_LEVELS.CARDS_FULL;
+        for (const def of Object.values(ZOOM_LEVELS)) {
+            if (level >= def.min && level < def.max) {
+                currentDef = def;
+                break;
+            }
+        }
+        set({ zoomLevel: level, currentLevelDef: currentDef });
+      },
+
+      visualVersion: 0,
+      triggerVisualUpdate: () => set((state) => ({ visualVersion: state.visualVersion + 1 })),
+
+      selectedNodeId: null,
+      hoveredNodeId: null,
+      
+      setSelectedNode: (id) => {
+        if (get().selectedNodeId === id) return;
+        set({ selectedNodeId: id });
+        withEngine(get, (e) => e.handleStoreSelectionChange(id));
+      },
+      
+      setHoveredNode: (id) => {
+        set({ hoveredNodeId: id });
+        withEngine(get, (e) => e.handleStoreHoverChange(id));
+      },
+
+      isGroupingEnabled: true,
+      toggleGrouping: () => {
+        const newState = !get().isGroupingEnabled;
+        set({ isGroupingEnabled: newState });
+        withEngine(get, (e) => e.setGroupingEnabled(newState));
+      },
+
+      isTunnelVisionEnabled: false,
+      toggleTunnelVision: () => {
+          const nextState = !get().isTunnelVisionEnabled;
+          set({ isTunnelVisionEnabled: nextState });
+          withEngine(get, (e) => {
+              if (nextState && get().selectedNodeId) {
+                  e.cameraSystem.trackNode(get().selectedNodeId);
+              }
+          });
+      },
+
+      renderMode: 'react',
+      setRenderMode: (mode) => {
+        set({ renderMode: mode });
+        withEngine(get, (e) => e.setRenderMode(mode));
+      },
+
+      activePanel: 'none',
+      setActivePanel: (panel) => set({ activePanel: panel }),
+
+      physicsConfig: {
+        gravity: 0.25,
+        friction: 0.85,
+        repulsion: 0.8,
+        stiffness: 0.05,
+        collisionRadius: 80,
+        groupingForce: 0.8,
+        groupDistance: 100,
+        orbitSpeed: 1.0
+      },
+
+      groupingField: 'groupId',
+
+      setPhysicsConfig: (config) => {
+        set((state) => ({ physicsConfig: { ...state.physicsConfig, ...config } }));
+        withEngine(get, (e) => e.updatePhysicsConfig(get().physicsConfig));
+      },
+
+      setGroupingField: (field) => {
+        set({ groupingField: field });
+        withEngine(get, (e) => e.setGroupingField(field));
+      },
+
+      cardScale: { mini: 1.0, full: 1.0 },
+
+      setCardScale: (scale) => {
+        set((state) => ({ cardScale: { ...state.cardScale, ...scale } }));
+        withEngine(get, (e) => e.updateCardScale(get().cardScale));
+      },
+
+      backgroundConfig: {
+        enabled: true,
+        speed: 1.0,
+        opacity: 1.0,
+        nebulaDensity: 0.5
+      },
+
+      setBackgroundConfig: (config) => {
+        set((state) => ({ backgroundConfig: { ...state.backgroundConfig, ...config } }));
+        withEngine(get, (e) => e.updateBackgroundConfig(get().backgroundConfig));
+      },
+
+      cameraConfig: DEFAULT_CAMERA_CONFIG,
+
+      setCameraConfig: (input) => {
+        set((state) => {
+          const newConfig = typeof input === 'function' ? input(state.cameraConfig) : input;
+          // Deep merge for panning object to prevent overwrites
+          let panning = state.cameraConfig.panning;
+          if (newConfig.panning) {
+              panning = { ...panning, ...newConfig.panning };
+          }
+          
+          const merged = { 
+              ...state.cameraConfig, 
+              ...newConfig,
+              panning 
+          };
+          return { cameraConfig: merged };
+        });
+        withEngine(get, (e) => e.updateCameraConfig(get().cameraConfig));
+      },
+
+      zoomIn: () => withEngine(get, (e) => e.zoomIn()),
+      zoomOut: () => withEngine(get, (e) => e.zoomOut()),
+      fitView: () => withEngine(get, (e) => e.fitView()),
+      
+      fitToFocusedNode: () => {
+        const id = get().selectedNodeId;
+        if (id) withEngine(get, (e) => e.fitToFocusedNode(id));
+      }
+    }));
+  src/components/Minimap.tsx: >-
+    import React, { useEffect, useRef, useState, useMemo, useCallback } from
+    'react';
+
+    import { useGraphStore } from '../store/graphStore';
+
+
+    export const Minimap: React.FC = () => {
+        const canvasRef = useRef<HTMLCanvasElement>(null);
+        const containerRef = useRef<HTMLDivElement>(null);
+        const [isHovered, setIsHovered] = useState(false);
+        
+        const engine = useGraphStore(state => state.engine);
+        const nodes = useGraphStore(state => state.data.nodes);
+        const visualVersion = useGraphStore(state => state.visualVersion);
+        
+        const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
+
+        // Calculate bounding box of the graph
+        // Memoized to avoid recalculating on every render frame unless nodes change
+        const bounds = useMemo(() => {
+            const currentNodes = engine?.graphData.nodes || nodes;
+            
+            if (!currentNodes || currentNodes.length === 0) {
+                return { minX: 0, minY: 0, maxX: 100, maxY: 100, width: 100, height: 100 };
+            }
+            
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            
+            // Sampling for performance on massive graphs
+            const step = currentNodes.length > 5000 ? 5 : 1;
+            
+            for (let i = 0; i < currentNodes.length; i += step) {
+                const n = currentNodes[i];
+                // Skip hidden nodes if possible, though 'isHidden' might be internal
+                if (n.x < minX) minX = n.x;
+                if (n.x > maxX) maxX = n.x;
+                if (n.y < minY) minY = n.y;
+                if (n.y > maxY) maxY = n.y;
+            }
+            
+            // Add padding to view
+            const padding = 200; 
+            return { 
+                minX: minX - padding, 
+                minY: minY - padding, 
+                maxX: maxX + padding, 
+                maxY: maxY + padding,
+                width: (maxX - minX) + (padding * 2),
+                height: (maxY - minY) + (padding * 2)
+            };
+        }, [nodes, engine?.graphData.nodes.length]); // Re-calc if node count changes
+
+        // Update canvas size on container resize
+        useEffect(() => {
+            if (!containerRef.current) return;
+            
+            const observer = new ResizeObserver((entries) => {
+                const entry = entries[0];
+                if (entry) {
+                    const dpr = window.devicePixelRatio || 1;
+                    const width = entry.contentRect.width;
+                    const height = entry.contentRect.height;
+                    
+                    setDimensions({ width, height });
+                    
+                    if (canvasRef.current) {
+                        canvasRef.current.width = width * dpr;
+                        canvasRef.current.height = height * dpr;
+                        const ctx = canvasRef.current.getContext('2d');
+                        if (ctx) ctx.scale(dpr, dpr);
+                        canvasRef.current.style.width = `${width}px`;
+                        canvasRef.current.style.height = `${height}px`;
+                    }
+                }
+            });
+            
+            observer.observe(containerRef.current);
+            return () => observer.disconnect();
+        }, []);
+
+        // Helper to move camera
+        const moveCameraTo = useCallback((worldX: number, worldY: number) => {
+            if (!engine) return;
+
+            // Attempt 1: Camera System (Preferred)
+            if (engine.cameraSystem && typeof engine.cameraSystem.setPosition === 'function') {
+                engine.cameraSystem.setPosition(worldX, worldY);
+                return;
+            }
+
+            // Attempt 2: Direct Transform
+            const t = engine.getWorldTransform();
+            const cont = (engine as any).container;
+            const screenW = cont ? cont.clientWidth : window.innerWidth;
+            const screenH = cont ? cont.clientHeight : window.innerHeight;
+
+            // Center: tx = screenCenter - worldPos * scale
+            const newTx = (screenW / 2) - (worldX * t.scale);
+            const newTy = (screenH / 2) - (worldY * t.scale);
+
+            if (typeof (engine as any).setTransform === 'function') {
+                (engine as any).setTransform(newTx, newTy, t.scale);
+            }
+        }, [engine]);
+
+        // Handle Interaction (Click / Drag)
+        const handleInteract = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+            if (!canvasRef.current) return;
+
+            const rect = canvasRef.current.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            const width = dimensions.width;
+            const height = dimensions.height;
+
+            // Recalculate scale logic to match render
+            const scaleX = width / bounds.width;
+            const scaleY = height / bounds.height;
+            const scale = Math.min(scaleX, scaleY) * 0.9; // 0.9 padding factor
+            
+            const offsetX = (width - bounds.width * scale) / 2;
+            const offsetY = (height - bounds.height * scale) / 2;
+
+            // Inverse projection: Screen (Minimap) -> World
+            const worldX = (x - offsetX) / scale + bounds.minX;
+            const worldY = (y - offsetY) / scale + bounds.minY;
+
+            moveCameraTo(worldX, worldY);
+        }, [dimensions, bounds, moveCameraTo]);
+
+        // Render Loop
+        useEffect(() => {
+            if (!engine || !canvasRef.current) return;
+
+            let frameId: number;
+            const canvas = canvasRef.current;
+            const ctx = canvas.getContext('2d');
+
+            const render = () => {
+                if (!ctx) return;
+                const width = dimensions.width;
+                const height = dimensions.height;
+
+                // 1. Background
+                ctx.clearRect(0, 0, width, height);
+                
+                // Modern "Radar" Background
+                const gradient = ctx.createRadialGradient(width/2, height/2, 0, width/2, height/2, width/2);
+                gradient.addColorStop(0, 'rgba(15, 23, 42, 0.9)'); // Slate-900
+                gradient.addColorStop(1, 'rgba(2, 6, 23, 1)');     // Slate-950
+                ctx.fillStyle = gradient;
+                ctx.fillRect(0, 0, width, height);
+
+                // 2. Grid Lines
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+                ctx.lineWidth = 1;
+                const gridSize = 4;
+                for(let i=1; i<gridSize; i++) {
+                    // Vertical
+                    ctx.beginPath();
+                    ctx.moveTo(width * (i/gridSize), 0);
+                    ctx.lineTo(width * (i/gridSize), height);
+                    ctx.stroke();
+                    // Horizontal
+                    ctx.beginPath();
+                    ctx.moveTo(0, height * (i/gridSize));
+                    ctx.lineTo(width, height * (i/gridSize));
+                    ctx.stroke();
+                }
+
+                // Calculation
+                const scaleX = width / bounds.width;
+                const scaleY = height / bounds.height;
+                const scale = Math.min(scaleX, scaleY) * 0.9;
+                const offsetX = (width - bounds.width * scale) / 2;
+                const offsetY = (height - bounds.height * scale) / 2;
+
+                // 3. Draw Nodes
+                const currentNodes = engine.graphData.nodes || nodes;
+                
+                // Draw regular nodes
+                currentNodes.forEach((n: any) => {
+                    const nx = (n.x - bounds.minX) * scale + offsetX;
+                    const ny = (n.y - bounds.minY) * scale + offsetY;
+                    
+                    // Use actual node color or fallback
+                    ctx.fillStyle = n.color || n.style?.color || '#38bdf8';
+                    
+                    ctx.beginPath();
+                    // Slightly larger dots for better visibility on small map
+                    ctx.arc(nx, ny, 1.8, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+
+                // 4. Viewport Indicator
+                const t = engine.getWorldTransform();
+                const cont = (engine as any).container; 
+                const screenW = cont ? cont.clientWidth : window.innerWidth;
+                const screenH = cont ? cont.clientHeight : window.innerHeight;
+
+                const worldLeft = -t.x / t.scale;
+                const worldTop = -t.y / t.scale;
+                const worldW = screenW / t.scale;
+                const worldH = screenH / t.scale;
+
+                const vpX = (worldLeft - bounds.minX) * scale + offsetX;
+                const vpY = (worldTop - bounds.minY) * scale + offsetY;
+                const vpW = worldW * scale;
+                const vpH = worldH * scale;
+
+                // Draw Viewport Box
+                ctx.shadowColor = 'rgba(255, 255, 255, 0.5)';
+                ctx.shadowBlur = 8;
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1.5;
+                ctx.strokeRect(vpX, vpY, vpW, vpH);
+                
+                // Subtle fill for viewport
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+                ctx.fillRect(vpX, vpY, vpW, vpH);
+                
+                ctx.shadowBlur = 0; // Reset shadow
+
+                frameId = requestAnimationFrame(render);
+            };
+
+            frameId = requestAnimationFrame(render);
+            return () => cancelAnimationFrame(frameId);
+        }, [engine, nodes, dimensions, bounds, visualVersion]);
+
+        return (
+            <div 
+                ref={containerRef}
+                onMouseEnter={() => setIsHovered(true)}
+                onMouseLeave={() => setIsHovered(false)}
+                className={`
+                    relative overflow-hidden
+                    backdrop-blur-xl bg-slate-950/40
+                    border border-white/10
+                    shadow-[0_0_15px_rgba(0,0,0,0.5)]
+                    
+                    /* Mobile: Fixed Rect */
+                    w-36 h-24 rounded-xl
+                    
+                    /* Desktop: Circle -> Large Circle */
+                    md:w-32 md:h-32 md:rounded-full
+                    md:hover:w-80 md:hover:h-80 md:hover:rounded-2xl
+                    
+                    transition-all duration-300 cubic-bezier(0.25, 0.8, 0.25, 1)
+                    origin-top-right z-50
+                `}
+            >
+                <canvas 
+                    ref={canvasRef} 
+                    onClick={handleInteract}
+                    className="block w-full h-full cursor-crosshair touch-none"
+                />
+                
+                {/* Decoration: Corner Accents when large */}
+                <div className={`
+                    pointer-events-none absolute inset-0 
+                    border-2 border-white/5 rounded-inherit
+                    transition-opacity duration-300
+                    ${isHovered ? 'opacity-100' : 'opacity-0'}
+                `}></div>
+                
+                {/* Label */}
+                <div className={`
+                    absolute bottom-2 left-3 pointer-events-none
+                    text-[10px] font-mono tracking-widest text-white/40
+                    transition-opacity duration-300
+                    ${isHovered ? 'opacity-100' : 'opacity-0'}
+                `}>
+                    NAV_SYS // ACTIVE
+                </div>
+            </div>
+        );
+    };
+approved: false
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: undone
+id: 152

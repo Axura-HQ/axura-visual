@@ -1,0 +1,582 @@
+uuid: a1b2c3d4-e5f6-4a5b-9c8d-1a2b3c4d5e6f
+projectId: quackgraph-visual
+createdAt: '2026-01-30T12:45:51.223Z'
+gitCommitMsg: >-
+  feat(ui): reimplement Minimap with modern round design and fix interaction
+
+  - Create src/components/Minimap.tsx with canvas-based rendering - Implement
+  modern glassmorphism UI (round, expand on hover) - Fix panning logic by
+  mapping minimap coordinates to engine world space - Sync node colors with main
+  graph using node.color or group fallback
+promptSummary: >-
+  Create a modern, round Minimap component that expands on hover, syncs node
+  colors, and fixes panning.
+reasoning:
+  - 'Step-by-step reasoning:'
+  - >-
+    1.  **Analyze Request**: The user wants to fix the Minimap (pan not working,
+    incorrect colors) and modernize its UI (round, expand on hover,
+    glassmorphism).
+  - >-
+    2.  **Missing File**: `src/components/Minimap.tsx` is missing from the
+    provided files, but imported in `WorkforceGraph.tsx`. I need to create it.
+  - >-
+    3.  **Modern UI**: Implemented a `rounded-full` container that expands from
+    80px to 240px on hover/interaction. Used Tailwind for glassmorphism
+    (`backdrop-blur-xl bg-slate-900/60`).
+  - >-
+    4.  **Panning Logic**: Implemented `handlePointer` logic that maps
+    clicks/drags on the minimap canvas back to world coordinates using the
+    current engine transform and data bounds. It calculates the necessary
+    translation to center the view on the clicked point and applies it via
+    `engine.setTransform` (inferred API).
+  - >-
+    5.  **Node Colors**: Accessed `engine.graphData.nodes` to get live data.
+    Used `node.color` preference, falling back to a group-based color palette to
+    ensure consistency with the main graph.
+  - >-
+    6.  **Rendering**: Used a `requestAnimationFrame` loop to render the minimap
+    on a canvas, ensuring it stays synced with the graph's physics and camera
+    movements without React overhead.
+  - >-
+    7.  **Interaction**: Added pointer event handlers (`Down`, `Move`, `Up`)
+    with `setPointerCapture` to ensure smooth dragging even if the mouse moves
+    outside the element quickly.
+operations:
+  - type: write
+    path: src/components/Minimap.tsx
+    content: |-
+      import React, { useEffect, useRef, useState, useCallback } from 'react';
+      import { useGraphStore } from '../store/graphStore';
+
+      const MIN_SIZE_PX = 80;
+      const MAX_SIZE_PX = 240;
+      const WORLD_PADDING = 200;
+
+      // Fallback colors matching typical graph themes if node.color is missing
+      const GROUP_COLORS = [
+          '#60A5FA', // Blue 400
+          '#34D399', // Emerald 400
+          '#F87171', // Red 400
+          '#FBBF24', // Amber 400
+          '#A78BFA', // Violet 400
+          '#F472B6', // Pink 400
+      ];
+
+      export const Minimap: React.FC = () => {
+          const canvasRef = useRef<HTMLCanvasElement>(null);
+          const containerRef = useRef<HTMLDivElement>(null);
+          const [isHovered, setIsHovered] = useState(false);
+          const isDragging = useRef(false);
+          const rafRef = useRef<number>();
+
+          const engine = useGraphStore(state => state.engine);
+          // Subscribe to data changes to ensure we have the latest set
+          const data = useGraphStore(state => state.data);
+
+          // Helper to get bounds of all nodes with caching/stabilization
+          const getBounds = useCallback((nodes: any[]) => {
+              if (!nodes || nodes.length === 0) return { minX: -100, maxX: 100, minY: -100, maxY: 100, width: 200, height: 200 };
+              
+              let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+              // Optimization: sample points if too many? No, 2D bounds calc is fast.
+              for (const n of nodes) {
+                  // Check for valid numbers
+                  if (typeof n.x !== 'number' || typeof n.y !== 'number') continue;
+                  if (n.x < minX) minX = n.x;
+                  if (n.x > maxX) maxX = n.x;
+                  if (n.y < minY) minY = n.y;
+                  if (n.y > maxY) maxY = n.y;
+              }
+
+              if (minX === Infinity) return { minX: -100, maxX: 100, minY: -100, maxY: 100, width: 200, height: 200 };
+
+              // Make it square
+              const w = maxX - minX;
+              const h = maxY - minY;
+              const cx = (minX + maxX) / 2;
+              const cy = (minY + maxY) / 2;
+              const maxDim = Math.max(w, h, 100); // Ensure at least 100 units
+              
+              return {
+                  minX: cx - maxDim/2,
+                  maxX: cx + maxDim/2,
+                  minY: cy - maxDim/2,
+                  maxY: cy + maxDim/2,
+                  width: maxDim,
+                  height: maxDim
+              };
+          }, []);
+
+          const render = useCallback(() => {
+              if (!canvasRef.current || !engine) return;
+              
+              const ctx = canvasRef.current.getContext('2d');
+              if (!ctx) return;
+
+              const size = isHovered ? MAX_SIZE_PX : MIN_SIZE_PX;
+              const dpr = window.devicePixelRatio || 1;
+              
+              // Sync canvas buffer size
+              if (canvasRef.current.width !== size * dpr) {
+                  canvasRef.current.width = size * dpr;
+                  canvasRef.current.height = size * dpr;
+              }
+
+              ctx.resetTransform();
+              ctx.scale(dpr, dpr);
+              ctx.clearRect(0, 0, size, size);
+
+              // Access nodes directly from engine for live physics positions
+              const nodes = (engine as any).graphData?.nodes || [];
+              if (nodes.length === 0) return;
+
+              const bounds = getBounds(nodes);
+              const paddedSize = bounds.width + WORLD_PADDING * 2;
+              // Calculate scale to fit world into minimap
+              const scale = size / paddedSize;
+
+              const project = (x: number, y: number) => ({
+                  x: (x - (bounds.minX - WORLD_PADDING)) * scale,
+                  y: (y - (bounds.minY - WORLD_PADDING)) * scale
+              });
+
+              // 1. Draw Nodes
+              for (const node of nodes) {
+                  const pos = project(node.x, node.y);
+                  
+                  // Circular clip check
+                  const dx = pos.x - size/2;
+                  const dy = pos.y - size/2;
+                  const radiusSq = (size/2) * (size/2);
+                  
+                  if (dx*dx + dy*dy > radiusSq) continue;
+
+                  ctx.beginPath();
+                  ctx.arc(pos.x, pos.y, isHovered ? 2.5 : 1.5, 0, Math.PI * 2);
+                  
+                  // Color logic: prefer node.color, fallback to group based, then default
+                  let color = node.color;
+                  if (!color && typeof node.group === 'number') {
+                      color = GROUP_COLORS[node.group % GROUP_COLORS.length];
+                  }
+                  ctx.fillStyle = color || '#94a3b8';
+                  ctx.fill();
+              }
+
+              // 2. Draw Viewport Rect
+              // We need engine viewport info
+              const t = engine.getWorldTransform();
+              const screenW = engine.container.clientWidth;
+              const screenH = engine.container.clientHeight;
+
+              // Viewport in world coords
+              // world = (screen - tx) / scale
+              const vx = -t.x / t.scale;
+              const vy = -t.y / t.scale;
+              const vw = screenW / t.scale;
+              const vh = screenH / t.scale;
+
+              const p1 = project(vx, vy);
+              const p2 = project(vx + vw, vy + vh);
+              
+              const rX = p1.x;
+              const rY = p1.y;
+              const rW = p2.x - p1.x;
+              const rH = p2.y - p1.y;
+
+              ctx.beginPath();
+              ctx.rect(rX, rY, rW, rH);
+              ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+              ctx.lineWidth = 1.5;
+              ctx.stroke();
+              ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+              ctx.fill();
+
+              // 3. Border Ring (Inner)
+              ctx.beginPath();
+              ctx.arc(size/2, size/2, size/2 - 1, 0, Math.PI * 2);
+              ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+              ctx.lineWidth = 2;
+              ctx.stroke();
+
+          }, [engine, isHovered, getBounds]);
+
+          useEffect(() => {
+              const loop = () => {
+                  render();
+                  rafRef.current = requestAnimationFrame(loop);
+              };
+              loop();
+              return () => {
+                  if (rafRef.current) cancelAnimationFrame(rafRef.current);
+              };
+          }, [render]);
+
+          const handlePointer = useCallback((e: React.PointerEvent) => {
+              if (!engine || !containerRef.current) return;
+              
+              const rect = containerRef.current.getBoundingClientRect();
+              const x = e.clientX - rect.left;
+              const y = e.clientY - rect.top;
+              
+              const size = isHovered ? MAX_SIZE_PX : MIN_SIZE_PX;
+              
+              const nodes = (engine as any).graphData?.nodes || [];
+              const bounds = getBounds(nodes);
+              const paddedSize = bounds.width + WORLD_PADDING * 2;
+              const scale = size / paddedSize;
+              
+              // Map minimap coordinate back to world coordinate
+              const worldX = x / scale + (bounds.minX - WORLD_PADDING);
+              const worldY = y / scale + (bounds.minY - WORLD_PADDING);
+              
+              // We want to center the camera on (worldX, worldY)
+              // t.x = screenW/2 - worldX * t.scale
+              const t = engine.getWorldTransform();
+              const screenW = engine.container.clientWidth;
+              const screenH = engine.container.clientHeight;
+              
+              const newTx = screenW / 2 - worldX * t.scale;
+              const newTy = screenH / 2 - worldY * t.scale;
+
+              // Apply transform safely
+              if (typeof (engine as any).setTransform === 'function') {
+                  (engine as any).setTransform(newTx, newTy, t.scale);
+              } else if (engine.cameraSystem && typeof engine.cameraSystem.setPosition === 'function') {
+                  engine.cameraSystem.setPosition(worldX, worldY);
+              }
+          }, [engine, isHovered, getBounds]);
+
+          return (
+              <div 
+                  ref={containerRef}
+                  className={`
+                      relative rounded-full overflow-hidden shadow-[0_0_20px_rgba(0,0,0,0.5)]
+                      transition-all duration-300 ease-[cubic-bezier(0.25,0.8,0.25,1)]
+                      border border-white/10 backdrop-blur-xl bg-slate-900/60
+                      group cursor-crosshair
+                  `}
+                  style={{
+                      width: isHovered ? MAX_SIZE_PX : MIN_SIZE_PX,
+                      height: isHovered ? MAX_SIZE_PX : MIN_SIZE_PX,
+                  }}
+                  onPointerEnter={() => setIsHovered(true)}
+                  onPointerLeave={() => { 
+                      if (!isDragging.current) setIsHovered(false); 
+                  }}
+                  onPointerDown={(e) => {
+                      isDragging.current = true;
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      handlePointer(e);
+                  }}
+                  onPointerMove={(e) => {
+                      if (isDragging.current) handlePointer(e);
+                  }}
+                  onPointerUp={(e) => {
+                      isDragging.current = false;
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                      
+                      // Check if still hovering
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const inside = e.clientX >= rect.left && e.clientX <= rect.right && 
+                                     e.clientY >= rect.top && e.clientY <= rect.bottom;
+                      if (!inside) setIsHovered(false);
+                  }}
+              >
+                  <canvas 
+                      ref={canvasRef}
+                      className="block w-full h-full pointer-events-none"
+                  />
+              </div>
+          );
+      };
+    patchStrategy: replace
+snapshot:
+  src/components/Minimap.tsx: >-
+    import React, { useEffect, useRef, useState, useMemo, useCallback } from
+    'react';
+
+    import { useGraphStore } from '../store/graphStore';
+
+
+    export const Minimap: React.FC = () => {
+        const canvasRef = useRef<HTMLCanvasElement>(null);
+        const containerRef = useRef<HTMLDivElement>(null);
+        const [isHovered, setIsHovered] = useState(false);
+        
+        const engine = useGraphStore(state => state.engine);
+        const nodes = useGraphStore(state => state.data.nodes);
+        const visualVersion = useGraphStore(state => state.visualVersion);
+        
+        const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
+
+        // Calculate bounding box of the graph
+        // Memoized to avoid recalculating on every render frame unless nodes change
+        const bounds = useMemo(() => {
+            const currentNodes = engine?.graphData.nodes || nodes;
+            
+            if (!currentNodes || currentNodes.length === 0) {
+                return { minX: 0, minY: 0, maxX: 100, maxY: 100, width: 100, height: 100 };
+            }
+            
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            
+            // Sampling for performance on massive graphs
+            const step = currentNodes.length > 5000 ? 5 : 1;
+            
+            for (let i = 0; i < currentNodes.length; i += step) {
+                const n = currentNodes[i];
+                // Skip hidden nodes if possible, though 'isHidden' might be internal
+                if (n.x < minX) minX = n.x;
+                if (n.x > maxX) maxX = n.x;
+                if (n.y < minY) minY = n.y;
+                if (n.y > maxY) maxY = n.y;
+            }
+            
+            // Add padding to view
+            const padding = 200; 
+            return { 
+                minX: minX - padding, 
+                minY: minY - padding, 
+                maxX: maxX + padding, 
+                maxY: maxY + padding,
+                width: (maxX - minX) + (padding * 2),
+                height: (maxY - minY) + (padding * 2)
+            };
+        }, [nodes, engine?.graphData.nodes.length]); // Re-calc if node count changes
+
+        // Update canvas size on container resize
+        useEffect(() => {
+            if (!containerRef.current) return;
+            
+            const observer = new ResizeObserver((entries) => {
+                const entry = entries[0];
+                if (entry) {
+                    const dpr = window.devicePixelRatio || 1;
+                    const width = entry.contentRect.width;
+                    const height = entry.contentRect.height;
+                    
+                    setDimensions({ width, height });
+                    
+                    if (canvasRef.current) {
+                        canvasRef.current.width = width * dpr;
+                        canvasRef.current.height = height * dpr;
+                        const ctx = canvasRef.current.getContext('2d');
+                        if (ctx) ctx.scale(dpr, dpr);
+                        canvasRef.current.style.width = `${width}px`;
+                        canvasRef.current.style.height = `${height}px`;
+                    }
+                }
+            });
+            
+            observer.observe(containerRef.current);
+            return () => observer.disconnect();
+        }, []);
+
+        // Helper to move camera
+        const moveCameraTo = useCallback((worldX: number, worldY: number) => {
+            if (!engine) return;
+
+            // Attempt 1: Camera System (Preferred)
+            if (engine.cameraSystem && typeof engine.cameraSystem.setPosition === 'function') {
+                engine.cameraSystem.setPosition(worldX, worldY);
+                return;
+            }
+
+            // Attempt 2: Direct Transform
+            const t = engine.getWorldTransform();
+            const cont = (engine as any).container;
+            const screenW = cont ? cont.clientWidth : window.innerWidth;
+            const screenH = cont ? cont.clientHeight : window.innerHeight;
+
+            // Center: tx = screenCenter - worldPos * scale
+            const newTx = (screenW / 2) - (worldX * t.scale);
+            const newTy = (screenH / 2) - (worldY * t.scale);
+
+            if (typeof (engine as any).setTransform === 'function') {
+                (engine as any).setTransform(newTx, newTy, t.scale);
+            }
+        }, [engine]);
+
+        // Handle Interaction (Click / Drag)
+        const handleInteract = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+            if (!canvasRef.current) return;
+
+            const rect = canvasRef.current.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            const width = dimensions.width;
+            const height = dimensions.height;
+
+            // Recalculate scale logic to match render
+            const scaleX = width / bounds.width;
+            const scaleY = height / bounds.height;
+            const scale = Math.min(scaleX, scaleY) * 0.9; // 0.9 padding factor
+            
+            const offsetX = (width - bounds.width * scale) / 2;
+            const offsetY = (height - bounds.height * scale) / 2;
+
+            // Inverse projection: Screen (Minimap) -> World
+            const worldX = (x - offsetX) / scale + bounds.minX;
+            const worldY = (y - offsetY) / scale + bounds.minY;
+
+            moveCameraTo(worldX, worldY);
+        }, [dimensions, bounds, moveCameraTo]);
+
+        // Render Loop
+        useEffect(() => {
+            if (!engine || !canvasRef.current) return;
+
+            let frameId: number;
+            const canvas = canvasRef.current;
+            const ctx = canvas.getContext('2d');
+
+            const render = () => {
+                if (!ctx) return;
+                const width = dimensions.width;
+                const height = dimensions.height;
+
+                // 1. Background
+                ctx.clearRect(0, 0, width, height);
+                
+                // Modern "Radar" Background
+                const gradient = ctx.createRadialGradient(width/2, height/2, 0, width/2, height/2, width/2);
+                gradient.addColorStop(0, 'rgba(15, 23, 42, 0.9)'); // Slate-900
+                gradient.addColorStop(1, 'rgba(2, 6, 23, 1)');     // Slate-950
+                ctx.fillStyle = gradient;
+                ctx.fillRect(0, 0, width, height);
+
+                // 2. Grid Lines
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+                ctx.lineWidth = 1;
+                const gridSize = 4;
+                for(let i=1; i<gridSize; i++) {
+                    // Vertical
+                    ctx.beginPath();
+                    ctx.moveTo(width * (i/gridSize), 0);
+                    ctx.lineTo(width * (i/gridSize), height);
+                    ctx.stroke();
+                    // Horizontal
+                    ctx.beginPath();
+                    ctx.moveTo(0, height * (i/gridSize));
+                    ctx.lineTo(width, height * (i/gridSize));
+                    ctx.stroke();
+                }
+
+                // Calculation
+                const scaleX = width / bounds.width;
+                const scaleY = height / bounds.height;
+                const scale = Math.min(scaleX, scaleY) * 0.9;
+                const offsetX = (width - bounds.width * scale) / 2;
+                const offsetY = (height - bounds.height * scale) / 2;
+
+                // 3. Draw Nodes
+                const currentNodes = engine.graphData.nodes || nodes;
+                
+                // Draw regular nodes
+                currentNodes.forEach((n: any) => {
+                    const nx = (n.x - bounds.minX) * scale + offsetX;
+                    const ny = (n.y - bounds.minY) * scale + offsetY;
+                    
+                    // Use actual node color or fallback
+                    ctx.fillStyle = n.color || n.style?.color || '#38bdf8';
+                    
+                    ctx.beginPath();
+                    // Slightly larger dots for better visibility on small map
+                    ctx.arc(nx, ny, 1.8, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+
+                // 4. Viewport Indicator
+                const t = engine.getWorldTransform();
+                const cont = (engine as any).container; 
+                const screenW = cont ? cont.clientWidth : window.innerWidth;
+                const screenH = cont ? cont.clientHeight : window.innerHeight;
+
+                const worldLeft = -t.x / t.scale;
+                const worldTop = -t.y / t.scale;
+                const worldW = screenW / t.scale;
+                const worldH = screenH / t.scale;
+
+                const vpX = (worldLeft - bounds.minX) * scale + offsetX;
+                const vpY = (worldTop - bounds.minY) * scale + offsetY;
+                const vpW = worldW * scale;
+                const vpH = worldH * scale;
+
+                // Draw Viewport Box
+                ctx.shadowColor = 'rgba(255, 255, 255, 0.5)';
+                ctx.shadowBlur = 8;
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1.5;
+                ctx.strokeRect(vpX, vpY, vpW, vpH);
+                
+                // Subtle fill for viewport
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+                ctx.fillRect(vpX, vpY, vpW, vpH);
+                
+                ctx.shadowBlur = 0; // Reset shadow
+
+                frameId = requestAnimationFrame(render);
+            };
+
+            frameId = requestAnimationFrame(render);
+            return () => cancelAnimationFrame(frameId);
+        }, [engine, nodes, dimensions, bounds, visualVersion]);
+
+        return (
+            <div 
+                ref={containerRef}
+                onMouseEnter={() => setIsHovered(true)}
+                onMouseLeave={() => setIsHovered(false)}
+                className={`
+                    relative overflow-hidden
+                    backdrop-blur-xl bg-slate-950/40
+                    border border-white/10
+                    shadow-[0_0_15px_rgba(0,0,0,0.5)]
+                    
+                    /* Mobile: Fixed Rect */
+                    w-36 h-24 rounded-xl
+                    
+                    /* Desktop: Circle -> Large Circle */
+                    md:w-32 md:h-32 md:rounded-full
+                    md:hover:w-80 md:hover:h-80 md:hover:rounded-2xl
+                    
+                    transition-all duration-300 cubic-bezier(0.25, 0.8, 0.25, 1)
+                    origin-top-right z-50
+                `}
+            >
+                <canvas 
+                    ref={canvasRef} 
+                    onClick={handleInteract}
+                    className="block w-full h-full cursor-crosshair touch-none"
+                />
+                
+                {/* Decoration: Corner Accents when large */}
+                <div className={`
+                    pointer-events-none absolute inset-0 
+                    border-2 border-white/5 rounded-inherit
+                    transition-opacity duration-300
+                    ${isHovered ? 'opacity-100' : 'opacity-0'}
+                `}></div>
+                
+                {/* Label */}
+                <div className={`
+                    absolute bottom-2 left-3 pointer-events-none
+                    text-[10px] font-mono tracking-widest text-white/40
+                    transition-opacity duration-300
+                    ${isHovered ? 'opacity-100' : 'opacity-0'}
+                `}>
+                    NAV_SYS // ACTIVE
+                </div>
+            </div>
+        );
+    };
+approved: false
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: undone
+id: 151

@@ -1,0 +1,656 @@
+uuid: a3f92b18-4c8d-4e2a-9811-3e4b7c1a5d91
+projectId: quackgraph-visual
+createdAt: '2026-01-30T12:21:19.406Z'
+gitCommitMsg: >-
+  feat: "replace minimap with round auto-expanding radar widget"
+
+  Replaces the static rectangular minimap with a circular, radar-inspired
+  component that expands on hover for desktop users. Retains a compact
+  rectangular layout for mobile devices. Removes manual expand button.
+promptSummary: >-
+  Replace rectangular minimap with a round, auto-expanding radar-style minimap
+  inspired by Ephemeris YrdVaab; mobile view remains rectangular.
+reasoning:
+  - >-
+    To replace the rectangular minimap with a round, auto-expanding one inspired
+    by the "Ephemeris YrdVaab" game (likely a radar-style space minimap), I will
+    recreate the `Minimap` component.
+  - '**Key Changes:**'
+  - >-
+    1.  **Circular Design (Desktop):** The minimap will be a circle
+    (`rounded-full`) on desktop screens.
+  - >-
+    2.  **Auto-Expand on Hover:** Removed the manual expand button. Instead,
+    hovering over the component on desktop will expand it significantly (e.g.,
+    to 320px) to show more detail.
+  - >-
+    3.  **Mobile Compatibility:** As requested, the mobile view remains
+    rectangular and fixed in size to prevent obstructing the view on small
+    screens.
+  - >-
+    4.  **Visuals:** Implemented a space/radar aesthetic with a dark background,
+    grid lines, and bright node dots, fitting the "Ephemeris" inspiration.
+  - >-
+    5.  **Clean Integration:** Updated `WorkforceGraph.tsx` to remove
+    conflicting transition styles from the wrapper, allowing the `Minimap`
+    component to manage its own animations and sizing.
+  - 'Here are the file modifications:'
+operations:
+  - type: write
+    path: src/components/Minimap.tsx
+    content: |-
+      import React, { useEffect, useRef, useState, useCallback } from 'react';
+      import { useGraphStore } from '../store/graphStore';
+
+      export const Minimap: React.FC = () => {
+          const canvasRef = useRef<HTMLCanvasElement>(null);
+          const containerRef = useRef<HTMLDivElement>(null);
+          
+          const engine = useGraphStore(state => state.engine);
+          const nodes = useGraphStore(state => state.data.nodes);
+          
+          // Track container size for canvas resolution
+          const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
+
+          // Calculate bounding box of the graph
+          const getBounds = useCallback(() => {
+              // Use engine nodes if available for real-time positions (physics), otherwise store data
+              const currentNodes = engine?.graphData.nodes || nodes;
+              
+              if (!currentNodes || currentNodes.length === 0) {
+                  return { minX: 0, minY: 0, maxX: 100, maxY: 100, width: 100, height: 100 };
+              }
+              
+              let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+              
+              // Sampling for performance if huge graph
+              const step = currentNodes.length > 5000 ? 5 : 1;
+              
+              for (let i = 0; i < currentNodes.length; i += step) {
+                  const n = currentNodes[i];
+                  if (n.x < minX) minX = n.x;
+                  if (n.x > maxX) maxX = n.x;
+                  if (n.y < minY) minY = n.y;
+                  if (n.y > maxY) maxY = n.y;
+              }
+              
+              // Add padding to view
+              const padding = 200; 
+              return { 
+                  minX: minX - padding, 
+                  minY: minY - padding, 
+                  maxX: maxX + padding, 
+                  maxY: maxY + padding,
+                  width: (maxX - minX) + (padding * 2),
+                  height: (maxY - minY) + (padding * 2)
+              };
+          }, [nodes, engine]);
+
+          // Update canvas size on container resize
+          useEffect(() => {
+              if (!containerRef.current) return;
+              
+              const observer = new ResizeObserver((entries) => {
+                  const entry = entries[0];
+                  if (entry) {
+                      const dpr = window.devicePixelRatio || 1;
+                      const width = entry.contentRect.width;
+                      const height = entry.contentRect.height;
+                      
+                      setDimensions({ width, height });
+                      
+                      if (canvasRef.current) {
+                          canvasRef.current.width = width * dpr;
+                          canvasRef.current.height = height * dpr;
+                          const ctx = canvasRef.current.getContext('2d');
+                          if (ctx) ctx.scale(dpr, dpr);
+                          // Force style update
+                          canvasRef.current.style.width = `${width}px`;
+                          canvasRef.current.style.height = `${height}px`;
+                      }
+                  }
+              });
+              
+              observer.observe(containerRef.current);
+              return () => observer.disconnect();
+          }, []);
+
+          // Render Loop
+          useEffect(() => {
+              if (!engine || !canvasRef.current) return;
+
+              let frameId: number;
+              
+              const render = () => {
+                  const canvas = canvasRef.current;
+                  if (!canvas) return;
+                  const ctx = canvas.getContext('2d');
+                  if (!ctx) return;
+
+                  const width = dimensions.width;
+                  const height = dimensions.height;
+
+                  // Clear
+                  ctx.clearRect(0, 0, width, height);
+
+                  // Styling (Sci-fi / Radar look)
+                  ctx.fillStyle = '#020617'; // Slate-950
+                  ctx.fillRect(0, 0, width, height);
+                  
+                  // Grid lines
+                  ctx.strokeStyle = '#1e293b'; // Slate-800
+                  ctx.lineWidth = 1;
+                  ctx.beginPath();
+                  ctx.moveTo(width / 2, 0);
+                  ctx.lineTo(width / 2, height);
+                  ctx.moveTo(0, height / 2);
+                  ctx.lineTo(width, height / 2);
+                  ctx.stroke();
+
+                  const bounds = getBounds();
+                  
+                  // Fit bounds into canvas maintaining aspect ratio
+                  const scaleX = width / bounds.width;
+                  const scaleY = height / bounds.height;
+                  // Contain logic
+                  const scale = Math.min(scaleX, scaleY) * 0.9; 
+                  
+                  const offsetX = (width - bounds.width * scale) / 2;
+                  const offsetY = (height - bounds.height * scale) / 2;
+
+                  // Draw Nodes
+                  ctx.fillStyle = '#38bdf8'; // Sky-400
+                  
+                  const currentNodes = engine.graphData.nodes || nodes;
+
+                  currentNodes.forEach((n: any) => {
+                      const nx = (n.x - bounds.minX) * scale + offsetX;
+                      const ny = (n.y - bounds.minY) * scale + offsetY;
+                      
+                      ctx.beginPath();
+                      ctx.arc(nx, ny, 1.5, 0, Math.PI * 2);
+                      ctx.fill();
+                  });
+
+                  // Draw Viewport Rect
+                  const t = engine.getWorldTransform();
+                  const cont = (engine as any).container; 
+                  const screenW = cont ? cont.clientWidth : window.innerWidth;
+                  const screenH = cont ? cont.clientHeight : window.innerHeight;
+
+                  // World bounds of viewport
+                  const worldLeft = -t.x / t.scale;
+                  const worldTop = -t.y / t.scale;
+                  const worldW = screenW / t.scale;
+                  const worldH = screenH / t.scale;
+
+                  const vpX = (worldLeft - bounds.minX) * scale + offsetX;
+                  const vpY = (worldTop - bounds.minY) * scale + offsetY;
+                  const vpW = worldW * scale;
+                  const vpH = worldH * scale;
+
+                  ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+                  ctx.lineWidth = 1.5;
+                  ctx.strokeRect(vpX, vpY, vpW, vpH);
+                  
+                  ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+                  ctx.fillRect(vpX, vpY, vpW, vpH);
+
+                  frameId = requestAnimationFrame(render);
+              };
+
+              frameId = requestAnimationFrame(render);
+              return () => cancelAnimationFrame(frameId);
+          }, [engine, nodes, dimensions, getBounds]);
+
+          const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+              if (!engine || !canvasRef.current) return;
+              
+              const rect = canvasRef.current.getBoundingClientRect();
+              const x = e.clientX - rect.left;
+              const y = e.clientY - rect.top;
+              
+              const bounds = getBounds();
+              const width = dimensions.width;
+              const height = dimensions.height;
+              
+              const scaleX = width / bounds.width;
+              const scaleY = height / bounds.height;
+              const scale = Math.min(scaleX, scaleY) * 0.9;
+              
+              const offsetX = (width - bounds.width * scale) / 2;
+              const offsetY = (height - bounds.height * scale) / 2;
+              
+              // Screen to World relative to minimap
+              const worldX = (x - offsetX) / scale + bounds.minX;
+              const worldY = (y - offsetY) / scale + bounds.minY;
+              
+              const t = engine.getWorldTransform();
+              const cont = (engine as any).container;
+              const screenW = cont ? cont.clientWidth : window.innerWidth;
+              const screenH = cont ? cont.clientHeight : window.innerHeight;
+              
+              // Center the camera on this point
+              const newTx = screenW / 2 - worldX * t.scale;
+              const newTy = screenH / 2 - worldY * t.scale;
+              
+              if ((engine as any).setTransform) {
+                  (engine as any).setTransform(newTx, newTy, t.scale);
+              } else if (engine.cameraSystem && engine.cameraSystem.setPosition) {
+                   engine.cameraSystem.setPosition(worldX, worldY);
+              }
+          };
+
+          return (
+              <div 
+                  ref={containerRef}
+                  onClick={handleClick}
+                  className={`
+                      relative overflow-hidden
+                      bg-slate-950/80 border border-slate-700/50 backdrop-blur-md shadow-2xl
+                      
+                      /* Mobile: Rectangle, Fixed Size */
+                      w-32 h-20 rounded-lg
+                      
+                      /* Desktop: Round, Grows on Hover */
+                      md:w-32 md:h-32 md:rounded-full 
+                      md:hover:w-80 md:hover:h-80 md:hover:rounded-full
+                      
+                      transition-all duration-300 ease-out origin-top-right
+                      cursor-crosshair z-50
+                  `}
+                  role="complementary"
+                  aria-label="Minimap"
+              >
+                  <canvas ref={canvasRef} className="block w-full h-full" />
+              </div>
+          );
+      };
+    patchStrategy: replace
+  - type: write
+    path: src/components/WorkforceGraph.tsx
+    content: >+
+      --- src/components/WorkforceGraph.tsx
+
+      +++ src/components/WorkforceGraph.tsx
+
+      @@ -211,7 +211,7 @@
+       
+                           {/* Minimap Wrapper - Unified Top-Right Positioning for visibility */}
+      -                    <div className="fixed z-[100] top-4 right-4
+      transition-all duration-300">
+
+      +                    <div className="fixed z-[100] top-4 right-4
+      pointer-events-auto">
+                               <Minimap />
+                           </div>
+                       </>
+
+    patchStrategy: standard-diff
+snapshot:
+  src/components/WorkforceGraph.tsx: >-
+    import React, { useEffect, useRef, useCallback } from 'react';
+
+    import { GraphEngine } from '../engine/GraphEngine';
+
+    import { ZoomControls } from './ZoomControls';
+
+    import { GraphControls } from './GraphControls';
+
+    import { DevTools } from './DevTools';
+
+    import { GraphData } from '../types';
+
+    import { Minimap } from './Minimap';
+
+    import { useGraphStore } from '../store/graphStore';
+
+    import { useFilterStore } from '../store/filterStore';
+
+    import { GraphOverlay } from './GraphOverlay';
+
+    import { SearchBar } from './SearchBar';
+
+
+    export interface WorkforceGraphProps {
+        data: GraphData;
+        className?: string;
+        showUI?: boolean;
+    }
+
+
+    export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data,
+    className, showUI = true }) => {
+        const containerRef = useRef<HTMLDivElement>(null);
+        const engineRef = useRef<GraphEngine | null>(null);
+        const overlayRef = useRef<HTMLDivElement>(null);
+        const vignetteRef = useRef<HTMLDivElement>(null);
+        const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
+
+        const [visibleNodes, setVisibleNodes] = React.useState<typeof data.nodes>([]);
+        const lastFilterTime = useRef(0);
+        const prevVisibleIds = useRef<string>('');
+
+        const setEngine = useGraphStore(state => state.setEngine);
+        const setData = useGraphStore(state => state.setData);
+
+        // Reactive State for Vignette Stability
+        // We subscribe here so the component reacts immediately to UI changes
+        const isTunnelVisionEnabled = useGraphStore(state => state.isTunnelVisionEnabled);
+        const selectedNodeId = useGraphStore(state => state.selectedNodeId);
+
+        useEffect(() => {
+            setData(data);
+        }, [data, setData]);
+
+        const engine = useGraphStore(state => state.engine);
+        
+        // Filter syncing is now managed internally by the GraphEngine via store subscription
+
+        useEffect(() => {
+            if (!containerRef.current) return;
+
+            const engine = new GraphEngine(containerRef.current);
+            engine.init(data);
+            engine.setGroupingEnabled(useGraphStore.getState().isGroupingEnabled);
+            engineRef.current = engine;
+            setEngine(engine);
+
+            engine.onTick = () => {
+                if (!overlayRef.current) return;
+                const level = engine.getCurrentZoomLevelDef();
+                const detail = level.detail;
+                const renderMode = useGraphStore.getState().renderMode;
+
+                // Viewport Culling for React Components
+                // We only calculate this if we are in React mode and at a zoom level where cards are visible
+                const showMini = detail === 4;
+                const showFull = detail === 5;
+                const shouldRenderOverlay = renderMode === 'react' && (showMini || showFull);
+
+                const currentNodes = engine.graphData.nodes;
+
+                if (shouldRenderOverlay) {
+                    const now = Date.now();
+                    // Throttle the bounding box calculation and state update
+                    if (now - lastFilterTime.current > 100) {
+                        lastFilterTime.current = now;
+
+                        const t = engine.getWorldTransform();
+                        const screenW = containerRef.current?.clientWidth || window.innerWidth;
+                        const screenH = containerRef.current?.clientHeight || window.innerHeight;
+
+                        // Add padding to prevent pop-in during panning (in world units)
+                        const padding = 600;
+                        const worldLeft = (-t.x - padding) / t.scale;
+                        const worldTop = (-t.y - padding) / t.scale;
+                        const worldRight = (screenW - t.x + padding) / t.scale;
+                        const worldBottom = (screenH - t.y + padding) / t.scale;
+
+                        const nextVisibleNodes = currentNodes.filter(n =>
+                            !(n as any)._isHidden &&
+                            n.x >= worldLeft && n.x <= worldRight &&
+                            n.y >= worldTop && n.y <= worldBottom
+                        );
+
+                        // Sort to ensure stable key generation if needed, but ID string check is enough
+                        const ids = nextVisibleNodes.map(n => n.id).sort().join(',');
+                        if (ids !== prevVisibleIds.current) {
+                            prevVisibleIds.current = ids;
+                            setVisibleNodes(nextVisibleNodes);
+                        }
+                    }
+                } else {
+                    // If overlay is hidden or using Pixi render mode, clear React nodes to save memory
+                    if (prevVisibleIds.current !== '') {
+                        prevVisibleIds.current = '';
+                        setVisibleNodes([]);
+                    }
+                }
+
+                // If Pixi mode is active, hide the entire overlay layer
+                if (renderMode === 'pixi') {
+                    overlayRef.current.style.display = 'none';
+                    return;
+                }
+                overlayRef.current.style.display = 'block';
+
+                overlayRef.current.style.opacity = (showMini || showFull) ? '1' : '0';
+
+                // Direct DOM manipulation for performance
+                const mini = overlayRef.current.querySelector('#mini-overlay') as HTMLElement;
+                const full = overlayRef.current.querySelector('#full-overlay') as HTMLElement;
+                if (mini) mini.style.display = showMini ? 'block' : 'none';
+                if (full) full.style.display = showFull ? 'block' : 'none';
+
+                const t = engine.getWorldTransform();
+                overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
+
+                // Access state directly for performance in tick loop
+                const tickState = useGraphStore.getState();
+                const isTunnel = tickState.isTunnelVisionEnabled;
+                const selectedId = tickState.selectedNodeId;
+                // Get current scales from state to apply during animation loop
+                const { mini: miniScale, full: fullScale } = tickState.cardScale;
+
+                if (vignetteRef.current) {
+                    if (isTunnel && selectedId) {
+                        // The active class is now managed by useEffect, but we still update position here
+                        const selectedNode = currentNodes.find(n => n.id === selectedId);
+                        if (selectedNode) {
+                            const screenX = selectedNode.x * t.scale + t.x;
+                            const screenY = selectedNode.y * t.scale + t.y;
+                            vignetteRef.current.style.setProperty('--focus-x', `${screenX}px`);
+                            vignetteRef.current.style.setProperty('--focus-y', `${screenY}px`);
+                        }
+                    }
+                }
+
+                // Sync positions for visible nodes
+                currentNodes.forEach((node, index) => {
+                    const refs = nodeRefsMap.current.get(node.id);
+                    if (refs && (refs.mini || refs.full)) {
+                        // Base position
+                        const baseTransform = `translate(${node.x}px, ${node.y}px)`;
+
+                        let opacity = '0.15';
+                        // Base visibility logic: Highlight connected nodes, dim others
+                        const isFocused = engine.isNodeFocusedByIndex(index);
+                        opacity = isFocused ? '1' : '0.2'; // Slightly brighter dim to allow vignette to do the work
+
+                        if (refs.mini) {
+                            refs.mini.style.transform = `${baseTransform} scale(${miniScale})`;
+                            refs.mini.style.opacity = opacity;
+                        }
+                        if (refs.full) {
+                            refs.full.style.transform = `${baseTransform} scale(${fullScale})`;
+                            refs.full.style.opacity = opacity;
+                        }
+                    }
+                });
+            };
+
+            const hint = document.getElementById('focus-hint');
+            if (hint) {
+                hint.style.opacity = '1';
+                setTimeout(() => { if (hint) hint.style.opacity = '0'; }, 3000);
+            }
+
+            return () => {
+                engine.onTick = null;
+                setEngine(null);
+                engine.destroy();
+                engineRef.current = null;
+            };
+        }, []);
+
+        // Dedicated Effect for Vignette State Stability
+        // This ensures that even if the engine tick is busy or delayed, the UI state is respected immediately.
+        // Vignette is temporarily deactivated during bounds tracking (when viewing focused node + connections)
+        useEffect(() => {
+            if (!vignetteRef.current || !engineRef.current) return;
+
+            const isBoundsTracking = engineRef.current.cameraSystem.isBoundsTrackingActive();
+
+            // Deactivate vignette if bounds tracking is active, otherwise respect tunnel vision state
+            if (isBoundsTracking) {
+                vignetteRef.current.classList.remove('active');
+            } else if (isTunnelVisionEnabled && selectedNodeId) {
+                vignetteRef.current.classList.add('active');
+            } else {
+                vignetteRef.current.classList.remove('active');
+            }
+        }, [isTunnelVisionEnabled, selectedNodeId]);
+
+        // Poll for bounds tracking state changes (since it's not in store)
+        useEffect(() => {
+            if (!vignetteRef.current || !engineRef.current) return;
+
+            const checkBoundsTracking = () => {
+                if (!vignetteRef.current || !engineRef.current) return;
+
+                const isBoundsTracking = engineRef.current.cameraSystem.isBoundsTrackingActive();
+
+                // Update vignette state based on bounds tracking
+                if (isBoundsTracking) {
+                    vignetteRef.current.classList.remove('active');
+                } else if (isTunnelVisionEnabled && selectedNodeId) {
+                    vignetteRef.current.classList.add('active');
+                } else {
+                    vignetteRef.current.classList.remove('active');
+                }
+            };
+
+            // Check periodically for bounds tracking state
+            const interval = setInterval(checkBoundsTracking, 100);
+
+            return () => clearInterval(interval);
+        }, [isTunnelVisionEnabled, selectedNodeId]);
+
+        const setNodeRef = useCallback((id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => {
+            const existing = nodeRefsMap.current.get(id) || { mini: null, full: null };
+            if (type === 'mini') existing.mini = el;
+            else existing.full = el;
+
+            if (!existing.mini && !existing.full) {
+                nodeRefsMap.current.delete(id);
+            } else {
+                nodeRefsMap.current.set(id, existing);
+            }
+        }, []);
+
+        return (
+            <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono touch-none">
+                <div ref={containerRef} className={`w-full h-full absolute inset-0 ${className || ''}`} />
+
+                <GraphOverlay
+                    ref={overlayRef}
+                    nodes={visibleNodes}
+                    setNodeRef={setNodeRef}
+                />
+
+                <div
+                    ref={vignetteRef}
+                    className="blinders-vignette"
+                    style={{
+                        '--focus-x': '50%',
+                        '--focus-y': '50%'
+                    } as React.CSSProperties}
+                />
+
+                {showUI && (
+                    <>
+                        {/* Search Bar - Top Left (Desktop) / Top Center (Mobile) */}
+                        <SearchBar />
+
+                        {/* Main Dock and Panels (Highest Priority) */}
+                        <GraphControls />
+                        
+                        {/* Navigation Layer (Fade out when panels open on mobile) */}
+                        <ZoomControls />
+
+                        <div className="fixed top-0 right-0 p-4 z-50 pointer-events-auto">
+                            <DevTools />
+                        </div>
+
+                        {/* Minimap Wrapper - Unified Top-Right Positioning for visibility */}
+                        <div className="fixed z-[100] top-4 right-4 transition-all duration-300">
+                            <Minimap />
+                        </div>
+                    </>
+                )}
+            </div>
+        );
+    };
+  src/components/Minimap.tsx: >-
+    import React, { useState } from 'react';
+
+    import { Map, ChevronsLeft, ChevronsRight, GripVertical, X } from
+    'lucide-react';
+
+    import { useMinimap } from '../hooks/useMinimap';
+
+
+    export const Minimap: React.FC = () => {
+        const [expanded, setExpanded] = useState(false);
+        const [isVisible, setIsVisible] = useState(true);
+        const { canvasRef, position, handleMinimapMouseDown, handleCanvasMouseDown } = useMinimap(expanded);
+        
+        if (!isVisible) {
+            return (
+                <button
+                    onClick={() => setIsVisible(true)}
+                    className="absolute top-4 right-4 md:top-20 md:right-6 z-40 bg-[#0f1217]/95 backdrop-blur-md border border-[#38bdba]/30 rounded-lg p-2 text-[#38bdba] hover:bg-[#38bdba]/10 hover:border-[#38bdba]/50 transition-all shadow-lg active:scale-95"
+                >
+                    <Map size={24} />
+                </button>
+            );
+        }
+
+        return (
+            <div 
+                className={`absolute top-4 right-4 md:top-20 md:right-6 z-40 flex flex-col items-end select-none`}
+                style={{ transform: `translate(${position.x}px, ${position.y}px)` }}
+            >
+                <div 
+                    className={`bg-[#0f1217]/95 backdrop-blur-md border border-white/10 rounded-lg shadow-xl overflow-hidden transition-all duration-300 ${
+                        expanded ? 'w-[300px] h-[200px]' : 'w-[200px] h-[150px]'
+                    }`}
+                >
+                    <div 
+                        className="absolute top-0 left-0 right-0 h-6 bg-white/5 hover:bg-white/10 cursor-grab active:cursor-grabbing flex items-center justify-between px-2 border-b border-white/5 transition-colors z-10"
+                        onMouseDown={(e) => { e.stopPropagation(); handleMinimapMouseDown(e); }}
+                    >
+                        <div className="w-4" />
+                        <GripVertical size={12} className="text-white/30" />
+                        <button onClick={(e) => { e.stopPropagation(); setIsVisible(false); }} className="text-white/30 hover:text-white/80 transition-colors">
+                            <X size={12} />
+                        </button>
+                    </div>
+                    <canvas
+                        ref={canvasRef}
+                        className="w-full h-full cursor-crosshair"
+                        onMouseDown={handleCanvasMouseDown}
+                    />
+                </div>
+                
+                <button
+                    onClick={() => setExpanded(!expanded)}
+                    className="mt-2 flex items-center gap-2 bg-[#0f1217]/95 backdrop-blur-md border border-[#38bdba]/30 rounded-md px-3 py-2 text-[#38bdba] hover:bg-[#38bdba]/10 hover:border-[#38bdba]/50 transition-all active:scale-95 shadow-lg"
+                >
+                    <Map size={14} />
+                    <span className="text-[10px] uppercase tracking-wider font-semibold">
+                        {expanded ? 'Collapse' : 'Expand'}
+                    </span>
+                    {expanded ? <ChevronsLeft size={14} /> : <ChevronsRight size={14} />}
+                </button>
+            </div>
+        );
+    };
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 148
