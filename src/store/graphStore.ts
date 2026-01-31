@@ -212,25 +212,78 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   agentConfig: {
     enabled: true,
     count: 12,
+
+    // === MOVEMENT ===
     speed: 1.5,
-    size: 1.0,
+    acceleration: 0.8,
+    deceleration: 0.9,
+    turnSpeed: 0.15,
+    orbitSpeed: 1.0,
     orbitRadius: 1.0,
+    orbitTilt: 0.3,
+    orbitVariation: 0.2,
+
+    // === VISUAL ===
+    size: 1.0,
+    sizeVariation: 0.2,
+    glowIntensity: 1.0,
+    glowSize: 1.0,
+    trailLength: 8,
+    trailWidth: 1.0,
+    trailFade: 0.85,
+    pulseSpeed: 1.0,
+
+    // === COLLISION AVOIDANCE ===
     avoidanceRadius: 150,
     avoidanceStrength: 1.0,
-    // Laser beaming controls
+    avoidanceSmoothing: 0.9,
+    separationWeight: 1.5,
+    alignmentWeight: 0.5,
+    cohesionWeight: 0.3,
+
+    // === LASER BEAMING ===
     beamEnabled: true,
     beamIntensity: 1.0,
     beamWidth: 1.0,
     beamRange: 150,
-    // Agent behavior
-    humanRatio: 0.5,
-    orbitSpeed: 1.0,
-    trailLength: 8,
-    // Entrance/Exit
+    beamPulseSpeed: 1.0,
+    beamColorShift: 0.3,
+    approachSpeed: 2.0,
+    approachCurve: 0.5,
+    hoverSpeed: 0.8,
+    hoverRadius: 60,
+    hoverJitter: 0.3,
+
+    // === ENTRANCE/EXIT (WARP) ===
     warpSpeed: 1.0,
-    // Positioning
-    approachDistance: 80,
-    hoverDistance: 60
+    warpCurve: 0.6,
+    entranceSpread: 200,
+    exitSpread: 200,
+    cometTrailLength: 20,
+    cometGlowIntensity: 2.0,
+
+    // === IDLE BEHAVIOR ===
+    idleTimeout: 300,           // 5 minutes in seconds
+    idleOrbitSpeed: 0.5,
+    idleOrbitRadius: 120,
+    idleWander: 0.2,
+
+    // === AGENT TYPES ===
+    humanRatio: 0.5,
+    humanSpeedBonus: 1.2,
+    aiSpeedBonus: 1.0,
+    humanColor: '#3b82f6',
+    aiColor: '#10b981',
+
+    // === FORMATION ===
+    formationType: 'swarm',
+    formationTightness: 0.7,
+    formationSpeed: 0.9,
+
+    // === INTERACTION ===
+    hoverScale: 1.3,
+    selectedScale: 1.5,
+    hitRadius: 30
   },
 
   setAgentConfig: (config) => {

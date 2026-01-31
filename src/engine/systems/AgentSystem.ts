@@ -85,9 +85,9 @@ export class AgentSystem {
           entranceDuration: 2000 / (overrides.warpSpeed ?? 1),
           exitDuration: 1500 / (overrides.warpSpeed ?? 1),
           edgeMargin: 100,
-          beamApproachDistance: overrides.approachDistance ?? 80,
+          beamApproachDistance: overrides.hoverRadius ?? 80,
           beamApproachDuration: 1500,
-          hoverDistance: overrides.hoverDistance ?? 60,
+          hoverDistance: overrides.hoverRadius ?? 60,
           hoverOrbitSpeed: 0.001,
           trailLength: overrides.trailLength ?? 8,
           warpTrailLength: 20, // Longer trails for comet effect during warp
