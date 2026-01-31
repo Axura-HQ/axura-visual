@@ -4,11 +4,11 @@ lets make the project as bun monorepo in packages/ and apps/web as the consumer 
 
 === 
 
-while aim for DRY , each file should be 650 token at max. so please breakdown to another files... do it all without regression
+while aim for DRY , each file should be 650 token at max. so please breakdown to another files that be reused by another... do it all without regression
 
 ===
 
-implement biome
+implement biome and bun check script for bun tsc -b and bun run lint
 
 === DONE
 

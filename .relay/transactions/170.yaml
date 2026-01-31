@@ -1,0 +1,428 @@
+uuid: 5a9143ab-a92c-4e81-9b1c-7f8e81c19b4d
+projectId: quackgraph-visual
+createdAt: '2026-01-31T06:22:34.842Z'
+gitCommitMsg: 'fix: update relative import paths for PhysicsSlider in inspector panels'
+promptSummary: >-
+  Fixed imports in inspector sub-panels to correctly reference PhysicsSlider in
+  the parent directory.
+reasoning:
+  - >-
+    The error indicates that the browser failed to load the new modules, likely
+    due to incorrect relative imports (resolving to non-existent files) or
+    because the previous operation failed to create the `inspector` directory
+    structure properly.
+  - >-
+    Based on your error log, the import `import { PhysicsSlider } from
+    '../../PhysicsSlider';` in the new files was pointing to
+    `src/components/PhysicsSlider`, but the file is located at
+    `src/components/controls/PhysicsSlider.tsx`.
+  - >-
+    I will re-create the 4 panel files with the corrected import path
+    `../PhysicsSlider`.
+  - '### 1. Fix Imports in VisualPanel.tsx'
+  - '### 2. Fix Imports in AgentPanel.tsx'
+  - '### 3. Fix Imports in CameraPanel.tsx'
+  - '### 4. Fix Imports in PhysicsPanel.tsx'
+operations:
+  - type: write
+    path: src/components/controls/inspector/VisualPanel.tsx
+    content: >-
+      import React from 'react';
+
+      import { PhysicsSlider } from '../PhysicsSlider';
+
+      import { BackgroundConfig } from '../../../types';
+
+
+      interface Props {
+          isTunnelVisionEnabled: boolean;
+          toggleTunnelVision: () => void;
+          backgroundConfig: BackgroundConfig;
+          setBackgroundConfig: (c: Partial<BackgroundConfig>) => void;
+      }
+
+
+      export const VisualPanel: React.FC<Props> = ({ isTunnelVisionEnabled,
+      toggleTunnelVision, backgroundConfig, setBackgroundConfig }) => (
+          <div className="space-y-3">
+              <div className="flex justify-between items-center">
+                  <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Visuals</label>
+              </div>
+              <div className="flex items-center justify-between bg-black/20 p-3 rounded-xl border border-white/5">
+                  <div className="flex flex-col">
+                      <span className="text-[11px] font-medium text-white">Tunnel Vision</span>
+                      <span className="text-[9px] text-gray-500">Focus mode (ADHD friendly)</span>
+                  </div>
+                  <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${isTunnelVisionEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`} onClick={toggleTunnelVision}>
+                      <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${isTunnelVisionEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                  </div>
+              </div>
+              <div className="bg-black/20 p-3 rounded-xl border border-white/5 space-y-3">
+                  <div className="flex items-center justify-between mb-1">
+                      <span className="text-[11px] font-medium text-white flex items-center gap-2">
+                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span> Atmosphere
+                      </span>
+                      <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${backgroundConfig.enabled ? 'bg-indigo-600' : 'bg-gray-700'}`} onClick={() => setBackgroundConfig({ enabled: !backgroundConfig.enabled })}>
+                          <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${backgroundConfig.enabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                      </div>
+                  </div>
+                  {backgroundConfig.enabled && (
+                      <>
+                          <PhysicsSlider label="Density" value={backgroundConfig.nebulaDensity} min={0} max={1} step={0.05} onChange={(v) => setBackgroundConfig({ nebulaDensity: v })} />
+                          <PhysicsSlider label="Flow Speed" value={backgroundConfig.speed} min={0} max={3} step={0.1} onChange={(v) => setBackgroundConfig({ speed: v })} />
+                          <PhysicsSlider label="Opacity" value={backgroundConfig.opacity} min={0} max={1} step={0.05} onChange={(v) => setBackgroundConfig({ opacity: v })} />
+                      </>
+                  )}
+              </div>
+          </div>
+      );
+    patchStrategy: replace
+  - type: write
+    path: src/components/controls/inspector/AgentPanel.tsx
+    content: >-
+      import React from 'react';
+
+      import { Bot, Target, ZapOff, LogOut, LogOut as LogOutAll } from
+      'lucide-react';
+
+      import { PhysicsSlider } from '../PhysicsSlider';
+
+      import { AgentConfig } from '../../../types';
+
+
+      interface Props {
+          agentConfig: AgentConfig;
+          setAgentConfig: (c: Partial<AgentConfig>) => void;
+          assignRandomTargets: () => void;
+          clearAllTargets: () => void;
+          exitRandomAgents: (count?: number) => void;
+          exitAllAgents: () => void;
+      }
+
+
+      export const AgentPanel: React.FC<Props> = ({ agentConfig, setAgentConfig,
+      assignRandomTargets, clearAllTargets, exitRandomAgents, exitAllAgents })
+      => (
+          <div className="bg-black/20 p-3 rounded-xl border border-white/5 space-y-3">
+              <div className="flex items-center justify-between mb-1">
+                  <span className="text-[11px] font-medium text-white flex items-center gap-2">
+                      <Bot size={12} className="text-purple-400" /> Agent Fleet
+                  </span>
+                  <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${agentConfig.enabled ? 'bg-purple-600' : 'bg-gray-700'}`} onClick={() => setAgentConfig({ enabled: !agentConfig.enabled })}>
+                      <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${agentConfig.enabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                  </div>
+              </div>
+
+              {agentConfig.enabled && (
+                  <>
+                      <PhysicsSlider label="Count" value={agentConfig.count} min={0} max={50} step={1} onChange={(v) => setAgentConfig({ count: v })} />
+                      <PhysicsSlider label="Speed" value={agentConfig.speed} min={0.1} max={5.0} step={0.1} onChange={(v) => setAgentConfig({ speed: v })} />
+                      <PhysicsSlider label="Size" value={agentConfig.size} min={0.5} max={3.0} step={0.1} onChange={(v) => setAgentConfig({ size: v })} />
+                      
+                      <div className="pt-3 border-t border-white/10 space-y-2">
+                          <div className="text-[10px] uppercase font-bold text-purple-400 tracking-widest mb-2">Laser Beaming</div>
+                          <div className="flex items-center justify-between">
+                              <span className="text-[10px] text-gray-400">Enable Beams</span>
+                              <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${agentConfig.beamEnabled ? 'bg-purple-600' : 'bg-gray-700'}`} onClick={() => setAgentConfig({ beamEnabled: !agentConfig.beamEnabled })}>
+                                  <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${agentConfig.beamEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                              </div>
+                          </div>
+                          <PhysicsSlider label="Beam Intensity" value={agentConfig.beamIntensity} min={0.1} max={3.0} step={0.1} onChange={(v) => setAgentConfig({ beamIntensity: v })} />
+                          <PhysicsSlider label="Beam Width" value={agentConfig.beamWidth} min={0.2} max={3.0} step={0.1} onChange={(v) => setAgentConfig({ beamWidth: v })} />
+                      </div>
+                      
+                      <div className="pt-3 border-t border-white/10 space-y-2">
+                          <div className="text-[10px] uppercase font-bold text-gray-500 tracking-widest mb-2">Demo Controls</div>
+                          <div className="grid grid-cols-2 gap-2">
+                              <button onClick={assignRandomTargets} className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-purple-600/20 border border-purple-500/30 text-purple-300 hover:bg-purple-600/30 text-[10px] font-medium"><Target size={11} /> Assign Targets</button>
+                              <button onClick={clearAllTargets} className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-red-600/20 border border-red-500/30 text-red-300 hover:bg-red-600/30 text-[10px] font-medium"><ZapOff size={11} /> Clear Beams</button>
+                              <button onClick={() => exitRandomAgents(3)} className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-amber-600/20 border border-amber-500/30 text-amber-300 hover:bg-amber-600/30 text-[10px] font-medium"><LogOut size={11} /> Exit 3</button>
+                              <button onClick={exitAllAgents} className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-orange-600/20 border border-orange-500/30 text-orange-300 hover:bg-orange-600/30 text-[10px] font-medium"><LogOutAll size={11} /> Exit All</button>
+                          </div>
+                      </div>
+                  </>
+              )}
+          </div>
+      );
+    patchStrategy: replace
+  - type: write
+    path: src/components/controls/inspector/CameraPanel.tsx
+    content: >-
+      import React from 'react';
+
+      import { Move } from 'lucide-react';
+
+      import { PhysicsSlider } from '../PhysicsSlider';
+
+      import { CameraConfig } from '../../../types';
+
+
+      interface Props {
+          cameraConfig: CameraConfig;
+          setCameraConfig: (config: Partial<CameraConfig> | ((prev: CameraConfig) => Partial<CameraConfig>)) => void;
+      }
+
+
+      export const CameraPanel: React.FC<Props> = ({ cameraConfig,
+      setCameraConfig }) => (
+          <div className="space-y-4">
+              <div className="flex justify-between items-center"><label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">RTS Camera</label></div>
+              <div className="bg-black/20 p-3 rounded-xl border border-white/5 space-y-3">
+                  <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-medium text-white flex items-center gap-2"><Move size={12} className="text-graph-amber" /> Auto Panning</span>
+                      <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${cameraConfig.panning.enabled ? 'bg-graph-amber' : 'bg-gray-700'}`} onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, enabled: !prev.panning.enabled } }))}>
+                          <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${cameraConfig.panning.enabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                      </div>
+                  </div>
+                  {cameraConfig.panning.enabled && (
+                      <>
+                          <div className="flex bg-black/40 p-1 rounded-lg mb-2">
+                              <button onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, mode: 'edge' } }))} className={`flex-1 text-[9px] py-1 rounded transition-all ${cameraConfig.panning.mode === 'edge' ? 'bg-graph-teal text-black font-bold' : 'text-gray-400 hover:text-white'}`}>EDGE</button>
+                              <button onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, mode: 'cursor' } }))} className={`flex-1 text-[9px] py-1 rounded transition-all ${cameraConfig.panning.mode === 'cursor' ? 'bg-graph-teal text-black font-bold' : 'text-gray-400 hover:text-white'}`}>CURSOR</button>
+                          </div>
+                          {cameraConfig.panning.mode === 'edge' ? (
+                              <PhysicsSlider label="Edge Zone" value={cameraConfig.panning.zoneSize} min={10} max={200} step={10} onChange={(v) => setCameraConfig(prev => ({ panning: { ...prev.panning, zoneSize: v } }))} />
+                          ) : (
+                              <PhysicsSlider label="Deadzone" value={cameraConfig.panning.deadzone} min={0} max={0.4} step={0.01} onChange={(v) => setCameraConfig(prev => ({ panning: { ...prev.panning, deadzone: v } }))} />
+                          )}
+                          <PhysicsSlider label="Max Speed" value={cameraConfig.panning.speed} min={5} max={50} step={1} onChange={(v) => setCameraConfig(prev => ({ panning: { ...prev.panning, speed: v } }))} />
+                      </>
+                  )}
+              </div>
+              <PhysicsSlider label="Zoom Sensitivity" value={cameraConfig.zoomSensitivity} min={0.05} max={0.5} step={0.05} onChange={(v) => setCameraConfig({ zoomSensitivity: v })} />
+          </div>
+      );
+    patchStrategy: replace
+  - type: write
+    path: src/components/controls/inspector/PhysicsPanel.tsx
+    content: >-
+      import React from 'react';
+
+      import { RotateCcw } from 'lucide-react';
+
+      import { PhysicsSlider } from '../PhysicsSlider';
+
+      import { PhysicsConfig } from '../../../types';
+
+
+      interface Props {
+          physics: PhysicsConfig;
+          handlePhysicsChange: (key: keyof PhysicsConfig, value: number) => void;
+          resetPhysics: () => void;
+      }
+
+
+      export const PhysicsPanel: React.FC<Props> = ({ physics,
+      handlePhysicsChange, resetPhysics }) => (
+          <div className="space-y-5">
+              <div className="flex justify-between items-center">
+                  <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Physics Engine</label>
+                  <button onClick={resetPhysics} className="text-[9px] text-white/30 hover:text-white flex items-center gap-1 uppercase tracking-wider"><RotateCcw size={10} /> Reset</button>
+              </div>
+              <PhysicsSlider label="Gravity" value={physics.gravity} min={0} max={2} step={0.1} onChange={(v) => handlePhysicsChange('gravity', v)} />
+              <PhysicsSlider label="Repulsion" value={physics.repulsion} min={0} max={2} step={0.1} onChange={(v) => handlePhysicsChange('repulsion', v)} />
+              <PhysicsSlider label="Collision Radius" value={physics.collisionRadius} min={20} max={250} step={5} onChange={(v) => handlePhysicsChange('collisionRadius', v)} />
+              <PhysicsSlider label="Friction (Decay)" value={physics.friction} min={0.5} max={0.99} step={0.01} onChange={(v) => handlePhysicsChange('friction', v)} />
+              <PhysicsSlider label="Group Force" value={physics.groupingForce} min={0} max={1} step={0.05} onChange={(v) => handlePhysicsChange('groupingForce', v)} />
+          </div>
+      );
+    patchStrategy: replace
+snapshot:
+  src/components/controls/inspector/VisualPanel.tsx: >-
+    import React from 'react';
+
+    import { PhysicsSlider } from '../../PhysicsSlider';
+
+    import { BackgroundConfig } from '../../../types';
+
+
+    interface Props {
+        isTunnelVisionEnabled: boolean;
+        toggleTunnelVision: () => void;
+        backgroundConfig: BackgroundConfig;
+        setBackgroundConfig: (c: Partial<BackgroundConfig>) => void;
+    }
+
+
+    export const VisualPanel: React.FC<Props> = ({ isTunnelVisionEnabled,
+    toggleTunnelVision, backgroundConfig, setBackgroundConfig }) => (
+        <div className="space-y-3">
+            <div className="flex justify-between items-center">
+                <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Visuals</label>
+            </div>
+            <div className="flex items-center justify-between bg-black/20 p-3 rounded-xl border border-white/5">
+                <div className="flex flex-col">
+                    <span className="text-[11px] font-medium text-white">Tunnel Vision</span>
+                    <span className="text-[9px] text-gray-500">Focus mode (ADHD friendly)</span>
+                </div>
+                <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${isTunnelVisionEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`} onClick={toggleTunnelVision}>
+                    <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${isTunnelVisionEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                </div>
+            </div>
+            <div className="bg-black/20 p-3 rounded-xl border border-white/5 space-y-3">
+                <div className="flex items-center justify-between mb-1">
+                    <span className="text-[11px] font-medium text-white flex items-center gap-2">
+                        <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span> Atmosphere
+                    </span>
+                    <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${backgroundConfig.enabled ? 'bg-indigo-600' : 'bg-gray-700'}`} onClick={() => setBackgroundConfig({ enabled: !backgroundConfig.enabled })}>
+                        <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${backgroundConfig.enabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                    </div>
+                </div>
+                {backgroundConfig.enabled && (
+                    <>
+                        <PhysicsSlider label="Density" value={backgroundConfig.nebulaDensity} min={0} max={1} step={0.05} onChange={(v) => setBackgroundConfig({ nebulaDensity: v })} />
+                        <PhysicsSlider label="Flow Speed" value={backgroundConfig.speed} min={0} max={3} step={0.1} onChange={(v) => setBackgroundConfig({ speed: v })} />
+                        <PhysicsSlider label="Opacity" value={backgroundConfig.opacity} min={0} max={1} step={0.05} onChange={(v) => setBackgroundConfig({ opacity: v })} />
+                    </>
+                )}
+            </div>
+        </div>
+    );
+  src/components/controls/inspector/AgentPanel.tsx: >-
+    import React from 'react';
+
+    import { Bot, Target, ZapOff, LogOut, LogOut as LogOutAll } from
+    'lucide-react';
+
+    import { PhysicsSlider } from '../../PhysicsSlider';
+
+    import { AgentConfig } from '../../../types';
+
+
+    interface Props {
+        agentConfig: AgentConfig;
+        setAgentConfig: (c: Partial<AgentConfig>) => void;
+        assignRandomTargets: () => void;
+        clearAllTargets: () => void;
+        exitRandomAgents: (count?: number) => void;
+        exitAllAgents: () => void;
+    }
+
+
+    export const AgentPanel: React.FC<Props> = ({ agentConfig, setAgentConfig,
+    assignRandomTargets, clearAllTargets, exitRandomAgents, exitAllAgents }) =>
+    (
+        <div className="bg-black/20 p-3 rounded-xl border border-white/5 space-y-3">
+            <div className="flex items-center justify-between mb-1">
+                <span className="text-[11px] font-medium text-white flex items-center gap-2">
+                    <Bot size={12} className="text-purple-400" /> Agent Fleet
+                </span>
+                <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${agentConfig.enabled ? 'bg-purple-600' : 'bg-gray-700'}`} onClick={() => setAgentConfig({ enabled: !agentConfig.enabled })}>
+                    <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${agentConfig.enabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                </div>
+            </div>
+
+            {agentConfig.enabled && (
+                <>
+                    <PhysicsSlider label="Count" value={agentConfig.count} min={0} max={50} step={1} onChange={(v) => setAgentConfig({ count: v })} />
+                    <PhysicsSlider label="Speed" value={agentConfig.speed} min={0.1} max={5.0} step={0.1} onChange={(v) => setAgentConfig({ speed: v })} />
+                    <PhysicsSlider label="Size" value={agentConfig.size} min={0.5} max={3.0} step={0.1} onChange={(v) => setAgentConfig({ size: v })} />
+                    
+                    <div className="pt-3 border-t border-white/10 space-y-2">
+                        <div className="text-[10px] uppercase font-bold text-purple-400 tracking-widest mb-2">Laser Beaming</div>
+                        <div className="flex items-center justify-between">
+                            <span className="text-[10px] text-gray-400">Enable Beams</span>
+                            <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${agentConfig.beamEnabled ? 'bg-purple-600' : 'bg-gray-700'}`} onClick={() => setAgentConfig({ beamEnabled: !agentConfig.beamEnabled })}>
+                                <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${agentConfig.beamEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                            </div>
+                        </div>
+                        <PhysicsSlider label="Beam Intensity" value={agentConfig.beamIntensity} min={0.1} max={3.0} step={0.1} onChange={(v) => setAgentConfig({ beamIntensity: v })} />
+                        <PhysicsSlider label="Beam Width" value={agentConfig.beamWidth} min={0.2} max={3.0} step={0.1} onChange={(v) => setAgentConfig({ beamWidth: v })} />
+                    </div>
+                    
+                    <div className="pt-3 border-t border-white/10 space-y-2">
+                        <div className="text-[10px] uppercase font-bold text-gray-500 tracking-widest mb-2">Demo Controls</div>
+                        <div className="grid grid-cols-2 gap-2">
+                            <button onClick={assignRandomTargets} className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-purple-600/20 border border-purple-500/30 text-purple-300 hover:bg-purple-600/30 text-[10px] font-medium"><Target size={11} /> Assign Targets</button>
+                            <button onClick={clearAllTargets} className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-red-600/20 border border-red-500/30 text-red-300 hover:bg-red-600/30 text-[10px] font-medium"><ZapOff size={11} /> Clear Beams</button>
+                            <button onClick={() => exitRandomAgents(3)} className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-amber-600/20 border border-amber-500/30 text-amber-300 hover:bg-amber-600/30 text-[10px] font-medium"><LogOut size={11} /> Exit 3</button>
+                            <button onClick={exitAllAgents} className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-orange-600/20 border border-orange-500/30 text-orange-300 hover:bg-orange-600/30 text-[10px] font-medium"><LogOutAll size={11} /> Exit All</button>
+                        </div>
+                    </div>
+                </>
+            )}
+        </div>
+    );
+  src/components/controls/inspector/CameraPanel.tsx: >-
+    import React from 'react';
+
+    import { Move } from 'lucide-react';
+
+    import { PhysicsSlider } from '../../PhysicsSlider';
+
+    import { CameraConfig } from '../../../types';
+
+
+    interface Props {
+        cameraConfig: CameraConfig;
+        setCameraConfig: (config: Partial<CameraConfig> | ((prev: CameraConfig) => Partial<CameraConfig>)) => void;
+    }
+
+
+    export const CameraPanel: React.FC<Props> = ({ cameraConfig, setCameraConfig
+    }) => (
+        <div className="space-y-4">
+            <div className="flex justify-between items-center"><label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">RTS Camera</label></div>
+            <div className="bg-black/20 p-3 rounded-xl border border-white/5 space-y-3">
+                <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-medium text-white flex items-center gap-2"><Move size={12} className="text-graph-amber" /> Auto Panning</span>
+                    <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${cameraConfig.panning.enabled ? 'bg-graph-amber' : 'bg-gray-700'}`} onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, enabled: !prev.panning.enabled } }))}>
+                        <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${cameraConfig.panning.enabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                    </div>
+                </div>
+                {cameraConfig.panning.enabled && (
+                    <>
+                        <div className="flex bg-black/40 p-1 rounded-lg mb-2">
+                            <button onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, mode: 'edge' } }))} className={`flex-1 text-[9px] py-1 rounded transition-all ${cameraConfig.panning.mode === 'edge' ? 'bg-graph-teal text-black font-bold' : 'text-gray-400 hover:text-white'}`}>EDGE</button>
+                            <button onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, mode: 'cursor' } }))} className={`flex-1 text-[9px] py-1 rounded transition-all ${cameraConfig.panning.mode === 'cursor' ? 'bg-graph-teal text-black font-bold' : 'text-gray-400 hover:text-white'}`}>CURSOR</button>
+                        </div>
+                        {cameraConfig.panning.mode === 'edge' ? (
+                            <PhysicsSlider label="Edge Zone" value={cameraConfig.panning.zoneSize} min={10} max={200} step={10} onChange={(v) => setCameraConfig(prev => ({ panning: { ...prev.panning, zoneSize: v } }))} />
+                        ) : (
+                            <PhysicsSlider label="Deadzone" value={cameraConfig.panning.deadzone} min={0} max={0.4} step={0.01} onChange={(v) => setCameraConfig(prev => ({ panning: { ...prev.panning, deadzone: v } }))} />
+                        )}
+                        <PhysicsSlider label="Max Speed" value={cameraConfig.panning.speed} min={5} max={50} step={1} onChange={(v) => setCameraConfig(prev => ({ panning: { ...prev.panning, speed: v } }))} />
+                    </>
+                )}
+            </div>
+            <PhysicsSlider label="Zoom Sensitivity" value={cameraConfig.zoomSensitivity} min={0.05} max={0.5} step={0.05} onChange={(v) => setCameraConfig({ zoomSensitivity: v })} />
+        </div>
+    );
+  src/components/controls/inspector/PhysicsPanel.tsx: >-
+    import React from 'react';
+
+    import { RotateCcw } from 'lucide-react';
+
+    import { PhysicsSlider } from '../../PhysicsSlider';
+
+    import { PhysicsConfig } from '../../../types';
+
+
+    interface Props {
+        physics: PhysicsConfig;
+        handlePhysicsChange: (key: keyof PhysicsConfig, value: number) => void;
+        resetPhysics: () => void;
+    }
+
+
+    export const PhysicsPanel: React.FC<Props> = ({ physics,
+    handlePhysicsChange, resetPhysics }) => (
+        <div className="space-y-5">
+            <div className="flex justify-between items-center">
+                <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Physics Engine</label>
+                <button onClick={resetPhysics} className="text-[9px] text-white/30 hover:text-white flex items-center gap-1 uppercase tracking-wider"><RotateCcw size={10} /> Reset</button>
+            </div>
+            <PhysicsSlider label="Gravity" value={physics.gravity} min={0} max={2} step={0.1} onChange={(v) => handlePhysicsChange('gravity', v)} />
+            <PhysicsSlider label="Repulsion" value={physics.repulsion} min={0} max={2} step={0.1} onChange={(v) => handlePhysicsChange('repulsion', v)} />
+            <PhysicsSlider label="Collision Radius" value={physics.collisionRadius} min={20} max={250} step={5} onChange={(v) => handlePhysicsChange('collisionRadius', v)} />
+            <PhysicsSlider label="Friction (Decay)" value={physics.friction} min={0.5} max={0.99} step={0.01} onChange={(v) => handlePhysicsChange('friction', v)} />
+            <PhysicsSlider label="Group Force" value={physics.groupingForce} min={0} max={1} step={0.05} onChange={(v) => handlePhysicsChange('groupingForce', v)} />
+        </div>
+    );
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 170
