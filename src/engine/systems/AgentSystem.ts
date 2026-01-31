@@ -1,6 +1,6 @@
 import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
-import { NodeData } from '../../types';
+import { NodeData, AgentConfig } from '../../types';
 
 export interface AgentData {
   id: string;
@@ -27,6 +27,16 @@ export interface AgentData {
   floatOffset: number;
   floatSpeed: number;
   trail: { x: number; y: number; alpha: number }[];
+  // Edge entrance/exit
+  isEntering: boolean;
+  isExiting: boolean;
+  entranceProgress: number;
+  exitProgress: number;
+  entranceEdge: 'top' | 'bottom' | 'left' | 'right';
+  exitEdge: 'top' | 'bottom' | 'left' | 'right';
+  // Collision avoidance
+  avoidanceVector: { x: number; y: number };
+  avoidanceStrength: number;
 }
 
 export class AgentSystem {
@@ -46,7 +56,7 @@ export class AgentSystem {
   
   // Visual configuration
   private config = {
-    agentCount: 12,
+    // Base config, will be overridden by store config
     humanRatio: 0.5,
     colors: {
       human: 0x38bdf8, // Cyan blue
@@ -58,7 +68,17 @@ export class AgentSystem {
     trailLength: 8,
     orbitSpeedBase: 0.0003,
     floatSpeedBase: 0.002,
-    worldBounds: { width: 2000, height: 2000 }
+    speedMultiplier: 1.0,
+    sizeMultiplier: 1.0,
+    orbitRadiusMultiplier: 1.0,
+    worldBounds: { width: 2000, height: 2000 },
+    // Collision avoidance
+    nodeAvoidanceRadius: 120,
+    avoidanceStrength: 0.5,
+    // Edge entrance/exit
+    entranceDuration: 2000, // ms
+    exitDuration: 1500, // ms
+    edgeMargin: 100
   };
 
   // Time tracking
@@ -83,19 +103,53 @@ export class AgentSystem {
     this.initializeAgents();
   }
 
-  private initializeAgents() {
+  public updateConfig(newConfig: AgentConfig) {
+    // Update internal config derived from store
+    this.config.speedMultiplier = newConfig.speed;
+    this.config.sizeMultiplier = newConfig.size;
+    this.config.orbitRadiusMultiplier = newConfig.orbitRadius;
+    this.config.nodeAvoidanceRadius = newConfig.avoidanceRadius;
+    this.config.avoidanceStrength = newConfig.avoidanceStrength;
+
+    // Handle count change
+    if (newConfig.count !== this.agents.length) {
+        this.reinitializeAgents(newConfig.count);
+    }
+  }
+
+  private reinitializeAgents(count: number) {
+      this.agents.forEach(agent => {
+          const sprite = this.agentSprites.get(agent.id);
+          if (sprite) {
+              gsap.killTweensOf(sprite);
+              sprite.destroy({ children: true });
+          }
+      });
+      this.agentSprites.clear();
+      this.agents = [];
+      this.initializeAgents(count);
+  }
+
+  private initializeAgents(count: number = 12) {
     const centerX = 0;
     const centerY = 0;
+    const edges: ('top' | 'bottom' | 'left' | 'right')[] = ['top', 'bottom', 'left', 'right'];
 
-    for (let i = 0; i < this.config.agentCount; i++) {
-      const isHuman = i < this.config.agentCount * this.config.humanRatio;
-      const angle = (i / this.config.agentCount) * Math.PI * 2;
+    for (let i = 0; i < count; i++) {
+      const isHuman = i < count * this.config.humanRatio;
+      const angle = (i / count) * Math.PI * 2;
       const radius = 300 + Math.random() * 400;
+      
+      // Determine entrance edge (distribute evenly)
+      const entranceEdge = edges[i % edges.length];
+      
+      // Calculate starting position at edge
+      const edgePos = this.getEdgePosition(entranceEdge);
       
       const agent: AgentData = {
         id: `agent-${i}`,
-        x: centerX + Math.cos(angle) * radius,
-        y: centerY + Math.sin(angle) * radius,
+        x: edgePos.x,
+        y: edgePos.y,
         vx: 0,
         vy: 0,
         type: isHuman ? 'human' : 'ai',
@@ -116,11 +170,38 @@ export class AgentSystem {
         orbitSpeed: this.config.orbitSpeedBase * (0.5 + Math.random()),
         floatOffset: Math.random() * Math.PI * 2,
         floatSpeed: this.config.floatSpeedBase * (0.8 + Math.random() * 0.4),
-        trail: []
+        trail: [],
+        // Edge entrance/exit
+        isEntering: true,
+        isExiting: false,
+        entranceProgress: 0,
+        exitProgress: 0,
+        entranceEdge,
+        exitEdge: 'right',
+        // Collision avoidance
+        avoidanceVector: { x: 0, y: 0 },
+        avoidanceStrength: 0
       };
 
       this.agents.push(agent);
       this.createAgentVisual(agent);
+    }
+  }
+
+  private getEdgePosition(edge: 'top' | 'bottom' | 'left' | 'right'): { x: number; y: number } {
+    const margin = this.config.edgeMargin;
+    const spread = this.config.worldBounds.width * 0.8;
+    const offset = (Math.random() - 0.5) * spread;
+    
+    switch (edge) {
+      case 'top':
+        return { x: offset, y: -this.config.worldBounds.height / 2 - margin };
+      case 'bottom':
+        return { x: offset, y: this.config.worldBounds.height / 2 + margin };
+      case 'left':
+        return { x: -this.config.worldBounds.width / 2 - margin, y: offset };
+      case 'right':
+        return { x: this.config.worldBounds.width / 2 + margin, y: offset };
     }
   }
 
@@ -137,6 +218,8 @@ export class AgentSystem {
     const container = new PIXI.Container();
     container.x = agent.x;
     container.y = agent.y;
+    // Add high zIndex to ensure it stays on top if parent is sortable
+    container.zIndex = 1000;
 
     // Outer glow (halo) - from pool
     const halo = this.getFromPool(this.haloPool, () => new PIXI.Graphics());
@@ -247,7 +330,7 @@ export class AgentSystem {
     g.clear();
     
     // Dashed ring effect
-    const segments = 12;
+    const segments = 8;
     for (let i = 0; i < segments; i += 2) {
       const startAngle = (i / segments) * Math.PI * 2;
       const endAngle = ((i + 1) / segments) * Math.PI * 2;
@@ -276,17 +359,76 @@ export class AgentSystem {
     this.renderBeams(nodes);
   }
 
-  private updateAgent(agent: AgentData, delta: number, _nodes: NodeData[]) {
-    // Orbital movement
-    agent.orbitAngle += agent.orbitSpeed * delta;
+  private updateAgent(agent: AgentData, delta: number, nodes: NodeData[]) {
+    // Handle entrance animation
+    if (agent.isEntering) {
+      agent.entranceProgress += delta * 16.67; // Convert to ms
+      const progress = Math.min(1, agent.entranceProgress / this.config.entranceDuration);
+      
+      // Easing function for smooth entrance
+      const easedProgress = 1 - Math.pow(1 - progress, 3);
+      
+      // Calculate target orbital position
+      const targetX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius;
+      const targetY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
+      
+      // Interpolate from edge to target
+      const edgePos = this.getEdgePosition(agent.entranceEdge);
+      agent.x = edgePos.x + (targetX - edgePos.x) * easedProgress;
+      agent.y = edgePos.y + (targetY - edgePos.y) * easedProgress;
+      
+      if (progress >= 1) {
+        agent.isEntering = false;
+      }
+      return; // Skip normal movement during entrance
+    }
+    
+    // Handle exit animation
+    if (agent.isExiting) {
+      agent.exitProgress += delta * 16.67;
+      const progress = Math.min(1, agent.exitProgress / this.config.exitDuration);
+      
+      // Easing function for smooth exit
+      const easedProgress = Math.pow(progress, 2);
+      
+      // Calculate exit edge position
+      const edgePos = this.getEdgePosition(agent.exitEdge);
+      
+      // Calculate current orbital position (starting point)
+      const currentX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius;
+      const currentY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
+      
+      // Interpolate from current to edge
+      agent.x = currentX + (edgePos.x - currentX) * easedProgress;
+      agent.y = currentY + (edgePos.y - currentY) * easedProgress;
+      
+      if (progress >= 1) {
+        // Reset agent for re-entry
+        agent.isExiting = false;
+        agent.exitProgress = 0;
+        agent.isEntering = true;
+        agent.entranceProgress = 0;
+        agent.entranceEdge = ['top', 'bottom', 'left', 'right'][Math.floor(Math.random() * 4)] as any;
+      }
+      return; // Skip normal movement during exit
+    }
+    
+    // Normal orbital movement
+    agent.orbitAngle += agent.orbitSpeed * this.config.speedMultiplier * delta;
     
     // Floating motion (vertical bob)
-    const floatY = Math.sin(this.time * agent.floatSpeed + agent.floatOffset) * 15;
-    const floatX = Math.cos(this.time * agent.floatSpeed * 0.7 + agent.floatOffset) * 8;
+    const floatY = Math.sin(this.time * agent.floatSpeed * this.config.speedMultiplier + agent.floatOffset) * 15;
+    const floatX = Math.cos(this.time * agent.floatSpeed * 0.7 * this.config.speedMultiplier + agent.floatOffset) * 8;
     
     // Calculate target position
-    const targetX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius + floatX;
-    const targetY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6 + floatY;
+    const currentOrbitRadius = agent.orbitRadius * this.config.orbitRadiusMultiplier;
+    let targetX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * currentOrbitRadius + floatX;
+    let targetY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * currentOrbitRadius * 0.6 + floatY;
+    
+    // Collision avoidance with nodes
+    const avoidance = this.calculateNodeAvoidance(agent, nodes);
+    targetX += avoidance.x;
+    targetY += avoidance.y;
     
     // Smooth movement
     const dx = targetX - agent.x;
@@ -326,15 +468,41 @@ export class AgentSystem {
     }
   }
 
+  private calculateNodeAvoidance(agent: AgentData, nodes: NodeData[]): { x: number; y: number } {
+    let avoidanceX = 0;
+    let avoidanceY = 0;
+    const avoidanceRadius = this.config.nodeAvoidanceRadius;
+    
+    for (const node of nodes) {
+      const dx = agent.x - node.x;
+      const dy = agent.y - node.y;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      
+      // If agent is too close to a node, add avoidance force
+      if (distance < avoidanceRadius && distance > 0) {
+        // Strong exponential repulsion to ensure "never overlapping"
+        const force = Math.pow(1 - distance / avoidanceRadius, 2) * this.config.avoidanceStrength * 250;
+        avoidanceX += (dx / distance) * force;
+        avoidanceY += (dy / distance) * force;
+      }
+    }
+    
+    return { x: avoidanceX, y: avoidanceY };
+  }
+
   private updateVisuals() {
     this.agents.forEach(agent => {
       const sprite = this.agentSprites.get(agent.id);
       if (!sprite) return;
 
+      // Apply size multiplier
+      const currentScale = (agent.isBeaming ? 1.2 : 1) * this.config.sizeMultiplier;
+
       // Position
       sprite.x = agent.x;
       sprite.y = agent.y;
       sprite.rotation = agent.rotation;
+      sprite.scale.set(currentScale);
 
       // Update halo pulse
       const halo = sprite.getChildByName('halo') as PIXI.Graphics;
@@ -474,6 +642,36 @@ export class AgentSystem {
       const label = sprite.getChildByName('label') as PIXI.Text;
       if (label) {
         gsap.to(label, { alpha: visible ? 1 : 0, duration: 0.3 });
+      }
+    });
+  }
+
+  // Edge entrance/exit control
+  exitAgent(agentId: string, edge?: 'top' | 'bottom' | 'left' | 'right') {
+    const agent = this.agents.find(a => a.id === agentId);
+    if (!agent || agent.isEntering || agent.isExiting) return;
+    
+    agent.isExiting = true;
+    agent.exitProgress = 0;
+    agent.exitEdge = edge || ['top', 'bottom', 'left', 'right'][Math.floor(Math.random() * 4)] as any;
+    
+    // Clear any active beam
+    agent.isBeaming = false;
+    agent.targetNodeId = null;
+  }
+
+  exitRandomAgents(count: number = 3) {
+    const availableAgents = this.agents.filter(a => !a.isEntering && !a.isExiting);
+    const shuffled = availableAgents.sort(() => Math.random() - 0.5);
+    shuffled.slice(0, Math.min(count, shuffled.length)).forEach(agent => {
+      this.exitAgent(agent.id);
+    });
+  }
+
+  exitAllAgents() {
+    this.agents.forEach(agent => {
+      if (!agent.isEntering && !agent.isExiting) {
+        this.exitAgent(agent.id);
       }
     });
   }

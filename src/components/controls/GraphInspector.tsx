@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sliders, X, RotateCcw, ChevronRight, Zap, Cpu, Move } from 'lucide-react';
+import { Sliders, X, RotateCcw, ChevronRight, Zap, Cpu, Move, Bot } from 'lucide-react';
 import { PhysicsConfig, GroupingField, RenderMode, BackgroundConfig, CameraConfig } from '../../types';
 import { PhysicsSlider } from './PhysicsSlider';
 import { useGraphStore } from '../../store/graphStore';
@@ -24,14 +24,17 @@ export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
     const {
         cardScale, setCardScale,
         backgroundConfig, setBackgroundConfig,
-        cameraConfig, setCameraConfig
+        cameraConfig, setCameraConfig,
+        agentConfig, setAgentConfig
     } = useGraphStore(state => ({
         cardScale: state.cardScale,
         setCardScale: state.setCardScale,
         backgroundConfig: state.backgroundConfig,
         setBackgroundConfig: state.setBackgroundConfig,
         cameraConfig: state.cameraConfig,
-        setCameraConfig: state.setCameraConfig
+        setCameraConfig: state.setCameraConfig,
+        agentConfig: state.agentConfig,
+        setAgentConfig: state.setAgentConfig
     }));
     return (
         <div
@@ -115,6 +118,51 @@ export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
                                     value={backgroundConfig.opacity}
                                     min={0} max={1} step={0.05}
                                     onChange={(v) => setBackgroundConfig({ opacity: v })}
+                                />
+                            </>
+                        )}
+                    </div>
+
+                    {/* Agent Fleet Controls */}
+                    <div className="bg-black/20 p-3 rounded-xl border border-white/5 space-y-3">
+                        <div className="flex items-center justify-between mb-1">
+                            <span className="text-[11px] font-medium text-white flex items-center gap-2">
+                                <Bot size={12} className="text-purple-400" />
+                                Agent Fleet
+                            </span>
+                            <div
+                                className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${agentConfig.enabled ? 'bg-purple-600' : 'bg-gray-700'}`}
+                                onClick={() => setAgentConfig({ enabled: !agentConfig.enabled })}
+                            >
+                                <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${agentConfig.enabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                            </div>
+                        </div>
+
+                        {agentConfig.enabled && (
+                            <>
+                                <PhysicsSlider
+                                    label="Count"
+                                    value={agentConfig.count}
+                                    min={0} max={50} step={1}
+                                    onChange={(v) => setAgentConfig({ count: v })}
+                                />
+                                <PhysicsSlider
+                                    label="Speed"
+                                    value={agentConfig.speed}
+                                    min={0.1} max={5.0} step={0.1}
+                                    onChange={(v) => setAgentConfig({ speed: v })}
+                                />
+                                <PhysicsSlider
+                                    label="Size"
+                                    value={agentConfig.size}
+                                    min={0.5} max={3.0} step={0.1}
+                                    onChange={(v) => setAgentConfig({ size: v })}
+                                />
+                                <PhysicsSlider
+                                    label="Avoidance"
+                                    value={agentConfig.avoidanceStrength}
+                                    min={0} max={2.0} step={0.1}
+                                    onChange={(v) => setAgentConfig({ avoidanceStrength: v })}
                                 />
                             </>
                         )}

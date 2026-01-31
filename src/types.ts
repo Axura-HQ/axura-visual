@@ -93,3 +93,13 @@ export interface CameraConfig {
     smoothing: number;    // 0.0-1.0, Lower = more momentum/slide
   };
 }
+
+export interface AgentConfig {
+  enabled: boolean;
+  count: number;
+  speed: number;
+  size: number;
+  orbitRadius: number;
+  avoidanceRadius: number;
+  avoidanceStrength: number;
+}

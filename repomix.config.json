@@ -29,11 +29,12 @@
   },
   "include": 
 [
-  "src/engine/systems/RenderSystem.ts",
-  "src/engine/systems/GroupSystem.ts",
+  "src/types.ts",
+  "src/store/graphStore.ts",
+  "src/engine/systems/AgentSystem.ts",
   "src/engine/GraphEngine.ts",
-  "src/utils/constants.ts",
-  "src/store/graphStore.ts"
+  "src/components/controls/GraphInspector.tsx",
+  "src/components/controls/PhysicsSlider.tsx"
 ]
 ,
   "ignore": {

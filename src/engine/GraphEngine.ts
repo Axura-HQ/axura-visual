@@ -1,6 +1,6 @@
 
 import * as PIXI from 'pixi.js';
-import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef, CardScaleConfig, CameraConfig } from '../types';
+import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef, CardScaleConfig, CameraConfig, AgentConfig } from '../types';
 import { CARD_DIMENSIONS, NODE_HIT_RADII } from '../utils/constants';
 import { useGraphStore } from '../store/graphStore';
 import { useFilterStore } from '../store/filterStore';
@@ -75,6 +75,7 @@ export class GraphEngine {
         this.renderSystem.updateCardScale(state.cardScale);
         // Init render mode from store
         this.renderSystem.setRenderMode(useGraphStore.getState().renderMode, this.cameraSystem);
+        this.agentSystem.updateConfig(state.agentConfig);
 
         // Input system needs access to hit testing which is now visual
         this.inputSystem = new InputSystem(
@@ -147,8 +148,12 @@ export class GraphEngine {
         this.backgroundSystem.init(this.app.screen.width, this.app.screen.height);
         this.app.stage.addChildAt(this.backgroundSystem.container, 0);
 
-        // Add agent system container between background and world
-        this.worldContainer.addChildAt(this.agentSystem.container, 0);
+        // Agent System Setup
+        // We want agents to be part of the world (move with camera) but ALWAYS on top of nodes.
+        // We enable sorting on worldContainer and give agents a high z-index.
+        this.worldContainer.sortableChildren = true;
+        this.agentSystem.container.zIndex = 9999; // Very high z-index
+        this.worldContainer.addChild(this.agentSystem.container);
 
         // Ensure overlay is always on top
         this.app.stage.addChild(this.overlayContainer);
@@ -348,6 +353,10 @@ export class GraphEngine {
 
     updateCardScale(scale: CardScaleConfig) {
         this.renderSystem.updateCardScale(scale);
+    }
+
+    updateAgentConfig(config: AgentConfig) {
+        this.agentSystem.updateConfig(config);
     }
 
     updateBackgroundConfig(config: import('../types').BackgroundConfig) {

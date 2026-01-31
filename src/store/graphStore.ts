@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField, CardScaleConfig, BackgroundConfig, CameraConfig } from '../types';
+import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField, CardScaleConfig, BackgroundConfig, CameraConfig, AgentConfig } from '../types';
 import { ZOOM_LEVELS, DEFAULT_CAMERA_CONFIG } from '../utils/constants';
 import type { GraphEngine } from '../engine/GraphEngine';
 
@@ -54,6 +54,10 @@ interface GraphState {
   // Camera Settings
   cameraConfig: CameraConfig;
   setCameraConfig: (config: Partial<CameraConfig> | ((prev: CameraConfig) => Partial<CameraConfig>)) => void;
+
+  // Agent Settings
+  agentConfig: AgentConfig;
+  setAgentConfig: (config: Partial<AgentConfig>) => void;
 
   // Engine Actions (Proxies)
   zoomIn: () => void;
@@ -197,6 +201,21 @@ export const useGraphStore = create<GraphState>((set, get) => ({
       return { cameraConfig: merged };
     });
     withEngine(get, (e) => e.updateCameraConfig(get().cameraConfig));
+  },
+
+  agentConfig: {
+    enabled: true,
+    count: 12,
+    speed: 1.5,
+    size: 1.0,
+    orbitRadius: 1.0,
+    avoidanceRadius: 150,
+    avoidanceStrength: 1.0
+  },
+
+  setAgentConfig: (config) => {
+    set((state) => ({ agentConfig: { ...state.agentConfig, ...config } }));
+    withEngine(get, (e) => e.updateAgentConfig(get().agentConfig));
   },
 
   zoomIn: () => withEngine(get, (e) => e.zoomIn()),
