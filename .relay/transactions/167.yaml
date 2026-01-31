@@ -1,0 +1,1913 @@
+uuid: 1bd28e1d-3b7c-4732-b9e3-8686d6342c38
+projectId: quackgraph-visual
+createdAt: '2026-01-31T05:45:44.642Z'
+gitCommitMsg: >-
+  fix(agents): replace jumpy warp animation with smooth hyperdrive effect
+
+  - Implemented Quartic easing for explosive acceleration and deceleration. -
+  Replaced "shaking" wobble with clean directional stretching. - Simplified warp
+  trails to high-velocity streaks. - Fixed rotation alignment during warp
+  transitions.
+promptSummary: >-
+  Rewrite agent entrance/exit animations to use a clean, distortion-based warp
+  drive effect instead of the previous "bouncy" and "shaky" implementation.
+reasoning:
+  - 'Step-by-step reasoning:'
+  - >-
+    1.  **Analyze the Issue**: The user reports that the "entrance & exit"
+    animations for agents are "bouncing shaking weird". They want an "amazing
+    distorted warp drive" effect.
+  - >-
+    2.  **Examine Current Code**: The provided `AgentSystem.ts` file contains
+    logic for "AMAZING WARP DRIVE" with multiple phases (charge up, jump,
+    cruise, decelerate) and visual effects involving "wobble" and complex
+    scaling.
+  - '3.  **Identify Problems**:'
+  - >-
+    *   **Bouncing**: The multi-phase easing function might be causing perceived
+    discontinuities or "bouncing" behavior if the transitions aren't perfectly
+    smooth or if the duration is too short for the complexity.
+  - >-
+    *   **Shaking**: The `updateVisuals` method applies a `wobble` effect:
+    `Math.sin(this.time * 0.02) * warpIntensity * 0.1`. This effectively shakes
+    the agent during warp, which the user likely dislikes ("shaking weird").
+  - >-
+    *   **Rotation Snapping**: The agent's rotation is force-set during warp but
+    might conflict with the orbital rotation logic when transitioning states.
+  - >-
+    *   **Complexity**: The trail rendering attempts to draw multiple layers and
+    particles, which might look messy ("weird") rather than a clean "hyperspace
+    streak".
+  - '4.  **Proposed Solution**:'
+  - >-
+    *   **Simplify Physics**: Replace the multi-phase easing with a clean
+    Quartic Easing curve (`1 - (1-t)^4` for entrance, `t^4` for exit). This
+    provides a natural "explosive" acceleration/deceleration without "bouncing".
+  - >-
+    *   **Clean Visuals**: Remove the "wobble". Use pure velocity-based
+    stretching (`scale.x` stretches, `scale.y` compresses) aligned with the
+    movement direction. This creates a "smear" or "streak" effect typical of
+    warp drives.
+  - >-
+    *   **Simplify Trails**: Replace the complex particle trail with a single,
+    clean, variable-opacity line that emphasizes speed.
+  - >-
+    *   **Smooth Transitions**: Ensure `agent.rotation` aligns with the warp
+    vector so the agent faces its destination, then smoothly transitions back to
+    orbital rotation.
+  - >-
+    5.  **Implementation**: Modify `src/engine/systems/AgentSystem.ts` using
+    `standard-diff` to replace the logic inside `updateAgent` (entrance/exit
+    blocks), `updateVisuals`, and `renderTrails`.
+operations:
+  - type: write
+    path: src/engine/systems/AgentSystem.ts
+    content: >
+      --- src/engine/systems/AgentSystem.ts
+
+      +++ src/engine/systems/AgentSystem.ts
+
+      @@ -403,79 +403,64 @@
+         private updateAgent(agent: AgentData, delta: number, nodes: NodeData[]) {
+      -    // Handle entrance animation with amazing warp drive distortion
+      effect
+
+      +    // Hyperdrive Entrance
+           if (agent.isEntering) {
+             agent.entranceProgress += delta * 16.67; // Convert to ms
+             const progress = Math.min(1, agent.entranceProgress / this.config.entranceDuration);
+             
+      -      // Calculate target orbital position
+
+      -      const targetX = agent.orbitCenterX + Math.cos(agent.orbitAngle) *
+      agent.orbitRadius;
+
+      -      const targetY = agent.orbitCenterY + Math.sin(agent.orbitAngle) *
+      agent.orbitRadius * 0.6;
+
+      +      // Destination (Orbit)
+
+      +      const destX = agent.orbitCenterX + Math.cos(agent.orbitAngle) *
+      agent.orbitRadius;
+
+      +      const destY = agent.orbitCenterY + Math.sin(agent.orbitAngle) *
+      agent.orbitRadius * 0.6;
+
+      +      // Start (Edge)
+
+      +      const startPos = this.getEdgePosition(agent.entranceEdge);
+             
+      -      // Get edge starting position
+
+      -      const edgePos = this.getEdgePosition(agent.entranceEdge);
+
+      +      // Easing: Quartic Out (Fast arrival, smooth deceleration)
+
+      +      const t = progress;
+
+      +      const ease = 1 - Math.pow(1 - t, 4);
+             
+      -      // Calculate direction vector
+
+      -      const dx = targetX - edgePos.x;
+
+      -      const dy = targetY - edgePos.y;
+
+      -      const distance = Math.sqrt(dx * dx + dy * dy);
+
+      -      const dirX = dx / distance;
+
+      -      const dirY = dy / distance;
+
+      +      agent.x = startPos.x + (destX - startPos.x) * ease;
+
+      +      agent.y = startPos.y + (destY - startPos.y) * ease;
+             
+      -      // AMAZING WARP DRIVE EASING - like video game hyperspace jump
+
+      -      // Phase 1 (0-0.15): Build up energy, barely moving
+
+      -      // Phase 2 (0.15-0.4): Rapid acceleration - the "jump"
+
+      -      // Phase 3 (0.4-0.7): High speed cruise
+
+      -      // Phase 4 (0.7-1.0): Deceleration and materialization
+
+      -      let easedProgress: number;
+
+      -      let warpIntensity: number;
+
+      +      // Warp Physics
+
+      +      const dx = destX - startPos.x;
+
+      +      const dy = destY - startPos.y;
+
+      +      const angle = Math.atan2(dy, dx);
+             
+      -      if (progress < 0.15) {
+
+      -        // Charge up phase - minimal movement
+
+      -        const t = progress / 0.15;
+
+      -        easedProgress = Math.pow(t, 3) * 0.05;
+
+      -        warpIntensity = t * 0.2; // Building energy
+
+      -      } else if (progress < 0.4) {
+
+      -        // The WARP JUMP - exponential acceleration
+
+      -        const t = (progress - 0.15) / 0.25;
+
+      -        easedProgress = 0.05 + (1 - Math.pow(1 - t, 3)) * 0.55;
+
+      -        warpIntensity = 0.2 + t * 0.8; // Peak warp
+
+      -      } else if (progress < 0.7) {
+
+      -        // Cruise at high speed
+
+      -        const t = (progress - 0.4) / 0.3;
+
+      -        easedProgress = 0.6 + t * 0.25;
+
+      -        warpIntensity = 1.0 - t * 0.3; // Slight taper
+
+      -      } else {
+
+      -        // Deceleration and materialization
+
+      -        const t = (progress - 0.7) / 0.3;
+
+      -        easedProgress = 0.85 + (1 - Math.pow(1 - t, 2)) * 0.15;
+
+      -        warpIntensity = 0.7 * (1 - t); // Fade out
+
+      -      }
+
+      +      // Intensity: Velocity based (derivative of Quartic Out is
+      4(1-t)^3)
+
+      +      // Scaled for visual impact
+
+      +      const velocity = 3 * Math.pow(1 - t, 3);
+
+      +      (agent as any).warpIntensity = velocity;
+
+      +      (agent as any).warpDirection = { x: Math.cos(angle), y:
+      Math.sin(angle) };
+             
+      -      // Position with warp distortion
+
+      -      agent.x = edgePos.x + dx * easedProgress;
+
+      -      agent.y = edgePos.y + dy * easedProgress;
+
+      -      
+
+      -      // Store warp effect for visual rendering
+
+      -      (agent as any).warpProgress = progress;
+
+      -      (agent as any).warpDirection = { x: dirX, y: dirY };
+
+      -      (agent as any).warpIntensity = warpIntensity;
+
+      -      (agent as any).warpSpeed = easedProgress;
+
+      +      // Align rotation
+
+      +      agent.rotation = angle;
+             
+             if (progress >= 1) {
+               agent.isEntering = false;
+      -        (agent as any).warpProgress = 0;
+               (agent as any).warpIntensity = 0;
+      -        (agent as any).warpSpeed = 0;
+             }
+             return; // Skip normal movement during entrance
+           }
+           
+      -    // Handle exit animation with amazing warp drive distortion effect
+
+      +    // Hyperdrive Exit
+           if (agent.isExiting) {
+             agent.exitProgress += delta * 16.67;
+             const progress = Math.min(1, agent.exitProgress / this.config.exitDuration);
+             
+      -      // Calculate exit edge position
+
+      -      const edgePos = this.getEdgePosition(agent.exitEdge);
+
+      +      // Start (Orbit)
+
+      +      const startX = agent.orbitCenterX + Math.cos(agent.orbitAngle) *
+      agent.orbitRadius;
+
+      +      const startY = agent.orbitCenterY + Math.sin(agent.orbitAngle) *
+      agent.orbitRadius * 0.6;
+
+      +      // Destination (Edge)
+
+      +      const destPos = this.getEdgePosition(agent.exitEdge);
+             
+      -      // Calculate current orbital position (starting point)
+
+      -      const currentX = agent.orbitCenterX + Math.cos(agent.orbitAngle) *
+      agent.orbitRadius;
+
+      -      const currentY = agent.orbitCenterY + Math.sin(agent.orbitAngle) *
+      agent.orbitRadius * 0.6;
+
+      +      // Easing: Quartic In (Slow start, explosive exit)
+
+      +      const t = progress;
+
+      +      const ease = Math.pow(t, 4);
+             
+      -      // Calculate direction vector
+
+      -      const dx = edgePos.x - currentX;
+
+      -      const dy = edgePos.y - currentY;
+
+      -      const distance = Math.sqrt(dx * dx + dy * dy);
+
+      -      const dirX = dx / distance;
+
+      -      const dirY = dy / distance;
+
+      +      agent.x = startX + (destPos.x - startX) * ease;
+
+      +      agent.y = startY + (destPos.y - startY) * ease;
+             
+      -      // AMAZING WARP EXIT - charge up then hyperspace jump
+
+      -      // Phase 1 (0-0.3): Charge up - gather energy, slight pullback
+
+      -      // Phase 2 (0.3-0.5): The JUMP - rapid acceleration
+
+      -      // Phase 3 (0.5-1.0): Hyperspace cruise - streaking to edge
+
+      -      let easedProgress: number;
+
+      -      let warpIntensity: number;
+
+      +      // Intensity: Velocity based (derivative of Quartic In is 4t^3)
+
+      +      const velocity = 3 * Math.pow(t, 3);
+
+      +      (agent as any).warpIntensity = velocity;
+             
+      -      if (progress < 0.3) {
+
+      -        // Charge up - pull back slightly before jump
+
+      -        const t = progress / 0.3;
+
+      -        easedProgress = -0.05 * Math.sin(t * Math.PI); // Slight pullback
+
+      -        warpIntensity = t * 0.4; // Building energy
+
+      -      } else if (progress < 0.5) {
+
+      -        // The JUMP - explosive acceleration
+
+      -        const t = (progress - 0.3) / 0.2;
+
+      -        easedProgress = t * t * t * 0.5; // Cubic ease in
+
+      -        warpIntensity = 0.4 + t * 0.6; // Rapid energy buildup
+
+      -      } else {
+
+      -        // Hyperspace cruise - maintain high speed to edge
+
+      -        const t = (progress - 0.5) / 0.5;
+
+      -        easedProgress = 0.5 + t * 0.5;
+
+      -        warpIntensity = 1.0 + t * 0.5; // Intensify as we near edge
+
+      -      }
+
+      +      const dx = destPos.x - startX;
+
+      +      const dy = destPos.y - startY;
+
+      +      const angle = Math.atan2(dy, dx);
+             
+      -      // Position with warp distortion
+
+      -      agent.x = currentX + dx * easedProgress;
+
+      -      agent.y = currentY + dy * easedProgress;
+
+      +      (agent as any).warpDirection = { x: Math.cos(angle), y:
+      Math.sin(angle) };
+
+      +      agent.rotation = angle;
+             
+      -      // Store warp effect for visual rendering
+
+      -      (agent as any).warpProgress = progress;
+
+      -      (agent as any).warpDirection = { x: dirX, y: dirY };
+
+      -      (agent as any).warpIntensity = warpIntensity;
+
+      -      (agent as any).warpSpeed = easedProgress;
+
+      -      
+             if (progress >= 1) {
+               // Reset agent for re-entry
+               agent.isExiting = false;
+               agent.isEntering = true;
+               agent.entranceProgress = 0;
+               agent.entranceEdge = ['top', 'bottom', 'left', 'right'][Math.floor(Math.random() * 4)] as any;
+      -        (agent as any).warpProgress = 0;
+               (agent as any).warpIntensity = 0;
+      -        (agent as any).warpSpeed = 0;
+             }
+             return; // Skip normal movement during exit
+           }
+      @@ -628,49 +613,38 @@
+             // Apply size multiplier
+             let currentScale = (agent.isBeaming ? 1.2 : 1) * this.config.sizeMultiplier;
+       
+      -      // Handle AMAZING warp drive visual distortion during entrance/exit
+
+      +      // Handle Warp Drive Visuals
+             const warpIntensity = (agent as any).warpIntensity || 0;
+      -      const warpDirection = (agent as any).warpDirection || { x: 0, y: 0
+      };
+
+      -      const warpProgress = (agent as any).warpProgress || 0;
+
+      +      const warpDirection = (agent as any).warpDirection || { x: 1, y: 0
+      };
+             
+      -      if (warpIntensity > 0) {
+
+      -        // EXTREME warp distortion - like video game hyperspace
+
+      -        const stretchFactor = 1 + warpIntensity * 4; // Stretch up to 5x
+
+      -        // squashFactor calculated for potential future use
+
+      -        void (1 / Math.sqrt(stretchFactor * 0.5));
+
+      +      if (warpIntensity > 0.05) {
+
+      +        // WARP MODE: Extreme stretching
+
+      +        const stretch = 1 + warpIntensity * 3.0;
+
+      +        const compress = 1 / Math.sqrt(stretch); // Preserve volume
+      appearance
+               
+      -        // Apply directional stretch based on movement direction
+
+      +        // Rotate container to face warp direction
+               const angle = Math.atan2(warpDirection.y, warpDirection.x);
+      -        const cos = Math.cos(angle);
+
+      -        const sin = Math.sin(angle);
+
+      +        sprite.rotation = angle;
+               
+      -        // Create directional stretch matrix effect
+
+      -        sprite.scale.x = currentScale * (1 + stretchFactor *
+      Math.abs(cos));
+
+      -        sprite.scale.y = currentScale * (1 + stretchFactor *
+      Math.abs(sin));
+
+      +        // Apply stretch
+
+      +        sprite.scale.set(currentScale * stretch, currentScale *
+      compress);
+               
+      -        // Dynamic alpha based on warp phase - fade in/out
+
+      -        if (agent.isEntering) {
+
+      -          // Fade in during entrance
+
+      -          sprite.alpha = Math.min(1, warpProgress * 3);
+
+      -        } else if (agent.isExiting) {
+
+      -          // Fade out during exit
+
+      -          sprite.alpha = Math.max(0, 1 - warpProgress * 1.5);
+
+      -        } else {
+
+      -          sprite.alpha = 0.8 + warpIntensity * 0.2;
+
+      -        }
+
+      -        
+
+      -        // Rotate to face movement direction during warp
+
+      -        sprite.rotation = angle;
+
+      -        
+
+      -        // Add chromatic aberration effect via multiple sprites
+      (simulated via scale wobble)
+
+      -        const wobble = Math.sin(this.time * 0.02) * warpIntensity * 0.1;
+
+      -        sprite.scale.x += wobble;
+
+      -        sprite.scale.y -= wobble;
+
+      +        // High energy alpha
+
+      +        sprite.alpha = 0.8 + Math.random() * 0.2;
+
+      +
+             } else {
+      -        // Normal state - smooth transition
+
+      +        // NORMAL MODE: Smooth transition
+               const targetScale = currentScale;
+               sprite.scale.x += (targetScale - sprite.scale.x) * 0.1;
+               sprite.scale.y += (targetScale - sprite.scale.y) * 0.1;
+               sprite.alpha += (1 - sprite.alpha) * 0.1;
+      -        sprite.rotation += (agent.rotation - sprite.rotation) * 0.1;
+
+      +        
+
+      +        // Smooth rotation with angle wrapping
+
+      +        let diff = agent.rotation - sprite.rotation;
+
+      +        while (diff < -Math.PI) diff += Math.PI * 2;
+
+      +        while (diff > Math.PI) diff -= Math.PI * 2;
+
+      +        sprite.rotation += diff * 0.1;
+             }
+       
+             // Position
+             sprite.x = agent.x;
+             sprite.y = agent.y;
+       
+             // Update halo pulse with warp energy
+             const halo = sprite.getChildByName('halo') as PIXI.Graphics;
+      @@ -710,75 +684,33 @@
+         private renderTrails() {
+           this.trailGraphics.clear();
+           
+           this.agents.forEach(agent => {
+      -      // Render AMAZING warp drive trail during entrance/exit
+
+      +      // Render Warp Streak
+             const warpIntensity = (agent as any).warpIntensity || 0;
+      -      const warpDirection = (agent as any).warpDirection || { x: 0, y: 0
+      };
+
+      -      // warpProgress available for future trail effects
+
+      -      void ((agent as any).warpProgress || 0);
+
+      +      const warpDirection = (agent as any).warpDirection || { x: 1, y: 0
+      };
+             
+      -      if (warpIntensity > 0) {
+
+      -        // EXTREME warp drive energy trail - like video game hyperspace
+
+      -        const trailLength = 150 * warpIntensity;
+
+      -        const segments = 20;
+
+      +      if (warpIntensity > 0.1) {
+
+      +        const trailLen = 80 * warpIntensity;
+
+      +        const endX = agent.x - warpDirection.x * trailLen;
+
+      +        const endY = agent.y - warpDirection.y * trailLen;
+               
+      -        // Draw multiple layers of warp trail for depth
+
+      -        for (let layer = 0; layer < 3; layer++) {
+
+      -          const layerAlpha = (0.5 - layer * 0.15) * warpIntensity;
+
+      -          const layerSize = agent.size * (1.5 - layer * 0.3);
+
+      -          
+
+      -          for (let i = 0; i < segments; i++) {
+
+      -            const t = i / segments;
+
+      -            const offset = layer * 5;
+
+      -            const trailX = agent.x - warpDirection.x * (trailLength +
+      offset) * t;
+
+      -            const trailY = agent.y - warpDirection.y * (trailLength +
+      offset) * t;
+
+      -            const size = layerSize * (1 - t * 0.8) * warpIntensity;
+
+      -            const alpha = (1 - t) * layerAlpha;
+
+      -            
+
+      -            // Draw energy particles along warp trail
+
+      -            this.trailGraphics.circle(trailX, trailY, size);
+
+      -            const color = layer === 0 ? agent.color : (layer === 1 ?
+      0x88ccff : 0xffffff);
+
+      -            this.trailGraphics.fill({ color, alpha });
+
+      -          }
+
+      -        }
+
+      +        // Outer glow
+
+      +        this.trailGraphics.moveTo(agent.x, agent.y);
+
+      +        this.trailGraphics.lineTo(endX, endY);
+
+      +        this.trailGraphics.stroke({
+
+      +            color: agent.color,
+
+      +            width: agent.size * 2,
+
+      +            alpha: 0.3 * warpIntensity,
+
+      +            cap: 'round'
+
+      +        });
+               
+      -        // Draw MAIN warp streak - the hyperspace line
+
+      -        const streakLength = trailLength * 2;
+
+      -        const streakEndX = agent.x - warpDirection.x * streakLength;
+
+      -        const streakEndY = agent.y - warpDirection.y * streakLength;
+
+      -        
+
+      -        // Outer glow streak
+
+      +        // Core streak
+               this.trailGraphics.moveTo(agent.x, agent.y);
+      -        this.trailGraphics.lineTo(streakEndX, streakEndY);
+
+      +        this.trailGraphics.lineTo(endX, endY);
+               this.trailGraphics.stroke({
+      -          color: agent.color,
+
+      -          width: agent.size * 3 * warpIntensity,
+
+      -          alpha: 0.2 * warpIntensity
+
+      +            color: 0xffffff,
+
+      +            width: agent.size * 0.5,
+
+      +            alpha: 0.8 * warpIntensity,
+
+      +            cap: 'round'
+               });
+      -        
+
+      -        // Middle streak
+
+      -        this.trailGraphics.moveTo(agent.x, agent.y);
+
+      -        this.trailGraphics.lineTo(streakEndX, streakEndY);
+
+      -        this.trailGraphics.stroke({
+
+      -          color: 0x88ccff,
+
+      -          width: agent.size * 1.5 * warpIntensity,
+
+      -          alpha: 0.4 * warpIntensity
+
+      -        });
+
+      -        
+
+      -        // Core white streak
+
+      -        this.trailGraphics.moveTo(agent.x, agent.y);
+
+      -        this.trailGraphics.lineTo(streakEndX, streakEndY);
+
+      -        this.trailGraphics.stroke({
+
+      -          color: 0xffffff,
+
+      -          width: agent.size * 0.5 * warpIntensity,
+
+      -          alpha: 0.8 * warpIntensity
+
+      -        });
+
+      -        
+
+      -        // Warp flash at agent position
+
+      -        const flashSize = agent.size * (2 + warpIntensity * 2);
+
+      -        const flashAlpha = warpIntensity * 0.5;
+
+      -        this.trailGraphics.circle(agent.x, agent.y, flashSize);
+
+      -        this.trailGraphics.fill({ color: 0xffffff, alpha: flashAlpha });
+
+      -        
+
+      -        // Add energy burst particles
+
+      -        const burstCount = 8;
+
+      -        for (let i = 0; i < burstCount; i++) {
+
+      -          const angle = (i / burstCount) * Math.PI * 2 + this.time *
+      0.01;
+
+      -          const burstDist = agent.size * (2 + warpIntensity * 3);
+
+      -          const bx = agent.x + Math.cos(angle) * burstDist;
+
+      -          const by = agent.y + Math.sin(angle) * burstDist;
+
+      -          const bSize = agent.size * 0.3 * warpIntensity;
+
+      -          
+
+      -          this.trailGraphics.circle(bx, by, bSize);
+
+      -          this.trailGraphics.fill({ color: agent.color, alpha: 0.6 *
+      warpIntensity });
+
+      -        }
+
+      +        return;
+             }
+             
+             // Normal trail rendering (only when not warping)
+    patchStrategy: standard-diff
+snapshot:
+  src/engine/systems/AgentSystem.ts: |
+    import * as PIXI from 'pixi.js';
+    import gsap from 'gsap';
+    import { NodeData, AgentConfig } from '../../types';
+
+    export interface AgentData {
+      id: string;
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      type: 'human' | 'ai';
+      name: string;
+      energy: number;
+      targetNodeId?: string | number | null;
+      isBeaming: boolean;
+      beamProgress: number;
+      color: number;
+      size: number;
+      pulsePhase: number;
+      rotation: number;
+      rotationSpeed: number;
+      orbitCenterX: number;
+      orbitCenterY: number;
+      orbitRadius: number;
+      orbitAngle: number;
+      orbitSpeed: number;
+      floatOffset: number;
+      floatSpeed: number;
+      trail: { x: number; y: number; alpha: number }[];
+      // Edge entrance/exit
+      isEntering: boolean;
+      isExiting: boolean;
+      entranceProgress: number;
+      exitProgress: number;
+      entranceEdge: 'top' | 'bottom' | 'left' | 'right';
+      exitEdge: 'top' | 'bottom' | 'left' | 'right';
+      // Collision avoidance
+      avoidanceVector: { x: number; y: number };
+      avoidanceStrength: number;
+      // Target approach behavior
+      isApproaching: boolean;
+      approachProgress: number;
+      approachOffset: { x: number; y: number };
+      // Beam effects
+      beamIntensity: number;
+      beamPulsePhase: number;
+    }
+
+    export class AgentSystem {
+      app: PIXI.Application;
+      container: PIXI.Container;
+      agents: AgentData[] = [];
+      agentSprites: Map<string, PIXI.Container> = new Map();
+      beamGraphics: PIXI.Graphics;
+      trailGraphics: PIXI.Graphics;
+      
+      // Performance: Object pools
+      private haloPool: PIXI.Graphics[] = [];
+      private bodyPool: PIXI.Graphics[] = [];
+      private corePool: PIXI.Graphics[] = [];
+      private ringPool: PIXI.Graphics[] = [];
+      private labelPool: PIXI.Text[] = [];
+      
+      // Visual configuration
+      private config = {
+        // Base config, will be overridden by store config
+        humanRatio: 0.5,
+        colors: {
+          human: 0x38bdf8, // Cyan blue
+          ai: 0xa855f7,    // Purple
+          beamHuman: 0x7dd3fc,
+          beamAI: 0xd8b4fe,
+          beamCore: 0xffffff,
+          impactGlow: 0xffd700
+        },
+        glowIntensity: 1.5,
+        trailLength: 8,
+        orbitSpeedBase: 0.0003,
+        floatSpeedBase: 0.002,
+        speedMultiplier: 1.0,
+        sizeMultiplier: 1.0,
+        orbitRadiusMultiplier: 1.0,
+        worldBounds: { width: 2000, height: 2000 },
+        // Collision avoidance
+        nodeAvoidanceRadius: 120,
+        avoidanceStrength: 0.5,
+        // Edge entrance/exit
+        entranceDuration: 2000, // ms
+        exitDuration: 1500, // ms
+        edgeMargin: 100,
+        // Beam effects
+        beamEnabled: true,
+        beamIntensity: 1.0,
+        beamWidth: 1.0,
+        beamRange: 150,
+        beamApproachDistance: 80, // Distance from node to stop before beaming
+        beamApproachDuration: 1500, // ms
+        beamPulseSpeed: 0.008,
+        beamWidthBase: 4,
+        beamCoreWidth: 1.5,
+        impactRippleSpeed: 0.02,
+        impactRippleCount: 3,
+        // Hover behavior
+        hoverDistance: 60, // Distance to maintain while beaming
+        hoverOrbitSpeed: 0.001
+      };
+
+      // Time tracking
+      private time = 0;
+
+      constructor(app: PIXI.Application, worldBounds?: { width: number; height: number }) {
+        this.app = app;
+        this.container = new PIXI.Container();
+        this.container.eventMode = 'none';
+        
+        if (worldBounds) {
+          this.config.worldBounds = worldBounds;
+        }
+
+        // Create graphics layers
+        this.trailGraphics = new PIXI.Graphics();
+        this.beamGraphics = new PIXI.Graphics();
+        
+        this.container.addChild(this.trailGraphics);
+        this.container.addChild(this.beamGraphics);
+
+        this.initializeAgents();
+      }
+
+      public updateConfig(newConfig: AgentConfig) {
+        // Update internal config derived from store
+        if (newConfig.speed !== undefined) {
+          this.config.speedMultiplier = newConfig.speed;
+        }
+        if (newConfig.size !== undefined) {
+          this.config.sizeMultiplier = newConfig.size;
+        }
+        if (newConfig.orbitRadius !== undefined) {
+          this.config.orbitRadiusMultiplier = newConfig.orbitRadius;
+        }
+        if (newConfig.avoidanceRadius !== undefined) {
+          this.config.nodeAvoidanceRadius = newConfig.avoidanceRadius;
+        }
+        if (newConfig.avoidanceStrength !== undefined) {
+          this.config.avoidanceStrength = newConfig.avoidanceStrength;
+        }
+        // Laser beaming controls
+        if (newConfig.beamEnabled !== undefined) {
+          this.config.beamEnabled = newConfig.beamEnabled;
+        }
+        if (newConfig.beamIntensity !== undefined) {
+          this.config.beamIntensity = newConfig.beamIntensity;
+        }
+        if (newConfig.beamWidth !== undefined) {
+          this.config.beamWidthBase = 4 * newConfig.beamWidth;
+        }
+        if (newConfig.beamRange !== undefined) {
+          this.config.beamRange = newConfig.beamRange;
+        }
+        // Agent behavior
+        if (newConfig.humanRatio !== undefined) {
+          this.config.humanRatio = newConfig.humanRatio;
+        }
+        if (newConfig.orbitSpeed !== undefined) {
+          this.config.orbitSpeedBase = 0.0003 * newConfig.orbitSpeed;
+        }
+        if (newConfig.trailLength !== undefined) {
+          this.config.trailLength = newConfig.trailLength;
+        }
+        // Entrance/Exit
+        if (newConfig.warpSpeed !== undefined) {
+          this.config.entranceDuration = 2000 / newConfig.warpSpeed;
+          this.config.exitDuration = 1500 / newConfig.warpSpeed;
+        }
+        // Positioning
+        if (newConfig.approachDistance !== undefined) {
+          this.config.beamApproachDistance = newConfig.approachDistance;
+        }
+        if (newConfig.hoverDistance !== undefined) {
+          this.config.hoverDistance = newConfig.hoverDistance;
+        }
+
+        // Handle count change
+        if (newConfig.count !== undefined && newConfig.count !== this.agents.length) {
+            this.reinitializeAgents(newConfig.count);
+        }
+        
+        // Force visual update when config changes
+        this.updateVisuals();
+      }
+
+      private reinitializeAgents(count: number) {
+          this.agents.forEach(agent => {
+              const sprite = this.agentSprites.get(agent.id);
+              if (sprite) {
+                  gsap.killTweensOf(sprite);
+                  sprite.destroy({ children: true });
+              }
+          });
+          this.agentSprites.clear();
+          this.agents = [];
+          this.initializeAgents(count);
+      }
+
+      private initializeAgents(count: number = 12) {
+        const centerX = 0;
+        const centerY = 0;
+        const edges: ('top' | 'bottom' | 'left' | 'right')[] = ['top', 'bottom', 'left', 'right'];
+
+        for (let i = 0; i < count; i++) {
+          const isHuman = i < count * this.config.humanRatio;
+          const angle = (i / count) * Math.PI * 2;
+          const radius = 300 + Math.random() * 400;
+          
+          // Determine entrance edge (distribute evenly)
+          const entranceEdge = edges[i % edges.length];
+          
+          // Calculate starting position at edge
+          const edgePos = this.getEdgePosition(entranceEdge);
+          
+          const agent: AgentData = {
+            id: `agent-${i}`,
+            x: edgePos.x,
+            y: edgePos.y,
+            vx: 0,
+            vy: 0,
+            type: isHuman ? 'human' : 'ai',
+            name: isHuman ? `Operator ${i + 1}` : `AI Unit ${i + 1}`,
+            energy: 0.7 + Math.random() * 0.3,
+            targetNodeId: null,
+            isBeaming: false,
+            beamProgress: 0,
+            color: isHuman ? this.config.colors.human : this.config.colors.ai,
+            size: isHuman ? 12 : 10,
+            pulsePhase: Math.random() * Math.PI * 2,
+            rotation: Math.random() * Math.PI * 2,
+            rotationSpeed: (Math.random() - 0.5) * 0.02,
+            orbitCenterX: centerX,
+            orbitCenterY: centerY,
+            orbitRadius: radius,
+            orbitAngle: angle,
+            orbitSpeed: this.config.orbitSpeedBase * (0.5 + Math.random()),
+            floatOffset: Math.random() * Math.PI * 2,
+            floatSpeed: this.config.floatSpeedBase * (0.8 + Math.random() * 0.4),
+            trail: [],
+            // Edge entrance/exit
+            isEntering: true,
+            isExiting: false,
+            entranceProgress: 0,
+            exitProgress: 0,
+            entranceEdge,
+            exitEdge: 'right',
+            // Collision avoidance
+            avoidanceVector: { x: 0, y: 0 },
+            avoidanceStrength: 0,
+            // Target approach behavior
+            isApproaching: false,
+            approachProgress: 0,
+            approachOffset: { x: 0, y: 0 },
+            // Beam effects
+            beamIntensity: 0,
+            beamPulsePhase: Math.random() * Math.PI * 2
+          };
+
+          this.agents.push(agent);
+          this.createAgentVisual(agent);
+        }
+      }
+
+      private getEdgePosition(edge: 'top' | 'bottom' | 'left' | 'right'): { x: number; y: number } {
+        const margin = this.config.edgeMargin;
+        const spread = this.config.worldBounds.width * 0.8;
+        const offset = (Math.random() - 0.5) * spread;
+        
+        switch (edge) {
+          case 'top':
+            return { x: offset, y: -this.config.worldBounds.height / 2 - margin };
+          case 'bottom':
+            return { x: offset, y: this.config.worldBounds.height / 2 + margin };
+          case 'left':
+            return { x: -this.config.worldBounds.width / 2 - margin, y: offset };
+          case 'right':
+            return { x: this.config.worldBounds.width / 2 + margin, y: offset };
+        }
+      }
+
+      // Performance: Object pooling for graphics
+      private getFromPool<T>(pool: T[], factory: () => T): T {
+        return pool.length > 0 ? pool.pop()! : factory();
+      }
+
+      private createAgentVisual(agent: AgentData) {
+        const container = new PIXI.Container();
+        container.x = agent.x;
+        container.y = agent.y;
+        // Add high zIndex to ensure it stays on top if parent is sortable
+        container.zIndex = 1000;
+
+        // Outer glow (halo) - from pool
+        const halo = this.getFromPool(this.haloPool, () => new PIXI.Graphics());
+        this.drawHalo(halo, agent);
+        halo.name = 'halo';
+        container.addChild(halo);
+
+        // Core body - from pool
+        const body = this.getFromPool(this.bodyPool, () => new PIXI.Graphics());
+        this.drawBody(body, agent);
+        body.name = 'body';
+        container.addChild(body);
+
+        // Inner core glow - from pool
+        const core = this.getFromPool(this.corePool, () => new PIXI.Graphics());
+        this.drawCore(core, agent);
+        core.name = 'core';
+        container.addChild(core);
+
+        // Status ring (rotating) - from pool
+        const ring = this.getFromPool(this.ringPool, () => new PIXI.Graphics());
+        this.drawRing(ring, agent);
+        ring.name = 'ring';
+        container.addChild(ring);
+
+        // Warp distortion container - holds visual effects during warp
+        const warpContainer = new PIXI.Container();
+        warpContainer.name = 'warpContainer';
+        warpContainer.visible = false;
+        container.addChild(warpContainer);
+
+        // Label (only visible on hover/zoom) - from pool
+        const label = this.getFromPool(this.labelPool, () => new PIXI.Text({
+          text: agent.name,
+          style: {
+            fontFamily: 'Inter, system-ui, sans-serif',
+            fontSize: 10,
+            fill: agent.color,
+            align: 'center'
+          }
+        }));
+        label.anchor.set(0.5, 0);
+        label.y = agent.size + 8;
+        label.alpha = 0;
+        label.name = 'label';
+        container.addChild(label);
+
+        this.container.addChild(container);
+        this.agentSprites.set(agent.id, container);
+
+        // Warp drive entrance animation - starts invisible, scales up with distortion
+        container.scale.set(0);
+        container.alpha = 0;
+      }
+
+      private drawHalo(g: PIXI.Graphics, agent: AgentData) {
+        const haloSize = agent.size * 3;
+        const alpha = 0.15 * agent.energy;
+        
+        g.clear();
+        g.circle(0, 0, haloSize);
+        g.fill({ color: agent.color, alpha });
+        
+        // Add blur filter for glow effect
+        const blurFilter = new PIXI.BlurFilter();
+        blurFilter.strength = 8;
+        g.filters = [blurFilter];
+      }
+
+      private drawBody(g: PIXI.Graphics, agent: AgentData) {
+        g.clear();
+        
+        if (agent.type === 'human') {
+          // Human agents: Diamond shape
+          g.moveTo(0, -agent.size);
+          g.lineTo(agent.size * 0.7, 0);
+          g.lineTo(0, agent.size);
+          g.lineTo(-agent.size * 0.7, 0);
+          g.closePath();
+        } else {
+          // AI agents: Hexagon shape
+          for (let i = 0; i < 6; i++) {
+            const angle = (i / 6) * Math.PI * 2 - Math.PI / 2;
+            const x = Math.cos(angle) * agent.size;
+            const y = Math.sin(angle) * agent.size;
+            if (i === 0) g.moveTo(x, y);
+            else g.lineTo(x, y);
+          }
+          g.closePath();
+        }
+        
+        g.fill({ color: agent.color, alpha: 0.3 });
+        g.stroke({ color: agent.color, width: 2, alpha: 0.8 });
+      }
+
+      private drawCore(g: PIXI.Graphics, agent: AgentData) {
+        g.clear();
+        g.circle(0, 0, agent.size * 0.4);
+        g.fill({ color: 0xffffff, alpha: 0.9 });
+        
+        // Inner glow
+        g.circle(0, 0, agent.size * 0.25);
+        g.fill({ color: agent.color, alpha: 1 });
+      }
+
+      private drawRing(g: PIXI.Graphics, agent: AgentData) {
+        const ringRadius = agent.size * 1.5;
+        g.clear();
+        
+        // Dashed ring effect
+        const segments = 8;
+        for (let i = 0; i < segments; i += 2) {
+          const startAngle = (i / segments) * Math.PI * 2;
+          const endAngle = ((i + 1) / segments) * Math.PI * 2;
+          
+          g.arc(0, 0, ringRadius, startAngle, endAngle);
+        }
+        
+        g.stroke({ color: agent.color, width: 1, alpha: 0.4 });
+      }
+
+      update(delta: number, nodes: NodeData[]) {
+        this.time += delta;
+        
+        // Update agent positions and states
+        this.agents.forEach(agent => {
+          this.updateAgent(agent, delta, nodes);
+        });
+
+        // Update visuals
+        this.updateVisuals();
+        
+        // Render trails
+        this.renderTrails();
+        
+        // Render beams (if any)
+        this.renderBeams(nodes);
+      }
+
+      private updateAgent(agent: AgentData, delta: number, nodes: NodeData[]) {
+        // Handle entrance animation with amazing warp drive distortion effect
+        if (agent.isEntering) {
+          agent.entranceProgress += delta * 16.67; // Convert to ms
+          const progress = Math.min(1, agent.entranceProgress / this.config.entranceDuration);
+          
+          // Calculate target orbital position
+          const targetX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius;
+          const targetY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
+          
+          // Get edge starting position
+          const edgePos = this.getEdgePosition(agent.entranceEdge);
+          
+          // Calculate direction vector
+          const dx = targetX - edgePos.x;
+          const dy = targetY - edgePos.y;
+          const distance = Math.sqrt(dx * dx + dy * dy);
+          const dirX = dx / distance;
+          const dirY = dy / distance;
+          
+          // AMAZING WARP DRIVE EASING - like video game hyperspace jump
+          // Phase 1 (0-0.15): Build up energy, barely moving
+          // Phase 2 (0.15-0.4): Rapid acceleration - the "jump"
+          // Phase 3 (0.4-0.7): High speed cruise
+          // Phase 4 (0.7-1.0): Deceleration and materialization
+          let easedProgress: number;
+          let warpIntensity: number;
+          
+          if (progress < 0.15) {
+            // Charge up phase - minimal movement
+            const t = progress / 0.15;
+            easedProgress = Math.pow(t, 3) * 0.05;
+            warpIntensity = t * 0.2; // Building energy
+          } else if (progress < 0.4) {
+            // The WARP JUMP - exponential acceleration
+            const t = (progress - 0.15) / 0.25;
+            easedProgress = 0.05 + (1 - Math.pow(1 - t, 3)) * 0.55;
+            warpIntensity = 0.2 + t * 0.8; // Peak warp
+          } else if (progress < 0.7) {
+            // Cruise at high speed
+            const t = (progress - 0.4) / 0.3;
+            easedProgress = 0.6 + t * 0.25;
+            warpIntensity = 1.0 - t * 0.3; // Slight taper
+          } else {
+            // Deceleration and materialization
+            const t = (progress - 0.7) / 0.3;
+            easedProgress = 0.85 + (1 - Math.pow(1 - t, 2)) * 0.15;
+            warpIntensity = 0.7 * (1 - t); // Fade out
+          }
+          
+          // Position with warp distortion
+          agent.x = edgePos.x + dx * easedProgress;
+          agent.y = edgePos.y + dy * easedProgress;
+          
+          // Store warp effect for visual rendering
+          (agent as any).warpProgress = progress;
+          (agent as any).warpDirection = { x: dirX, y: dirY };
+          (agent as any).warpIntensity = warpIntensity;
+          (agent as any).warpSpeed = easedProgress;
+          
+          if (progress >= 1) {
+            agent.isEntering = false;
+            (agent as any).warpProgress = 0;
+            (agent as any).warpIntensity = 0;
+            (agent as any).warpSpeed = 0;
+          }
+          return; // Skip normal movement during entrance
+        }
+        
+        // Handle exit animation with amazing warp drive distortion effect
+        if (agent.isExiting) {
+          agent.exitProgress += delta * 16.67;
+          const progress = Math.min(1, agent.exitProgress / this.config.exitDuration);
+          
+          // Calculate exit edge position
+          const edgePos = this.getEdgePosition(agent.exitEdge);
+          
+          // Calculate current orbital position (starting point)
+          const currentX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius;
+          const currentY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
+          
+          // Calculate direction vector
+          const dx = edgePos.x - currentX;
+          const dy = edgePos.y - currentY;
+          const distance = Math.sqrt(dx * dx + dy * dy);
+          const dirX = dx / distance;
+          const dirY = dy / distance;
+          
+          // AMAZING WARP EXIT - charge up then hyperspace jump
+          // Phase 1 (0-0.3): Charge up - gather energy, slight pullback
+          // Phase 2 (0.3-0.5): The JUMP - rapid acceleration
+          // Phase 3 (0.5-1.0): Hyperspace cruise - streaking to edge
+          let easedProgress: number;
+          let warpIntensity: number;
+          
+          if (progress < 0.3) {
+            // Charge up - pull back slightly before jump
+            const t = progress / 0.3;
+            easedProgress = -0.05 * Math.sin(t * Math.PI); // Slight pullback
+            warpIntensity = t * 0.4; // Building energy
+          } else if (progress < 0.5) {
+            // The JUMP - explosive acceleration
+            const t = (progress - 0.3) / 0.2;
+            easedProgress = t * t * t * 0.5; // Cubic ease in
+            warpIntensity = 0.4 + t * 0.6; // Rapid energy buildup
+          } else {
+            // Hyperspace cruise - maintain high speed to edge
+            const t = (progress - 0.5) / 0.5;
+            easedProgress = 0.5 + t * 0.5;
+            warpIntensity = 1.0 + t * 0.5; // Intensify as we near edge
+          }
+          
+          // Position with warp distortion
+          agent.x = currentX + dx * easedProgress;
+          agent.y = currentY + dy * easedProgress;
+          
+          // Store warp effect for visual rendering
+          (agent as any).warpProgress = progress;
+          (agent as any).warpDirection = { x: dirX, y: dirY };
+          (agent as any).warpIntensity = warpIntensity;
+          (agent as any).warpSpeed = easedProgress;
+          
+          if (progress >= 1) {
+            // Reset agent for re-entry
+            agent.isExiting = false;
+            agent.exitProgress = 0;
+            agent.isEntering = true;
+            agent.entranceProgress = 0;
+            agent.entranceEdge = ['top', 'bottom', 'left', 'right'][Math.floor(Math.random() * 4)] as any;
+            (agent as any).warpProgress = 0;
+            (agent as any).warpIntensity = 0;
+            (agent as any).warpSpeed = 0;
+          }
+          return; // Skip normal movement during exit
+        }
+        
+        // Handle approach to target node - FIXED: agents now stay near nodes
+        if (agent.isApproaching && agent.targetNodeId) {
+          const targetNode = nodes.find(n => n.id === agent.targetNodeId);
+          if (targetNode) {
+            agent.approachProgress += delta * 16.67;
+            const progress = Math.min(1, agent.approachProgress / this.config.beamApproachDuration);
+            
+            // Easing function for smooth approach
+            const easedProgress = 1 - Math.pow(1 - progress, 3);
+            
+            // Calculate approach position (at beamApproachDistance from node)
+            // Use a consistent angle based on agent ID for deterministic positioning
+            const approachAngle = (parseInt(agent.id.split('-')[1]) || 0) * 0.8;
+            const approachX = targetNode.x + Math.cos(approachAngle) * this.config.beamApproachDistance;
+            const approachY = targetNode.y + Math.sin(approachAngle) * this.config.beamApproachDistance * 0.6;
+            
+            // Store the approach position for hovering
+            (agent as any).approachPosition = { x: approachX, y: approachY };
+            
+            // Interpolate from current position to approach position
+            const startX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius;
+            const startY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
+            
+            agent.x = startX + (approachX - startX) * easedProgress;
+            agent.y = startY + (approachY - startY) * easedProgress;
+            
+            // Start beaming when close enough
+            if (progress >= 0.7) {
+              agent.isBeaming = true;
+            }
+            
+            if (progress >= 1) {
+              agent.isApproaching = false;
+              // Store that we've reached the approach position
+              (agent as any).hasReachedApproach = true;
+            }
+          }
+          return; // Skip normal movement during approach
+        }
+        
+        // FIXED: Hover near target node while beaming - agents stay close!
+        if (agent.isBeaming && agent.targetNodeId && !agent.isApproaching) {
+          const targetNode = nodes.find(n => n.id === agent.targetNodeId);
+          if (targetNode && this.config.beamEnabled) {
+            // Calculate hover position - orbit around the node at hover distance
+            const hoverAngle = this.time * this.config.hoverOrbitSpeed + (parseInt(agent.id.split('-')[1]) || 0);
+            const hoverX = targetNode.x + Math.cos(hoverAngle) * this.config.hoverDistance;
+            const hoverY = targetNode.y + Math.sin(hoverAngle) * this.config.hoverDistance * 0.6;
+            
+            // Smoothly move to hover position
+            const dx = hoverX - agent.x;
+            const dy = hoverY - agent.y;
+            agent.vx = dx * 0.05;
+            agent.vy = dy * 0.05;
+            
+            agent.x += agent.vx * delta;
+            agent.y += agent.vy * delta;
+            
+            // Update rotation to face the node
+            const faceAngle = Math.atan2(targetNode.y - agent.y, targetNode.x - agent.x);
+            agent.rotation = faceAngle;
+            
+            // Update trail
+            agent.trail.unshift({ x: agent.x, y: agent.y, alpha: 1 });
+            if (agent.trail.length > this.config.trailLength) {
+              agent.trail.pop();
+            }
+            agent.trail.forEach((t, i) => {
+              t.alpha = 1 - (i / agent.trail.length);
+            });
+            
+            // Update beam progress
+            agent.beamProgress = Math.min(1, agent.beamProgress + 0.02 * delta);
+            agent.beamIntensity = Math.min(this.config.beamIntensity, agent.beamIntensity + 0.03 * delta);
+            agent.beamPulsePhase += this.config.beamPulseSpeed * delta;
+            
+            return; // Skip normal orbital movement while beaming
+          }
+        }
+        
+        // Normal orbital movement
+        agent.orbitAngle += agent.orbitSpeed * this.config.speedMultiplier * delta;
+        
+        // Floating motion (vertical bob)
+        const floatY = Math.sin(this.time * agent.floatSpeed * this.config.speedMultiplier + agent.floatOffset) * 15;
+        const floatX = Math.cos(this.time * agent.floatSpeed * 0.7 * this.config.speedMultiplier + agent.floatOffset) * 8;
+        
+        // Calculate target position
+        const currentOrbitRadius = agent.orbitRadius * this.config.orbitRadiusMultiplier;
+        let targetX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * currentOrbitRadius + floatX;
+        let targetY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * currentOrbitRadius * 0.6 + floatY;
+        
+        // Collision avoidance with nodes
+        const avoidance = this.calculateNodeAvoidance(agent, nodes);
+        targetX += avoidance.x;
+        targetY += avoidance.y;
+        
+        // Smooth movement
+        const dx = targetX - agent.x;
+        const dy = targetY - agent.y;
+        agent.vx = dx * 0.05;
+        agent.vy = dy * 0.05;
+        
+        agent.x += agent.vx * delta;
+        agent.y += agent.vy * delta;
+        
+        // Update rotation
+        agent.rotation += agent.rotationSpeed * delta;
+        
+        // Update pulse
+        agent.pulsePhase += 0.05 * delta;
+        
+        // Energy fluctuation
+        agent.energy = 0.7 + Math.sin(this.time * 0.001 + agent.pulsePhase) * 0.2;
+
+        // Update trail
+        agent.trail.unshift({ x: agent.x, y: agent.y, alpha: 1 });
+        if (agent.trail.length > this.config.trailLength) {
+          agent.trail.pop();
+        }
+        agent.trail.forEach((t, i) => {
+          t.alpha = 1 - (i / agent.trail.length);
+        });
+
+        // Update beam progress if beaming (only for non-hovering agents)
+        if (agent.isBeaming && agent.targetNodeId && !agent.isApproaching) {
+          // Already handled in the hover section above
+        } else if (agent.isBeaming && agent.targetNodeId && agent.isApproaching) {
+          // Still approaching - don't update beam yet
+          agent.beamProgress = Math.max(0, agent.beamProgress - 0.05 * delta);
+          agent.beamIntensity = Math.max(0, agent.beamIntensity - 0.05 * delta);
+        } else {
+          // Not beaming - fade out
+          agent.beamProgress = Math.max(0, agent.beamProgress - 0.05 * delta);
+          agent.beamIntensity = Math.max(0, agent.beamIntensity - 0.05 * delta);
+          if (agent.beamProgress <= 0) {
+            agent.isBeaming = false;
+          }
+        }
+      }
+
+      private calculateNodeAvoidance(agent: AgentData, nodes: NodeData[]): { x: number; y: number } {
+        let avoidanceX = 0;
+        let avoidanceY = 0;
+        const avoidanceRadius = this.config.nodeAvoidanceRadius;
+        
+        for (const node of nodes) {
+          const dx = agent.x - node.x;
+          const dy = agent.y - node.y;
+          const distance = Math.sqrt(dx * dx + dy * dy);
+          
+          // If agent is too close to a node, add avoidance force
+          if (distance < avoidanceRadius && distance > 0) {
+            // Strong exponential repulsion to ensure "never overlapping"
+            const force = Math.pow(1 - distance / avoidanceRadius, 2) * this.config.avoidanceStrength * 250;
+            avoidanceX += (dx / distance) * force;
+            avoidanceY += (dy / distance) * force;
+          }
+        }
+        
+        return { x: avoidanceX, y: avoidanceY };
+      }
+
+      private updateVisuals() {
+        this.agents.forEach(agent => {
+          const sprite = this.agentSprites.get(agent.id);
+          if (!sprite) return;
+
+          // Apply size multiplier
+          let currentScale = (agent.isBeaming ? 1.2 : 1) * this.config.sizeMultiplier;
+
+          // Handle AMAZING warp drive visual distortion during entrance/exit
+          const warpIntensity = (agent as any).warpIntensity || 0;
+          const warpDirection = (agent as any).warpDirection || { x: 0, y: 0 };
+          const warpProgress = (agent as any).warpProgress || 0;
+          
+          if (warpIntensity > 0) {
+            // EXTREME warp distortion - like video game hyperspace
+            const stretchFactor = 1 + warpIntensity * 4; // Stretch up to 5x
+            // squashFactor calculated for potential future use
+            void (1 / Math.sqrt(stretchFactor * 0.5));
+            
+            // Apply directional stretch based on movement direction
+            const angle = Math.atan2(warpDirection.y, warpDirection.x);
+            const cos = Math.cos(angle);
+            const sin = Math.sin(angle);
+            
+            // Create directional stretch matrix effect
+            sprite.scale.x = currentScale * (1 + stretchFactor * Math.abs(cos));
+            sprite.scale.y = currentScale * (1 + stretchFactor * Math.abs(sin));
+            
+            // Dynamic alpha based on warp phase - fade in/out
+            if (agent.isEntering) {
+              // Fade in during entrance
+              sprite.alpha = Math.min(1, warpProgress * 3);
+            } else if (agent.isExiting) {
+              // Fade out during exit
+              sprite.alpha = Math.max(0, 1 - warpProgress * 1.5);
+            } else {
+              sprite.alpha = 0.8 + warpIntensity * 0.2;
+            }
+            
+            // Rotate to face movement direction during warp
+            sprite.rotation = angle;
+            
+            // Add chromatic aberration effect via multiple sprites (simulated via scale wobble)
+            const wobble = Math.sin(this.time * 0.02) * warpIntensity * 0.1;
+            sprite.scale.x += wobble;
+            sprite.scale.y -= wobble;
+          } else {
+            // Normal state - smooth transition
+            const targetScale = currentScale;
+            sprite.scale.x += (targetScale - sprite.scale.x) * 0.1;
+            sprite.scale.y += (targetScale - sprite.scale.y) * 0.1;
+            sprite.alpha += (1 - sprite.alpha) * 0.1;
+            sprite.rotation += (agent.rotation - sprite.rotation) * 0.1;
+          }
+
+          // Position
+          sprite.x = agent.x;
+          sprite.y = agent.y;
+
+          // Update halo pulse with warp energy
+          const halo = sprite.getChildByName('halo') as PIXI.Graphics;
+          if (halo) {
+            const pulseScale = 1 + Math.sin(agent.pulsePhase) * 0.1;
+            // MASSIVE halo expansion during warp
+            const warpHaloScale = warpIntensity > 0 ? 1 + warpIntensity * 3 : 1;
+            halo.scale.set(pulseScale * warpHaloScale);
+            // Pulsing alpha during warp
+            const warpAlpha = warpIntensity > 0 ? 0.3 + Math.sin(this.time * 0.01) * 0.2 * warpIntensity : 0;
+            halo.alpha = agent.energy * 0.5 + warpAlpha;
+          }
+
+          // Update ring rotation - HYPER SPIN during warp
+          const ring = sprite.getChildByName('ring') as PIXI.Graphics;
+          if (ring) {
+            // Spin MUCH faster during warp
+            const rotationSpeed = warpIntensity > 0 ? 0.02 * warpIntensity : 0.001;
+            ring.rotation = -this.time * rotationSpeed;
+            // Expand ring during warp
+            const ringScale = 1 + warpIntensity * 0.5;
+            ring.scale.set(ringScale);
+          }
+
+          // Update core glow - INTENSE during warp
+          const core = sprite.getChildByName('core') as PIXI.Graphics;
+          if (core) {
+            // Much brighter during warp
+            const baseAlpha = 0.7 + agent.energy * 0.3;
+            const warpAlpha = warpIntensity > 0 ? warpIntensity * 0.8 : 0;
+            core.alpha = baseAlpha + warpAlpha;
+            // Pulsing size during warp
+            const warpSize = 1 + warpIntensity * Math.sin(this.time * 0.03) * 0.3;
+            core.scale.set(warpSize);
+          }
+
+          // Update body glow
+          const body = sprite.getChildByName('body') as PIXI.Graphics;
+          if (body) {
+            // Glow brighter during warp
+            const warpGlow = warpIntensity > 0 ? warpIntensity * 0.5 : 0;
+            body.alpha = 0.8 + warpGlow;
+          }
+        });
+      }
+
+      private renderTrails() {
+        this.trailGraphics.clear();
+        
+        this.agents.forEach(agent => {
+          // Render AMAZING warp drive trail during entrance/exit
+          const warpIntensity = (agent as any).warpIntensity || 0;
+          const warpDirection = (agent as any).warpDirection || { x: 0, y: 0 };
+          // warpProgress available for future trail effects
+          void ((agent as any).warpProgress || 0);
+          
+          if (warpIntensity > 0) {
+            // EXTREME warp drive energy trail - like video game hyperspace
+            const trailLength = 150 * warpIntensity;
+            const segments = 20;
+            
+            // Draw multiple layers of warp trail for depth
+            for (let layer = 0; layer < 3; layer++) {
+              const layerAlpha = (0.5 - layer * 0.15) * warpIntensity;
+              const layerSize = agent.size * (1.5 - layer * 0.3);
+              
+              for (let i = 0; i < segments; i++) {
+                const t = i / segments;
+                const offset = layer * 5;
+                const trailX = agent.x - warpDirection.x * (trailLength + offset) * t;
+                const trailY = agent.y - warpDirection.y * (trailLength + offset) * t;
+                const size = layerSize * (1 - t * 0.8) * warpIntensity;
+                const alpha = (1 - t) * layerAlpha;
+                
+                // Draw energy particles along warp trail
+                this.trailGraphics.circle(trailX, trailY, size);
+                const color = layer === 0 ? agent.color : (layer === 1 ? 0x88ccff : 0xffffff);
+                this.trailGraphics.fill({ color, alpha });
+              }
+            }
+            
+            // Draw MAIN warp streak - the hyperspace line
+            const streakLength = trailLength * 2;
+            const streakEndX = agent.x - warpDirection.x * streakLength;
+            const streakEndY = agent.y - warpDirection.y * streakLength;
+            
+            // Outer glow streak
+            this.trailGraphics.moveTo(agent.x, agent.y);
+            this.trailGraphics.lineTo(streakEndX, streakEndY);
+            this.trailGraphics.stroke({
+              color: agent.color,
+              width: agent.size * 3 * warpIntensity,
+              alpha: 0.2 * warpIntensity
+            });
+            
+            // Middle streak
+            this.trailGraphics.moveTo(agent.x, agent.y);
+            this.trailGraphics.lineTo(streakEndX, streakEndY);
+            this.trailGraphics.stroke({
+              color: 0x88ccff,
+              width: agent.size * 1.5 * warpIntensity,
+              alpha: 0.4 * warpIntensity
+            });
+            
+            // Core white streak
+            this.trailGraphics.moveTo(agent.x, agent.y);
+            this.trailGraphics.lineTo(streakEndX, streakEndY);
+            this.trailGraphics.stroke({
+              color: 0xffffff,
+              width: agent.size * 0.5 * warpIntensity,
+              alpha: 0.8 * warpIntensity
+            });
+            
+            // Warp flash at agent position
+            const flashSize = agent.size * (2 + warpIntensity * 2);
+            const flashAlpha = warpIntensity * 0.5;
+            this.trailGraphics.circle(agent.x, agent.y, flashSize);
+            this.trailGraphics.fill({ color: 0xffffff, alpha: flashAlpha });
+            
+            // Add energy burst particles
+            const burstCount = 8;
+            for (let i = 0; i < burstCount; i++) {
+              const angle = (i / burstCount) * Math.PI * 2 + this.time * 0.01;
+              const burstDist = agent.size * (2 + warpIntensity * 3);
+              const bx = agent.x + Math.cos(angle) * burstDist;
+              const by = agent.y + Math.sin(angle) * burstDist;
+              const bSize = agent.size * 0.3 * warpIntensity;
+              
+              this.trailGraphics.circle(bx, by, bSize);
+              this.trailGraphics.fill({ color: agent.color, alpha: 0.6 * warpIntensity });
+            }
+          }
+          
+          // Normal trail rendering (only when not warping)
+          if (warpIntensity <= 0 && agent.trail.length >= 2) {
+            for (let i = 0; i < agent.trail.length - 1; i++) {
+              const t1 = agent.trail[i];
+              const t2 = agent.trail[i + 1];
+              const alpha = t1.alpha * 0.3;
+              
+              this.trailGraphics.moveTo(t1.x, t1.y);
+              this.trailGraphics.lineTo(t2.x, t2.y);
+              this.trailGraphics.stroke({ 
+                color: agent.color, 
+                width: 2 * (1 - i / agent.trail.length),
+                alpha 
+              });
+            }
+          }
+        });
+      }
+
+      private renderBeams(nodes: NodeData[]) {
+        this.beamGraphics.clear();
+        
+        // Skip if beaming is disabled
+        if (!this.config.beamEnabled) return;
+        
+        this.agents.forEach(agent => {
+          if (!agent.isBeaming || !agent.targetNodeId || agent.beamProgress <= 0) return;
+          
+          const targetNode = nodes.find(n => n.id === agent.targetNodeId);
+          if (!targetNode) return;
+          
+          const beamColor = agent.type === 'human' ? this.config.colors.beamHuman : this.config.colors.beamAI;
+          const progress = agent.beamProgress;
+          const intensity = agent.beamIntensity;
+          const pulse = Math.sin(agent.beamPulsePhase) * 0.3 + 0.7;
+          
+          // Calculate beam end point based on progress
+          const endX = agent.x + (targetNode.x - agent.x) * progress;
+          const endY = agent.y + (targetNode.y - agent.y) * progress;
+          
+          // Calculate beam direction
+          const dx = targetNode.x - agent.x;
+          const dy = targetNode.y - agent.y;
+          const distance = Math.sqrt(dx * dx + dy * dy);
+          
+          // Outer glow beam (wide, soft)
+          const glowWidth = this.config.beamWidthBase * 4 * intensity * pulse;
+          this.beamGraphics.moveTo(agent.x, agent.y);
+          this.beamGraphics.lineTo(endX, endY);
+          this.beamGraphics.stroke({
+            color: beamColor,
+            width: glowWidth,
+            alpha: 0.15 * intensity * pulse
+          });
+          
+          // Middle glow beam
+          const midWidth = this.config.beamWidthBase * 2 * intensity * pulse;
+          this.beamGraphics.moveTo(agent.x, agent.y);
+          this.beamGraphics.lineTo(endX, endY);
+          this.beamGraphics.stroke({
+            color: beamColor,
+            width: midWidth,
+            alpha: 0.4 * intensity * pulse
+          });
+          
+          // Main beam (bright, sharp)
+          const mainWidth = this.config.beamWidthBase * intensity * pulse;
+          this.beamGraphics.moveTo(agent.x, agent.y);
+          this.beamGraphics.lineTo(endX, endY);
+          this.beamGraphics.stroke({
+            color: beamColor,
+            width: mainWidth,
+            alpha: 0.8 * intensity * pulse
+          });
+          
+          // Core beam (white, very bright)
+          const coreWidth = this.config.beamCoreWidth * intensity * pulse;
+          this.beamGraphics.moveTo(agent.x, agent.y);
+          this.beamGraphics.lineTo(endX, endY);
+          this.beamGraphics.stroke({
+            color: this.config.colors.beamCore,
+            width: coreWidth,
+            alpha: intensity * pulse
+          });
+          
+          // Energy particles along the beam
+          const particleCount = Math.floor(distance / 50);
+          for (let i = 0; i < particleCount; i++) {
+            const t = (i / particleCount + this.time * 0.002) % 1;
+            const px = agent.x + dx * t;
+            const py = agent.y + dy * t;
+            const particleSize = 2 + Math.sin(this.time * 0.01 + i) * 1;
+            
+            this.beamGraphics.circle(px, py, particleSize * intensity);
+            this.beamGraphics.fill({ color: this.config.colors.beamCore, alpha: 0.6 * intensity * pulse });
+          }
+          
+          // Impact glow at beam end (node)
+          if (progress > 0.5) {
+            const impactProgress = (progress - 0.5) * 2;
+            const impactSize = 25 * impactProgress * intensity * pulse;
+            
+            // Outer impact glow
+            this.beamGraphics.circle(targetNode.x, targetNode.y, impactSize * 1.5);
+            this.beamGraphics.fill({ color: beamColor, alpha: 0.2 * impactProgress * intensity });
+            
+            // Inner impact glow
+            this.beamGraphics.circle(targetNode.x, targetNode.y, impactSize);
+            this.beamGraphics.fill({ color: beamColor, alpha: 0.4 * impactProgress * intensity });
+            
+            // Core impact
+            this.beamGraphics.circle(targetNode.x, targetNode.y, impactSize * 0.5);
+            this.beamGraphics.fill({ color: this.config.colors.beamCore, alpha: 0.8 * impactProgress * intensity });
+            
+            // Impact ripples
+            for (let i = 0; i < this.config.impactRippleCount; i++) {
+              const ripplePhase = (this.time * this.config.impactRippleSpeed + i / this.config.impactRippleCount) % 1;
+              const rippleSize = impactSize * (0.5 + ripplePhase * 1.5);
+              const rippleAlpha = (1 - ripplePhase) * 0.5 * impactProgress * intensity;
+              
+              this.beamGraphics.circle(targetNode.x, targetNode.y, rippleSize);
+              this.beamGraphics.stroke({
+                color: beamColor,
+                width: 2,
+                alpha: rippleAlpha
+              });
+            }
+          }
+          
+          // Beam source glow at agent position
+          const sourceSize = 15 * intensity * pulse;
+          this.beamGraphics.circle(agent.x, agent.y, sourceSize * 1.5);
+          this.beamGraphics.fill({ color: beamColor, alpha: 0.3 * intensity });
+          this.beamGraphics.circle(agent.x, agent.y, sourceSize);
+          this.beamGraphics.fill({ color: this.config.colors.beamCore, alpha: 0.6 * intensity });
+        });
+      }
+
+      // Public API for controlling agents
+      setAgentTarget(agentId: string, nodeId: string | number | null) {
+        const agent = this.agents.find(a => a.id === agentId);
+        if (!agent) return;
+        
+        // Don't allow target changes during entrance/exit animations
+        if (agent.isEntering || agent.isExiting) return;
+        
+        agent.targetNodeId = nodeId;
+        
+        if (nodeId) {
+          // Start approaching the target node
+          agent.isApproaching = true;
+          agent.approachProgress = 0;
+          agent.isBeaming = false;
+          agent.beamProgress = 0;
+          agent.beamIntensity = 0;
+          
+          // Reset approach state
+          agent.approachOffset = { x: 0, y: 0 };
+          (agent as any).hasReachedApproach = false;
+          (agent as any).approachPosition = null;
+        } else {
+          // Clear target - reset all beam-related state
+          agent.isApproaching = false;
+          agent.isBeaming = false;
+          agent.beamProgress = 0;
+          agent.beamIntensity = 0;
+          agent.approachProgress = 0;
+          agent.approachOffset = { x: 0, y: 0 };
+          (agent as any).hasReachedApproach = false;
+          (agent as any).approachPosition = null;
+        }
+      }
+
+      setRandomTargets(nodes: NodeData[]) {
+        // Filter for available nodes (not just tasks)
+        const availableNodes = nodes.filter(n => n.type === 'task' || n.type === 'project');
+        if (availableNodes.length === 0) return;
+        
+        this.agents.forEach(agent => {
+          // Skip agents that are entering or exiting
+          if (agent.isEntering || agent.isExiting) return;
+          
+          if (Math.random() > 0.3) {
+            const randomNode = availableNodes[Math.floor(Math.random() * availableNodes.length)];
+            this.setAgentTarget(agent.id, randomNode.id);
+          } else {
+            this.setAgentTarget(agent.id, null);
+          }
+        });
+      }
+
+      clearAllTargets() {
+        this.agents.forEach(agent => {
+          // Clear all beam and target state for each agent
+          agent.targetNodeId = null;
+          agent.isApproaching = false;
+          agent.isBeaming = false;
+          agent.beamProgress = 0;
+          agent.beamIntensity = 0;
+          agent.approachProgress = 0;
+          agent.approachOffset = { x: 0, y: 0 };
+          (agent as any).hasReachedApproach = false;
+          (agent as any).approachPosition = null;
+        });
+      }
+
+      setOrbitCenter(x: number, y: number) {
+        this.agents.forEach(agent => {
+          agent.orbitCenterX = x;
+          agent.orbitCenterY = y;
+        });
+      }
+
+      showLabels(visible: boolean) {
+        this.agentSprites.forEach(sprite => {
+          const label = sprite.getChildByName('label') as PIXI.Text;
+          if (label) {
+            gsap.to(label, { alpha: visible ? 1 : 0, duration: 0.3 });
+          }
+        });
+      }
+
+      // Edge entrance/exit control
+      exitAgent(agentId: string, edge?: 'top' | 'bottom' | 'left' | 'right') {
+        const agent = this.agents.find(a => a.id === agentId);
+        if (!agent || agent.isEntering || agent.isExiting) return;
+        
+        agent.isExiting = true;
+        agent.exitProgress = 0;
+        agent.exitEdge = edge || ['top', 'bottom', 'left', 'right'][Math.floor(Math.random() * 4)] as any;
+        
+        // Clear any active beam and approach
+        agent.isApproaching = false;
+        agent.isBeaming = false;
+        agent.targetNodeId = null;
+        agent.beamProgress = 0;
+        agent.beamIntensity = 0;
+        (agent as any).hasReachedApproach = false;
+        (agent as any).approachPosition = null;
+      }
+
+      exitRandomAgents(count: number = 3) {
+        const availableAgents = this.agents.filter(a => !a.isEntering && !a.isExiting);
+        const shuffled = availableAgents.sort(() => Math.random() - 0.5);
+        shuffled.slice(0, Math.min(count, shuffled.length)).forEach(agent => {
+          this.exitAgent(agent.id);
+        });
+      }
+
+      exitAllAgents() {
+        this.agents.forEach(agent => {
+          if (!agent.isEntering && !agent.isExiting) {
+            this.exitAgent(agent.id);
+          }
+        });
+      }
+
+      destroy() {
+        this.agentSprites.forEach(sprite => {
+          gsap.killTweensOf(sprite);
+          sprite.destroy({ children: false });
+        });
+        this.agentSprites.clear();
+        this.agents = [];
+        this.container.destroy({ children: true });
+      }
+    }
+approved: false
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: undone
+id: 167

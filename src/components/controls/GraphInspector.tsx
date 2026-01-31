@@ -148,6 +148,7 @@ export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
 
                         {agentConfig.enabled && (
                             <>
+                                {/* Basic Controls */}
                                 <PhysicsSlider
                                     label="Count"
                                     value={agentConfig.count}
@@ -167,14 +168,102 @@ export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
                                     onChange={(v) => setAgentConfig({ size: v })}
                                 />
                                 <PhysicsSlider
-                                    label="Avoidance"
-                                    value={agentConfig.avoidanceStrength}
-                                    min={0} max={2.0} step={0.1}
-                                    onChange={(v) => setAgentConfig({ avoidanceStrength: v })}
+                                    label="Orbit Radius"
+                                    value={agentConfig.orbitRadius}
+                                    min={0.5} max={3.0} step={0.1}
+                                    onChange={(v) => setAgentConfig({ orbitRadius: v })}
+                                />
+                                <PhysicsSlider
+                                    label="Human/AI Ratio"
+                                    value={agentConfig.humanRatio}
+                                    min={0} max={1} step={0.1}
+                                    onChange={(v) => setAgentConfig({ humanRatio: v })}
                                 />
                                 
+                                {/* Laser Beaming Controls */}
+                                <div className="pt-3 border-t border-white/10 space-y-2">
+                                    <div className="text-[10px] uppercase font-bold text-purple-400 tracking-widest mb-2">Laser Beaming</div>
+                                    
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-[10px] text-gray-400">Enable Beams</span>
+                                        <div
+                                            className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${agentConfig.beamEnabled ? 'bg-purple-600' : 'bg-gray-700'}`}
+                                            onClick={() => setAgentConfig({ beamEnabled: !agentConfig.beamEnabled })}
+                                        >
+                                            <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${agentConfig.beamEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                                        </div>
+                                    </div>
+                                    
+                                    <PhysicsSlider
+                                        label="Beam Intensity"
+                                        value={agentConfig.beamIntensity}
+                                        min={0.1} max={3.0} step={0.1}
+                                        onChange={(v) => setAgentConfig({ beamIntensity: v })}
+                                    />
+                                    <PhysicsSlider
+                                        label="Beam Width"
+                                        value={agentConfig.beamWidth}
+                                        min={0.2} max={3.0} step={0.1}
+                                        onChange={(v) => setAgentConfig({ beamWidth: v })}
+                                    />
+                                    <PhysicsSlider
+                                        label="Beam Range"
+                                        value={agentConfig.beamRange}
+                                        min={50} max={300} step={10}
+                                        onChange={(v) => setAgentConfig({ beamRange: v })}
+                                    />
+                                </div>
+                                
+                                {/* Positioning Controls */}
+                                <div className="pt-3 border-t border-white/10 space-y-2">
+                                    <div className="text-[10px] uppercase font-bold text-amber-400 tracking-widest mb-2">Positioning</div>
+                                    
+                                    <PhysicsSlider
+                                        label="Approach Distance"
+                                        value={agentConfig.approachDistance}
+                                        min={30} max={200} step={10}
+                                        onChange={(v) => setAgentConfig({ approachDistance: v })}
+                                    />
+                                    <PhysicsSlider
+                                        label="Hover Distance"
+                                        value={agentConfig.hoverDistance}
+                                        min={20} max={150} step={10}
+                                        onChange={(v) => setAgentConfig({ hoverDistance: v })}
+                                    />
+                                    <PhysicsSlider
+                                        label="Avoidance Radius"
+                                        value={agentConfig.avoidanceRadius}
+                                        min={50} max={300} step={10}
+                                        onChange={(v) => setAgentConfig({ avoidanceRadius: v })}
+                                    />
+                                    <PhysicsSlider
+                                        label="Avoidance Strength"
+                                        value={agentConfig.avoidanceStrength}
+                                        min={0} max={2.0} step={0.1}
+                                        onChange={(v) => setAgentConfig({ avoidanceStrength: v })}
+                                    />
+                                </div>
+                                
+                                {/* Warp Controls */}
+                                <div className="pt-3 border-t border-white/10 space-y-2">
+                                    <div className="text-[10px] uppercase font-bold text-cyan-400 tracking-widest mb-2">Warp Drive</div>
+                                    
+                                    <PhysicsSlider
+                                        label="Warp Speed"
+                                        value={agentConfig.warpSpeed}
+                                        min={0.5} max={3.0} step={0.1}
+                                        onChange={(v) => setAgentConfig({ warpSpeed: v })}
+                                    />
+                                    <PhysicsSlider
+                                        label="Trail Length"
+                                        value={agentConfig.trailLength}
+                                        min={0} max={20} step={1}
+                                        onChange={(v) => setAgentConfig({ trailLength: v })}
+                                    />
+                                </div>
+                                
                                 {/* Demo Controls */}
-                                <div className="pt-2 border-t border-white/10 space-y-2">
+                                <div className="pt-3 border-t border-white/10 space-y-2">
                                     <div className="text-[10px] uppercase font-bold text-gray-500 tracking-widest mb-2">Demo Controls</div>
                                     <div className="grid grid-cols-2 gap-2">
                                         <button

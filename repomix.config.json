@@ -30,13 +30,11 @@
   "include": 
 [
   "src/engine/systems/AgentSystem.ts",
-  "src/components/controls/GraphInspector.tsx",
-  "src/store/graphStore.ts",
   "src/engine/GraphEngine.ts",
   "src/types.ts",
-  "src/utils/constants.ts",
-  "src/engine/systems/RenderSystem.ts",
-  "src/components/controls/PhysicsSlider.tsx"
+  "src/store/graphStore.ts",
+//  "src/components/controls/GraphInspector.tsx",
+//  "src/engine/systems/RenderSystem.ts"
 ]
 ,
   "ignore": {

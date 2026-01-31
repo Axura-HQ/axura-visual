@@ -216,7 +216,21 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     size: 1.0,
     orbitRadius: 1.0,
     avoidanceRadius: 150,
-    avoidanceStrength: 1.0
+    avoidanceStrength: 1.0,
+    // Laser beaming controls
+    beamEnabled: true,
+    beamIntensity: 1.0,
+    beamWidth: 1.0,
+    beamRange: 150,
+    // Agent behavior
+    humanRatio: 0.5,
+    orbitSpeed: 1.0,
+    trailLength: 8,
+    // Entrance/Exit
+    warpSpeed: 1.0,
+    // Positioning
+    approachDistance: 80,
+    hoverDistance: 60
   },
 
   setAgentConfig: (config) => {

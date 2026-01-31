@@ -1,4 +1,17 @@
 ===
+
+lets make the project as bun monorepo in packages/ and apps/web as the consumer .
+
+=== 
+
+while aim for DRY , each file should be 650 token at max. so please breakdown to another files... do it all without regression
+
+===
+
+implement biome
+
+=== DONE
+
 all about agent fleet
 1. entrance exist pixi anim so shaking weird, I want amazing distorted warp drive like in video game
 2. many features in UI agent control of agent fleet not working. especially laser beaming, sizing, etc.. also the on off not working
@@ -116,10 +129,6 @@ add feature like clickable/tapable edge arrow guide to go to related node as new
 2. make sure the camera auto center for next focused node
 3. I want the arrow not too near the node, also reduce the size
 
-===
-
-lets make the project as bun monorepo in packages/ and apps/web as the consumer .
-
 === DONE
 
 centerIconButton in zoom control UI should act as camera center on focused node active, or camera data center on canvas on focused node inactive  
@@ -147,10 +156,6 @@ modifying physic control should not redraw everything, especially orbit speed
 === DONE
 
 current layout not so mobile friendly.. so make everything mobile first architecture, every feature should be available to mobile view...  
-
-=== DONE
-
-while aim for DRY , each file should be 650 token at max. so please breakdown to another files... do it all without regression
 
 === DONE
 

@@ -102,4 +102,18 @@ export interface AgentConfig {
   orbitRadius: number;
   avoidanceRadius: number;
   avoidanceStrength: number;
+  // Laser beaming controls
+  beamEnabled: boolean;
+  beamIntensity: number;
+  beamWidth: number;
+  beamRange: number;
+  // Agent behavior
+  humanRatio: number;
+  orbitSpeed: number;
+  trailLength: number;
+  // Entrance/Exit
+  warpSpeed: number;
+  // Positioning
+  approachDistance: number;
+  hoverDistance: number;
 }

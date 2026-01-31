@@ -1,0 +1,2294 @@
+uuid: 7ddd0b9e-a5ee-4b40-a34c-6f9f2bdfc4c7
+projectId: quackgraph-visual
+createdAt: '2026-01-31T05:31:16.603Z'
+gitCommitMsg: >-
+  perf: optimize agent system visuals and hyperspace effects
+
+  - Isolated warp movement from physics to eliminate entrance/exit jitter. -
+  Implemented directional non-uniform scale stretching for warp drive visuals. -
+  Refactored trail rendering to use batched line strokes instead of circles for
+  significant GPU performance gains. - Enabled worldContainer depth sorting for
+  stable layering.
+promptSummary: >-
+  Optimized Agent Fleet performance and added video-game style warp drive
+  distortion visuals while fixing movement jitter.
+reasoning:
+  - >-
+    I'll fix the "bouncing/shaking" by isolating warp movement from the physics
+    engine and implement a high-performance directional stretch effect for the
+    warp drive.
+  - >-
+    I will use the `search-replace` strategy to ensure the changes are applied
+    precisely and avoid overlapping hunk errors.
+  - '### 1. Fix Agent Jitter and Visuals in AgentSystem'
+  - 'I''m modifying `src/engine/systems/AgentSystem.ts` to:'
+  - '- Zero out physics velocities during warp.'
+  - '- Implement directional non-uniform scaling (stretch) for the warp effect.'
+  - '- Optimize trail rendering to use lines instead of expensive circles.'
+  - '### 2. Update RenderSystem to stabilize Z-Order'
+  - >-
+    Ensuring that agents always stay on top of other elements even when many
+    nodes are being added/removed.
+operations:
+  - type: write
+    path: src/engine/systems/AgentSystem.ts
+    content: |
+      <<<<<<< SEARCH
+        private updateAgent(agent: AgentData, delta: number, nodes: NodeData[]) {
+          // Handle entrance animation with amazing warp drive distortion effect
+          if (agent.isEntering) {
+      =======
+        private updateAgent(agent: AgentData, delta: number, nodes: NodeData[]) {
+          // Zero out physics forces during warp to prevent "shaking"
+          if (agent.isEntering || agent.isExiting) {
+            agent.vx = 0;
+            agent.vy = 0;
+            agent.avoidanceVector = { x: 0, y: 0 };
+          }
+
+          // Handle entrance animation with amazing warp drive distortion effect
+          if (agent.isEntering) {
+      >>>>>>> REPLACE
+      <<<<<<< SEARCH
+            if (progress >= 1) {
+              agent.isEntering = false;
+              (agent as any).warpProgress = 0;
+              (agent as any).warpIntensity = 0;
+              (agent as any).warpSpeed = 0;
+            }
+            return; // Skip normal movement during entrance
+          }
+      =======
+            if (progress >= 1) {
+              agent.isEntering = false;
+              // Snap to destination to prevent single-frame jitter
+              agent.x = targetX;
+              agent.y = targetY;
+              (agent as any).warpProgress = 0;
+              (agent as any).warpIntensity = 0;
+              (agent as any).warpSpeed = 0;
+            }
+            return; // Skip normal movement during entrance
+          }
+      >>>>>>> REPLACE
+      <<<<<<< SEARCH
+            // Apply size multiplier
+            let currentScale = (agent.isBeaming ? 1.2 : 1) * this.config.sizeMultiplier;
+
+            // Handle AMAZING warp drive visual distortion during entrance/exit
+            const warpIntensity = (agent as any).warpIntensity || 0;
+            const warpDirection = (agent as any).warpDirection || { x: 0, y: 0 };
+            const warpProgress = (agent as any).warpProgress || 0;
+            
+            if (warpIntensity > 0) {
+              // EXTREME warp distortion - like video game hyperspace
+              const stretchFactor = 1 + warpIntensity * 4; // Stretch up to 5x
+              // squashFactor calculated for potential future use
+              void (1 / Math.sqrt(stretchFactor * 0.5));
+              
+              // Apply directional stretch based on movement direction
+              const angle = Math.atan2(warpDirection.y, warpDirection.x);
+              const cos = Math.cos(angle);
+              const sin = Math.sin(angle);
+              
+              // Create directional stretch matrix effect
+              sprite.scale.x = currentScale * (1 + stretchFactor * Math.abs(cos));
+              sprite.scale.y = currentScale * (1 + stretchFactor * Math.abs(sin));
+              
+              // Dynamic alpha based on warp phase - fade in/out
+              if (agent.isEntering) {
+                // Fade in during entrance
+                sprite.alpha = Math.min(1, warpProgress * 3);
+              } else if (agent.isExiting) {
+                // Fade out during exit
+                sprite.alpha = Math.max(0, 1 - warpProgress * 1.5);
+              } else {
+                sprite.alpha = 0.8 + warpIntensity * 0.2;
+              }
+              
+              // Rotate to face movement direction during warp
+              sprite.rotation = angle;
+              
+              // Add chromatic aberration effect via multiple sprites (simulated via scale wobble)
+              const wobble = Math.sin(this.time * 0.02) * warpIntensity * 0.1;
+              sprite.scale.x += wobble;
+              sprite.scale.y -= wobble;
+            } else {
+              // Normal state - smooth transition
+              const targetScale = currentScale;
+              sprite.scale.x += (targetScale - sprite.scale.x) * 0.1;
+              sprite.scale.y += (targetScale - sprite.scale.y) * 0.1;
+              sprite.alpha += (1 - sprite.alpha) * 0.1;
+              sprite.rotation += (agent.rotation - sprite.rotation) * 0.1;
+            }
+      =======
+            // Apply size multiplier
+            let currentScale = (agent.isBeaming ? 1.2 : 1) * this.config.sizeMultiplier;
+
+            // Handle AMAZING warp drive visual distortion during entrance/exit
+            const warpIntensity = (agent as any).warpIntensity || 0;
+            const warpDirection = (agent as any).warpDirection || { x: 0, y: 0 };
+            const warpProgress = (agent as any).warpProgress || 0;
+            
+            if (warpIntensity > 0) {
+              // Directional stretch (Non-uniform scaling)
+              const stretchFactor = warpIntensity * 6;
+              const angle = Math.atan2(warpDirection.y, warpDirection.x);
+              
+              sprite.rotation = angle;
+              sprite.scale.x = currentScale * (1 + stretchFactor);
+              sprite.scale.y = currentScale * (1 / (1 + stretchFactor * 0.5));
+              
+              // Dynamic alpha based on warp phase
+              if (agent.isEntering) {
+                sprite.alpha = Math.min(1, warpProgress * 3);
+              } else if (agent.isExiting) {
+                sprite.alpha = Math.max(0, 1 - warpProgress * 1.5);
+              } else {
+                sprite.alpha = 0.8 + warpIntensity * 0.2;
+              }
+            } else {
+              // Normal state - snap rotation and scale back cleanly
+              sprite.scale.set(currentScale);
+              sprite.alpha = 1;
+              
+              // Use shortest path for rotation to prevent 360-flips
+              const diff = agent.rotation - sprite.rotation;
+              sprite.rotation += Math.atan2(Math.sin(diff), Math.cos(diff)) * 0.2;
+            }
+      >>>>>>> REPLACE
+      <<<<<<< SEARCH
+        private renderTrails() {
+          this.trailGraphics.clear();
+          
+          this.agents.forEach(agent => {
+            // Render AMAZING warp drive trail during entrance/exit
+            const warpIntensity = (agent as any).warpIntensity || 0;
+            const warpDirection = (agent as any).warpDirection || { x: 0, y: 0 };
+            // warpProgress available for future trail effects
+            void ((agent as any).warpProgress || 0);
+            
+            if (warpIntensity > 0) {
+              // EXTREME warp drive energy trail - like video game hyperspace
+              const trailLength = 150 * warpIntensity;
+              const segments = 20;
+              
+              // Draw multiple layers of warp trail for depth
+              for (let layer = 0; layer < 3; layer++) {
+                const layerAlpha = (0.5 - layer * 0.15) * warpIntensity;
+                const layerSize = agent.size * (1.5 - layer * 0.3);
+                
+                for (let i = 0; i < segments; i++) {
+                  const t = i / segments;
+                  const offset = layer * 5;
+                  const trailX = agent.x - warpDirection.x * (trailLength + offset) * t;
+                  const trailY = agent.y - warpDirection.y * (trailLength + offset) * t;
+                  const size = layerSize * (1 - t * 0.8) * warpIntensity;
+                  const alpha = (1 - t) * layerAlpha;
+                  
+                  // Draw energy particles along warp trail
+                  this.trailGraphics.circle(trailX, trailY, size);
+                  const color = layer === 0 ? agent.color : (layer === 1 ? 0x88ccff : 0xffffff);
+                  this.trailGraphics.fill({ color, alpha });
+                }
+              }
+              
+              // Draw MAIN warp streak - the hyperspace line
+              const streakLength = trailLength * 2;
+              const streakEndX = agent.x - warpDirection.x * streakLength;
+              const streakEndY = agent.y - warpDirection.y * streakLength;
+              
+              // Outer glow streak
+              this.trailGraphics.moveTo(agent.x, agent.y);
+              this.trailGraphics.lineTo(streakEndX, streakEndY);
+              this.trailGraphics.stroke({
+                color: agent.color,
+                width: agent.size * 3 * warpIntensity,
+                alpha: 0.2 * warpIntensity
+              });
+              
+              // Middle streak
+              this.trailGraphics.moveTo(agent.x, agent.y);
+              this.trailGraphics.lineTo(streakEndX, streakEndY);
+              this.trailGraphics.stroke({
+                color: 0x88ccff,
+                width: agent.size * 1.5 * warpIntensity,
+                alpha: 0.4 * warpIntensity
+              });
+              
+              // Core white streak
+              this.trailGraphics.moveTo(agent.x, agent.y);
+              this.trailGraphics.lineTo(streakEndX, streakEndY);
+              this.trailGraphics.stroke({
+                color: 0xffffff,
+                width: agent.size * 0.5 * warpIntensity,
+                alpha: 0.8 * warpIntensity
+              });
+              
+              // Warp flash at agent position
+              const flashSize = agent.size * (2 + warpIntensity * 2);
+              const flashAlpha = warpIntensity * 0.5;
+              this.trailGraphics.circle(agent.x, agent.y, flashSize);
+              this.trailGraphics.fill({ color: 0xffffff, alpha: flashAlpha });
+              
+              // Add energy burst particles
+              const burstCount = 8;
+              for (let i = 0; i < burstCount; i++) {
+                const angle = (i / burstCount) * Math.PI * 2 + this.time * 0.01;
+                const burstDist = agent.size * (2 + warpIntensity * 3);
+                const bx = agent.x + Math.cos(angle) * burstDist;
+                const by = agent.y + Math.sin(angle) * burstDist;
+                const bSize = agent.size * 0.3 * warpIntensity;
+                
+                this.trailGraphics.circle(bx, by, bSize);
+                this.trailGraphics.fill({ color: agent.color, alpha: 0.6 * warpIntensity });
+              }
+            }
+            
+            // Normal trail rendering (only when not warping)
+            if (warpIntensity <= 0 && agent.trail.length >= 2) {
+              for (let i = 0; i < agent.trail.length - 1; i++) {
+                const t1 = agent.trail[i];
+                const t2 = agent.trail[i + 1];
+                const alpha = t1.alpha * 0.3;
+                
+                this.trailGraphics.moveTo(t1.x, t1.y);
+                this.trailGraphics.lineTo(t2.x, t2.y);
+                this.trailGraphics.stroke({ 
+                  color: agent.color, 
+                  width: 2 * (1 - i / agent.trail.length),
+                  alpha 
+                });
+              }
+            }
+          });
+        }
+      =======
+        private renderTrails() {
+          this.trailGraphics.clear();
+          
+          this.agents.forEach(agent => {
+            const warpIntensity = (agent as any).warpIntensity || 0;
+            const warpDirection = (agent as any).warpDirection || { x: 0, y: 0 };
+            
+            if (warpIntensity > 0) {
+              // High-Performance Hyperspace Streaks
+              const trailLength = 400 * warpIntensity;
+              const streakEndX = agent.x - warpDirection.x * trailLength;
+              const streakEndY = agent.y - warpDirection.y * trailLength;
+              
+              // Multi-pass stroke for "glow" effect (much faster than individual circles)
+              this.trailGraphics.moveTo(agent.x, agent.y).lineTo(streakEndX, streakEndY)
+                .stroke({ color: agent.color, width: agent.size * 5 * warpIntensity, alpha: 0.15 * warpIntensity });
+              
+              this.trailGraphics.moveTo(agent.x, agent.y).lineTo(streakEndX, streakEndY)
+                .stroke({ color: 0xffffff, width: agent.size * 1.5 * warpIntensity, alpha: 0.4 * warpIntensity });
+              
+              this.trailGraphics.moveTo(agent.x, agent.y).lineTo(streakEndX, streakEndY)
+                .stroke({ color: 0xffffff, width: agent.size * 0.5 * warpIntensity, alpha: 0.8 * warpIntensity });
+            }
+            
+            // Normal trail rendering
+            if (warpIntensity <= 0 && agent.trail.length >= 2) {
+              const first = agent.trail[0];
+              this.trailGraphics.moveTo(first.x, first.y);
+              for (let i = 1; i < agent.trail.length; i++) {
+                const t = agent.trail[i];
+                this.trailGraphics.lineTo(t.x, t.y).stroke({ 
+                  color: agent.color, 
+                  width: 1.5 * (1 - i / agent.trail.length),
+                  alpha: 0.3 * (1 - i / agent.trail.length)
+                });
+              }
+            }
+          });
+        }
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/engine/systems/RenderSystem.ts
+    content: |
+      --- src/engine/systems/RenderSystem.ts
+      +++ src/engine/systems/RenderSystem.ts
+      @@ ... @@
+               this.worldContainer.addChild(this.focusedEdgesContainer);
+               this.worldContainer.addChild(this.focusedNodesContainer);
+               this.worldContainer.addChild(this.groupLabels);
+      +
+      +        // Enable depth sorting for better layering of nodes vs agents
+      +        this.worldContainer.sortableChildren = true;
+       
+               this.groupsContainer.addChild(this.groupsGraphics);
+    patchStrategy: standard-diff
+snapshot:
+  src/engine/systems/AgentSystem.ts: |
+    import * as PIXI from 'pixi.js';
+    import gsap from 'gsap';
+    import { NodeData, AgentConfig } from '../../types';
+
+    export interface AgentData {
+      id: string;
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      type: 'human' | 'ai';
+      name: string;
+      energy: number;
+      targetNodeId?: string | number | null;
+      isBeaming: boolean;
+      beamProgress: number;
+      color: number;
+      size: number;
+      pulsePhase: number;
+      rotation: number;
+      rotationSpeed: number;
+      orbitCenterX: number;
+      orbitCenterY: number;
+      orbitRadius: number;
+      orbitAngle: number;
+      orbitSpeed: number;
+      floatOffset: number;
+      floatSpeed: number;
+      trail: { x: number; y: number; alpha: number }[];
+      // Edge entrance/exit
+      isEntering: boolean;
+      isExiting: boolean;
+      entranceProgress: number;
+      exitProgress: number;
+      entranceEdge: 'top' | 'bottom' | 'left' | 'right';
+      exitEdge: 'top' | 'bottom' | 'left' | 'right';
+      // Collision avoidance
+      avoidanceVector: { x: number; y: number };
+      avoidanceStrength: number;
+      // Target approach behavior
+      isApproaching: boolean;
+      approachProgress: number;
+      approachOffset: { x: number; y: number };
+      // Beam effects
+      beamIntensity: number;
+      beamPulsePhase: number;
+    }
+
+    export class AgentSystem {
+      app: PIXI.Application;
+      container: PIXI.Container;
+      agents: AgentData[] = [];
+      agentSprites: Map<string, PIXI.Container> = new Map();
+      beamGraphics: PIXI.Graphics;
+      trailGraphics: PIXI.Graphics;
+      
+      // Performance: Object pools
+      private haloPool: PIXI.Graphics[] = [];
+      private bodyPool: PIXI.Graphics[] = [];
+      private corePool: PIXI.Graphics[] = [];
+      private ringPool: PIXI.Graphics[] = [];
+      private labelPool: PIXI.Text[] = [];
+      
+      // Visual configuration
+      private config = {
+        // Base config, will be overridden by store config
+        humanRatio: 0.5,
+        colors: {
+          human: 0x38bdf8, // Cyan blue
+          ai: 0xa855f7,    // Purple
+          beamHuman: 0x7dd3fc,
+          beamAI: 0xd8b4fe,
+          beamCore: 0xffffff,
+          impactGlow: 0xffd700
+        },
+        glowIntensity: 1.5,
+        trailLength: 8,
+        orbitSpeedBase: 0.0003,
+        floatSpeedBase: 0.002,
+        speedMultiplier: 1.0,
+        sizeMultiplier: 1.0,
+        orbitRadiusMultiplier: 1.0,
+        worldBounds: { width: 2000, height: 2000 },
+        // Collision avoidance
+        nodeAvoidanceRadius: 120,
+        avoidanceStrength: 0.5,
+        // Edge entrance/exit
+        entranceDuration: 2000, // ms
+        exitDuration: 1500, // ms
+        edgeMargin: 100,
+        // Beam effects
+        beamEnabled: true,
+        beamIntensity: 1.0,
+        beamWidth: 1.0,
+        beamRange: 150,
+        beamApproachDistance: 80, // Distance from node to stop before beaming
+        beamApproachDuration: 1500, // ms
+        beamPulseSpeed: 0.008,
+        beamWidthBase: 4,
+        beamCoreWidth: 1.5,
+        impactRippleSpeed: 0.02,
+        impactRippleCount: 3,
+        // Hover behavior
+        hoverDistance: 60, // Distance to maintain while beaming
+        hoverOrbitSpeed: 0.001
+      };
+
+      // Time tracking
+      private time = 0;
+
+      constructor(app: PIXI.Application, worldBounds?: { width: number; height: number }) {
+        this.app = app;
+        this.container = new PIXI.Container();
+        this.container.eventMode = 'none';
+        
+        if (worldBounds) {
+          this.config.worldBounds = worldBounds;
+        }
+
+        // Create graphics layers
+        this.trailGraphics = new PIXI.Graphics();
+        this.beamGraphics = new PIXI.Graphics();
+        
+        this.container.addChild(this.trailGraphics);
+        this.container.addChild(this.beamGraphics);
+
+        this.initializeAgents();
+      }
+
+      public updateConfig(newConfig: AgentConfig) {
+        // Update internal config derived from store
+        if (newConfig.speed !== undefined) {
+          this.config.speedMultiplier = newConfig.speed;
+        }
+        if (newConfig.size !== undefined) {
+          this.config.sizeMultiplier = newConfig.size;
+        }
+        if (newConfig.orbitRadius !== undefined) {
+          this.config.orbitRadiusMultiplier = newConfig.orbitRadius;
+        }
+        if (newConfig.avoidanceRadius !== undefined) {
+          this.config.nodeAvoidanceRadius = newConfig.avoidanceRadius;
+        }
+        if (newConfig.avoidanceStrength !== undefined) {
+          this.config.avoidanceStrength = newConfig.avoidanceStrength;
+        }
+        // Laser beaming controls
+        if (newConfig.beamEnabled !== undefined) {
+          this.config.beamEnabled = newConfig.beamEnabled;
+        }
+        if (newConfig.beamIntensity !== undefined) {
+          this.config.beamIntensity = newConfig.beamIntensity;
+        }
+        if (newConfig.beamWidth !== undefined) {
+          this.config.beamWidthBase = 4 * newConfig.beamWidth;
+        }
+        if (newConfig.beamRange !== undefined) {
+          this.config.beamRange = newConfig.beamRange;
+        }
+        // Agent behavior
+        if (newConfig.humanRatio !== undefined) {
+          this.config.humanRatio = newConfig.humanRatio;
+        }
+        if (newConfig.orbitSpeed !== undefined) {
+          this.config.orbitSpeedBase = 0.0003 * newConfig.orbitSpeed;
+        }
+        if (newConfig.trailLength !== undefined) {
+          this.config.trailLength = newConfig.trailLength;
+        }
+        // Entrance/Exit
+        if (newConfig.warpSpeed !== undefined) {
+          this.config.entranceDuration = 2000 / newConfig.warpSpeed;
+          this.config.exitDuration = 1500 / newConfig.warpSpeed;
+        }
+        // Positioning
+        if (newConfig.approachDistance !== undefined) {
+          this.config.beamApproachDistance = newConfig.approachDistance;
+        }
+        if (newConfig.hoverDistance !== undefined) {
+          this.config.hoverDistance = newConfig.hoverDistance;
+        }
+
+        // Handle count change
+        if (newConfig.count !== undefined && newConfig.count !== this.agents.length) {
+            this.reinitializeAgents(newConfig.count);
+        }
+        
+        // Force visual update when config changes
+        this.updateVisuals();
+      }
+
+      private reinitializeAgents(count: number) {
+          this.agents.forEach(agent => {
+              const sprite = this.agentSprites.get(agent.id);
+              if (sprite) {
+                  gsap.killTweensOf(sprite);
+                  sprite.destroy({ children: true });
+              }
+          });
+          this.agentSprites.clear();
+          this.agents = [];
+          this.initializeAgents(count);
+      }
+
+      private initializeAgents(count: number = 12) {
+        const centerX = 0;
+        const centerY = 0;
+        const edges: ('top' | 'bottom' | 'left' | 'right')[] = ['top', 'bottom', 'left', 'right'];
+
+        for (let i = 0; i < count; i++) {
+          const isHuman = i < count * this.config.humanRatio;
+          const angle = (i / count) * Math.PI * 2;
+          const radius = 300 + Math.random() * 400;
+          
+          // Determine entrance edge (distribute evenly)
+          const entranceEdge = edges[i % edges.length];
+          
+          // Calculate starting position at edge
+          const edgePos = this.getEdgePosition(entranceEdge);
+          
+          const agent: AgentData = {
+            id: `agent-${i}`,
+            x: edgePos.x,
+            y: edgePos.y,
+            vx: 0,
+            vy: 0,
+            type: isHuman ? 'human' : 'ai',
+            name: isHuman ? `Operator ${i + 1}` : `AI Unit ${i + 1}`,
+            energy: 0.7 + Math.random() * 0.3,
+            targetNodeId: null,
+            isBeaming: false,
+            beamProgress: 0,
+            color: isHuman ? this.config.colors.human : this.config.colors.ai,
+            size: isHuman ? 12 : 10,
+            pulsePhase: Math.random() * Math.PI * 2,
+            rotation: Math.random() * Math.PI * 2,
+            rotationSpeed: (Math.random() - 0.5) * 0.02,
+            orbitCenterX: centerX,
+            orbitCenterY: centerY,
+            orbitRadius: radius,
+            orbitAngle: angle,
+            orbitSpeed: this.config.orbitSpeedBase * (0.5 + Math.random()),
+            floatOffset: Math.random() * Math.PI * 2,
+            floatSpeed: this.config.floatSpeedBase * (0.8 + Math.random() * 0.4),
+            trail: [],
+            // Edge entrance/exit
+            isEntering: true,
+            isExiting: false,
+            entranceProgress: 0,
+            exitProgress: 0,
+            entranceEdge,
+            exitEdge: 'right',
+            // Collision avoidance
+            avoidanceVector: { x: 0, y: 0 },
+            avoidanceStrength: 0,
+            // Target approach behavior
+            isApproaching: false,
+            approachProgress: 0,
+            approachOffset: { x: 0, y: 0 },
+            // Beam effects
+            beamIntensity: 0,
+            beamPulsePhase: Math.random() * Math.PI * 2
+          };
+
+          this.agents.push(agent);
+          this.createAgentVisual(agent);
+        }
+      }
+
+      private getEdgePosition(edge: 'top' | 'bottom' | 'left' | 'right'): { x: number; y: number } {
+        const margin = this.config.edgeMargin;
+        const spread = this.config.worldBounds.width * 0.8;
+        const offset = (Math.random() - 0.5) * spread;
+        
+        switch (edge) {
+          case 'top':
+            return { x: offset, y: -this.config.worldBounds.height / 2 - margin };
+          case 'bottom':
+            return { x: offset, y: this.config.worldBounds.height / 2 + margin };
+          case 'left':
+            return { x: -this.config.worldBounds.width / 2 - margin, y: offset };
+          case 'right':
+            return { x: this.config.worldBounds.width / 2 + margin, y: offset };
+        }
+      }
+
+      // Performance: Object pooling for graphics
+      private getFromPool<T>(pool: T[], factory: () => T): T {
+        return pool.length > 0 ? pool.pop()! : factory();
+      }
+
+      private createAgentVisual(agent: AgentData) {
+        const container = new PIXI.Container();
+        container.x = agent.x;
+        container.y = agent.y;
+        // Add high zIndex to ensure it stays on top if parent is sortable
+        container.zIndex = 1000;
+
+        // Outer glow (halo) - from pool
+        const halo = this.getFromPool(this.haloPool, () => new PIXI.Graphics());
+        this.drawHalo(halo, agent);
+        halo.name = 'halo';
+        container.addChild(halo);
+
+        // Core body - from pool
+        const body = this.getFromPool(this.bodyPool, () => new PIXI.Graphics());
+        this.drawBody(body, agent);
+        body.name = 'body';
+        container.addChild(body);
+
+        // Inner core glow - from pool
+        const core = this.getFromPool(this.corePool, () => new PIXI.Graphics());
+        this.drawCore(core, agent);
+        core.name = 'core';
+        container.addChild(core);
+
+        // Status ring (rotating) - from pool
+        const ring = this.getFromPool(this.ringPool, () => new PIXI.Graphics());
+        this.drawRing(ring, agent);
+        ring.name = 'ring';
+        container.addChild(ring);
+
+        // Warp distortion container - holds visual effects during warp
+        const warpContainer = new PIXI.Container();
+        warpContainer.name = 'warpContainer';
+        warpContainer.visible = false;
+        container.addChild(warpContainer);
+
+        // Label (only visible on hover/zoom) - from pool
+        const label = this.getFromPool(this.labelPool, () => new PIXI.Text({
+          text: agent.name,
+          style: {
+            fontFamily: 'Inter, system-ui, sans-serif',
+            fontSize: 10,
+            fill: agent.color,
+            align: 'center'
+          }
+        }));
+        label.anchor.set(0.5, 0);
+        label.y = agent.size + 8;
+        label.alpha = 0;
+        label.name = 'label';
+        container.addChild(label);
+
+        this.container.addChild(container);
+        this.agentSprites.set(agent.id, container);
+
+        // Warp drive entrance animation - starts invisible, scales up with distortion
+        container.scale.set(0);
+        container.alpha = 0;
+      }
+
+      private drawHalo(g: PIXI.Graphics, agent: AgentData) {
+        const haloSize = agent.size * 3;
+        const alpha = 0.15 * agent.energy;
+        
+        g.clear();
+        g.circle(0, 0, haloSize);
+        g.fill({ color: agent.color, alpha });
+        
+        // Add blur filter for glow effect
+        const blurFilter = new PIXI.BlurFilter();
+        blurFilter.strength = 8;
+        g.filters = [blurFilter];
+      }
+
+      private drawBody(g: PIXI.Graphics, agent: AgentData) {
+        g.clear();
+        
+        if (agent.type === 'human') {
+          // Human agents: Diamond shape
+          g.moveTo(0, -agent.size);
+          g.lineTo(agent.size * 0.7, 0);
+          g.lineTo(0, agent.size);
+          g.lineTo(-agent.size * 0.7, 0);
+          g.closePath();
+        } else {
+          // AI agents: Hexagon shape
+          for (let i = 0; i < 6; i++) {
+            const angle = (i / 6) * Math.PI * 2 - Math.PI / 2;
+            const x = Math.cos(angle) * agent.size;
+            const y = Math.sin(angle) * agent.size;
+            if (i === 0) g.moveTo(x, y);
+            else g.lineTo(x, y);
+          }
+          g.closePath();
+        }
+        
+        g.fill({ color: agent.color, alpha: 0.3 });
+        g.stroke({ color: agent.color, width: 2, alpha: 0.8 });
+      }
+
+      private drawCore(g: PIXI.Graphics, agent: AgentData) {
+        g.clear();
+        g.circle(0, 0, agent.size * 0.4);
+        g.fill({ color: 0xffffff, alpha: 0.9 });
+        
+        // Inner glow
+        g.circle(0, 0, agent.size * 0.25);
+        g.fill({ color: agent.color, alpha: 1 });
+      }
+
+      private drawRing(g: PIXI.Graphics, agent: AgentData) {
+        const ringRadius = agent.size * 1.5;
+        g.clear();
+        
+        // Dashed ring effect
+        const segments = 8;
+        for (let i = 0; i < segments; i += 2) {
+          const startAngle = (i / segments) * Math.PI * 2;
+          const endAngle = ((i + 1) / segments) * Math.PI * 2;
+          
+          g.arc(0, 0, ringRadius, startAngle, endAngle);
+        }
+        
+        g.stroke({ color: agent.color, width: 1, alpha: 0.4 });
+      }
+
+      update(delta: number, nodes: NodeData[]) {
+        this.time += delta;
+        
+        // Update agent positions and states
+        this.agents.forEach(agent => {
+          this.updateAgent(agent, delta, nodes);
+        });
+
+        // Update visuals
+        this.updateVisuals();
+        
+        // Render trails
+        this.renderTrails();
+        
+        // Render beams (if any)
+        this.renderBeams(nodes);
+      }
+
+      private updateAgent(agent: AgentData, delta: number, nodes: NodeData[]) {
+        // Handle entrance animation with amazing warp drive distortion effect
+        if (agent.isEntering) {
+          agent.entranceProgress += delta * 16.67; // Convert to ms
+          const progress = Math.min(1, agent.entranceProgress / this.config.entranceDuration);
+          
+          // Calculate target orbital position
+          const targetX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius;
+          const targetY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
+          
+          // Get edge starting position
+          const edgePos = this.getEdgePosition(agent.entranceEdge);
+          
+          // Calculate direction vector
+          const dx = targetX - edgePos.x;
+          const dy = targetY - edgePos.y;
+          const distance = Math.sqrt(dx * dx + dy * dy);
+          const dirX = dx / distance;
+          const dirY = dy / distance;
+          
+          // AMAZING WARP DRIVE EASING - like video game hyperspace jump
+          // Phase 1 (0-0.15): Build up energy, barely moving
+          // Phase 2 (0.15-0.4): Rapid acceleration - the "jump"
+          // Phase 3 (0.4-0.7): High speed cruise
+          // Phase 4 (0.7-1.0): Deceleration and materialization
+          let easedProgress: number;
+          let warpIntensity: number;
+          
+          if (progress < 0.15) {
+            // Charge up phase - minimal movement
+            const t = progress / 0.15;
+            easedProgress = Math.pow(t, 3) * 0.05;
+            warpIntensity = t * 0.2; // Building energy
+          } else if (progress < 0.4) {
+            // The WARP JUMP - exponential acceleration
+            const t = (progress - 0.15) / 0.25;
+            easedProgress = 0.05 + (1 - Math.pow(1 - t, 3)) * 0.55;
+            warpIntensity = 0.2 + t * 0.8; // Peak warp
+          } else if (progress < 0.7) {
+            // Cruise at high speed
+            const t = (progress - 0.4) / 0.3;
+            easedProgress = 0.6 + t * 0.25;
+            warpIntensity = 1.0 - t * 0.3; // Slight taper
+          } else {
+            // Deceleration and materialization
+            const t = (progress - 0.7) / 0.3;
+            easedProgress = 0.85 + (1 - Math.pow(1 - t, 2)) * 0.15;
+            warpIntensity = 0.7 * (1 - t); // Fade out
+          }
+          
+          // Position with warp distortion
+          agent.x = edgePos.x + dx * easedProgress;
+          agent.y = edgePos.y + dy * easedProgress;
+          
+          // Store warp effect for visual rendering
+          (agent as any).warpProgress = progress;
+          (agent as any).warpDirection = { x: dirX, y: dirY };
+          (agent as any).warpIntensity = warpIntensity;
+          (agent as any).warpSpeed = easedProgress;
+          
+          if (progress >= 1) {
+            agent.isEntering = false;
+            (agent as any).warpProgress = 0;
+            (agent as any).warpIntensity = 0;
+            (agent as any).warpSpeed = 0;
+          }
+          return; // Skip normal movement during entrance
+        }
+        
+        // Handle exit animation with amazing warp drive distortion effect
+        if (agent.isExiting) {
+          agent.exitProgress += delta * 16.67;
+          const progress = Math.min(1, agent.exitProgress / this.config.exitDuration);
+          
+          // Calculate exit edge position
+          const edgePos = this.getEdgePosition(agent.exitEdge);
+          
+          // Calculate current orbital position (starting point)
+          const currentX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius;
+          const currentY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
+          
+          // Calculate direction vector
+          const dx = edgePos.x - currentX;
+          const dy = edgePos.y - currentY;
+          const distance = Math.sqrt(dx * dx + dy * dy);
+          const dirX = dx / distance;
+          const dirY = dy / distance;
+          
+          // AMAZING WARP EXIT - charge up then hyperspace jump
+          // Phase 1 (0-0.3): Charge up - gather energy, slight pullback
+          // Phase 2 (0.3-0.5): The JUMP - rapid acceleration
+          // Phase 3 (0.5-1.0): Hyperspace cruise - streaking to edge
+          let easedProgress: number;
+          let warpIntensity: number;
+          
+          if (progress < 0.3) {
+            // Charge up - pull back slightly before jump
+            const t = progress / 0.3;
+            easedProgress = -0.05 * Math.sin(t * Math.PI); // Slight pullback
+            warpIntensity = t * 0.4; // Building energy
+          } else if (progress < 0.5) {
+            // The JUMP - explosive acceleration
+            const t = (progress - 0.3) / 0.2;
+            easedProgress = t * t * t * 0.5; // Cubic ease in
+            warpIntensity = 0.4 + t * 0.6; // Rapid energy buildup
+          } else {
+            // Hyperspace cruise - maintain high speed to edge
+            const t = (progress - 0.5) / 0.5;
+            easedProgress = 0.5 + t * 0.5;
+            warpIntensity = 1.0 + t * 0.5; // Intensify as we near edge
+          }
+          
+          // Position with warp distortion
+          agent.x = currentX + dx * easedProgress;
+          agent.y = currentY + dy * easedProgress;
+          
+          // Store warp effect for visual rendering
+          (agent as any).warpProgress = progress;
+          (agent as any).warpDirection = { x: dirX, y: dirY };
+          (agent as any).warpIntensity = warpIntensity;
+          (agent as any).warpSpeed = easedProgress;
+          
+          if (progress >= 1) {
+            // Reset agent for re-entry
+            agent.isExiting = false;
+            agent.exitProgress = 0;
+            agent.isEntering = true;
+            agent.entranceProgress = 0;
+            agent.entranceEdge = ['top', 'bottom', 'left', 'right'][Math.floor(Math.random() * 4)] as any;
+            (agent as any).warpProgress = 0;
+            (agent as any).warpIntensity = 0;
+            (agent as any).warpSpeed = 0;
+          }
+          return; // Skip normal movement during exit
+        }
+        
+        // Handle approach to target node - FIXED: agents now stay near nodes
+        if (agent.isApproaching && agent.targetNodeId) {
+          const targetNode = nodes.find(n => n.id === agent.targetNodeId);
+          if (targetNode) {
+            agent.approachProgress += delta * 16.67;
+            const progress = Math.min(1, agent.approachProgress / this.config.beamApproachDuration);
+            
+            // Easing function for smooth approach
+            const easedProgress = 1 - Math.pow(1 - progress, 3);
+            
+            // Calculate approach position (at beamApproachDistance from node)
+            // Use a consistent angle based on agent ID for deterministic positioning
+            const approachAngle = (parseInt(agent.id.split('-')[1]) || 0) * 0.8;
+            const approachX = targetNode.x + Math.cos(approachAngle) * this.config.beamApproachDistance;
+            const approachY = targetNode.y + Math.sin(approachAngle) * this.config.beamApproachDistance * 0.6;
+            
+            // Store the approach position for hovering
+            (agent as any).approachPosition = { x: approachX, y: approachY };
+            
+            // Interpolate from current position to approach position
+            const startX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius;
+            const startY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
+            
+            agent.x = startX + (approachX - startX) * easedProgress;
+            agent.y = startY + (approachY - startY) * easedProgress;
+            
+            // Start beaming when close enough
+            if (progress >= 0.7) {
+              agent.isBeaming = true;
+            }
+            
+            if (progress >= 1) {
+              agent.isApproaching = false;
+              // Store that we've reached the approach position
+              (agent as any).hasReachedApproach = true;
+            }
+          }
+          return; // Skip normal movement during approach
+        }
+        
+        // FIXED: Hover near target node while beaming - agents stay close!
+        if (agent.isBeaming && agent.targetNodeId && !agent.isApproaching) {
+          const targetNode = nodes.find(n => n.id === agent.targetNodeId);
+          if (targetNode && this.config.beamEnabled) {
+            // Calculate hover position - orbit around the node at hover distance
+            const hoverAngle = this.time * this.config.hoverOrbitSpeed + (parseInt(agent.id.split('-')[1]) || 0);
+            const hoverX = targetNode.x + Math.cos(hoverAngle) * this.config.hoverDistance;
+            const hoverY = targetNode.y + Math.sin(hoverAngle) * this.config.hoverDistance * 0.6;
+            
+            // Smoothly move to hover position
+            const dx = hoverX - agent.x;
+            const dy = hoverY - agent.y;
+            agent.vx = dx * 0.05;
+            agent.vy = dy * 0.05;
+            
+            agent.x += agent.vx * delta;
+            agent.y += agent.vy * delta;
+            
+            // Update rotation to face the node
+            const faceAngle = Math.atan2(targetNode.y - agent.y, targetNode.x - agent.x);
+            agent.rotation = faceAngle;
+            
+            // Update trail
+            agent.trail.unshift({ x: agent.x, y: agent.y, alpha: 1 });
+            if (agent.trail.length > this.config.trailLength) {
+              agent.trail.pop();
+            }
+            agent.trail.forEach((t, i) => {
+              t.alpha = 1 - (i / agent.trail.length);
+            });
+            
+            // Update beam progress
+            agent.beamProgress = Math.min(1, agent.beamProgress + 0.02 * delta);
+            agent.beamIntensity = Math.min(this.config.beamIntensity, agent.beamIntensity + 0.03 * delta);
+            agent.beamPulsePhase += this.config.beamPulseSpeed * delta;
+            
+            return; // Skip normal orbital movement while beaming
+          }
+        }
+        
+        // Normal orbital movement
+        agent.orbitAngle += agent.orbitSpeed * this.config.speedMultiplier * delta;
+        
+        // Floating motion (vertical bob)
+        const floatY = Math.sin(this.time * agent.floatSpeed * this.config.speedMultiplier + agent.floatOffset) * 15;
+        const floatX = Math.cos(this.time * agent.floatSpeed * 0.7 * this.config.speedMultiplier + agent.floatOffset) * 8;
+        
+        // Calculate target position
+        const currentOrbitRadius = agent.orbitRadius * this.config.orbitRadiusMultiplier;
+        let targetX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * currentOrbitRadius + floatX;
+        let targetY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * currentOrbitRadius * 0.6 + floatY;
+        
+        // Collision avoidance with nodes
+        const avoidance = this.calculateNodeAvoidance(agent, nodes);
+        targetX += avoidance.x;
+        targetY += avoidance.y;
+        
+        // Smooth movement
+        const dx = targetX - agent.x;
+        const dy = targetY - agent.y;
+        agent.vx = dx * 0.05;
+        agent.vy = dy * 0.05;
+        
+        agent.x += agent.vx * delta;
+        agent.y += agent.vy * delta;
+        
+        // Update rotation
+        agent.rotation += agent.rotationSpeed * delta;
+        
+        // Update pulse
+        agent.pulsePhase += 0.05 * delta;
+        
+        // Energy fluctuation
+        agent.energy = 0.7 + Math.sin(this.time * 0.001 + agent.pulsePhase) * 0.2;
+
+        // Update trail
+        agent.trail.unshift({ x: agent.x, y: agent.y, alpha: 1 });
+        if (agent.trail.length > this.config.trailLength) {
+          agent.trail.pop();
+        }
+        agent.trail.forEach((t, i) => {
+          t.alpha = 1 - (i / agent.trail.length);
+        });
+
+        // Update beam progress if beaming (only for non-hovering agents)
+        if (agent.isBeaming && agent.targetNodeId && !agent.isApproaching) {
+          // Already handled in the hover section above
+        } else if (agent.isBeaming && agent.targetNodeId && agent.isApproaching) {
+          // Still approaching - don't update beam yet
+          agent.beamProgress = Math.max(0, agent.beamProgress - 0.05 * delta);
+          agent.beamIntensity = Math.max(0, agent.beamIntensity - 0.05 * delta);
+        } else {
+          // Not beaming - fade out
+          agent.beamProgress = Math.max(0, agent.beamProgress - 0.05 * delta);
+          agent.beamIntensity = Math.max(0, agent.beamIntensity - 0.05 * delta);
+          if (agent.beamProgress <= 0) {
+            agent.isBeaming = false;
+          }
+        }
+      }
+
+      private calculateNodeAvoidance(agent: AgentData, nodes: NodeData[]): { x: number; y: number } {
+        let avoidanceX = 0;
+        let avoidanceY = 0;
+        const avoidanceRadius = this.config.nodeAvoidanceRadius;
+        
+        for (const node of nodes) {
+          const dx = agent.x - node.x;
+          const dy = agent.y - node.y;
+          const distance = Math.sqrt(dx * dx + dy * dy);
+          
+          // If agent is too close to a node, add avoidance force
+          if (distance < avoidanceRadius && distance > 0) {
+            // Strong exponential repulsion to ensure "never overlapping"
+            const force = Math.pow(1 - distance / avoidanceRadius, 2) * this.config.avoidanceStrength * 250;
+            avoidanceX += (dx / distance) * force;
+            avoidanceY += (dy / distance) * force;
+          }
+        }
+        
+        return { x: avoidanceX, y: avoidanceY };
+      }
+
+      private updateVisuals() {
+        this.agents.forEach(agent => {
+          const sprite = this.agentSprites.get(agent.id);
+          if (!sprite) return;
+
+          // Apply size multiplier
+          let currentScale = (agent.isBeaming ? 1.2 : 1) * this.config.sizeMultiplier;
+
+          // Handle AMAZING warp drive visual distortion during entrance/exit
+          const warpIntensity = (agent as any).warpIntensity || 0;
+          const warpDirection = (agent as any).warpDirection || { x: 0, y: 0 };
+          const warpProgress = (agent as any).warpProgress || 0;
+          
+          if (warpIntensity > 0) {
+            // EXTREME warp distortion - like video game hyperspace
+            const stretchFactor = 1 + warpIntensity * 4; // Stretch up to 5x
+            // squashFactor calculated for potential future use
+            void (1 / Math.sqrt(stretchFactor * 0.5));
+            
+            // Apply directional stretch based on movement direction
+            const angle = Math.atan2(warpDirection.y, warpDirection.x);
+            const cos = Math.cos(angle);
+            const sin = Math.sin(angle);
+            
+            // Create directional stretch matrix effect
+            sprite.scale.x = currentScale * (1 + stretchFactor * Math.abs(cos));
+            sprite.scale.y = currentScale * (1 + stretchFactor * Math.abs(sin));
+            
+            // Dynamic alpha based on warp phase - fade in/out
+            if (agent.isEntering) {
+              // Fade in during entrance
+              sprite.alpha = Math.min(1, warpProgress * 3);
+            } else if (agent.isExiting) {
+              // Fade out during exit
+              sprite.alpha = Math.max(0, 1 - warpProgress * 1.5);
+            } else {
+              sprite.alpha = 0.8 + warpIntensity * 0.2;
+            }
+            
+            // Rotate to face movement direction during warp
+            sprite.rotation = angle;
+            
+            // Add chromatic aberration effect via multiple sprites (simulated via scale wobble)
+            const wobble = Math.sin(this.time * 0.02) * warpIntensity * 0.1;
+            sprite.scale.x += wobble;
+            sprite.scale.y -= wobble;
+          } else {
+            // Normal state - smooth transition
+            const targetScale = currentScale;
+            sprite.scale.x += (targetScale - sprite.scale.x) * 0.1;
+            sprite.scale.y += (targetScale - sprite.scale.y) * 0.1;
+            sprite.alpha += (1 - sprite.alpha) * 0.1;
+            sprite.rotation += (agent.rotation - sprite.rotation) * 0.1;
+          }
+
+          // Position
+          sprite.x = agent.x;
+          sprite.y = agent.y;
+
+          // Update halo pulse with warp energy
+          const halo = sprite.getChildByName('halo') as PIXI.Graphics;
+          if (halo) {
+            const pulseScale = 1 + Math.sin(agent.pulsePhase) * 0.1;
+            // MASSIVE halo expansion during warp
+            const warpHaloScale = warpIntensity > 0 ? 1 + warpIntensity * 3 : 1;
+            halo.scale.set(pulseScale * warpHaloScale);
+            // Pulsing alpha during warp
+            const warpAlpha = warpIntensity > 0 ? 0.3 + Math.sin(this.time * 0.01) * 0.2 * warpIntensity : 0;
+            halo.alpha = agent.energy * 0.5 + warpAlpha;
+          }
+
+          // Update ring rotation - HYPER SPIN during warp
+          const ring = sprite.getChildByName('ring') as PIXI.Graphics;
+          if (ring) {
+            // Spin MUCH faster during warp
+            const rotationSpeed = warpIntensity > 0 ? 0.02 * warpIntensity : 0.001;
+            ring.rotation = -this.time * rotationSpeed;
+            // Expand ring during warp
+            const ringScale = 1 + warpIntensity * 0.5;
+            ring.scale.set(ringScale);
+          }
+
+          // Update core glow - INTENSE during warp
+          const core = sprite.getChildByName('core') as PIXI.Graphics;
+          if (core) {
+            // Much brighter during warp
+            const baseAlpha = 0.7 + agent.energy * 0.3;
+            const warpAlpha = warpIntensity > 0 ? warpIntensity * 0.8 : 0;
+            core.alpha = baseAlpha + warpAlpha;
+            // Pulsing size during warp
+            const warpSize = 1 + warpIntensity * Math.sin(this.time * 0.03) * 0.3;
+            core.scale.set(warpSize);
+          }
+
+          // Update body glow
+          const body = sprite.getChildByName('body') as PIXI.Graphics;
+          if (body) {
+            // Glow brighter during warp
+            const warpGlow = warpIntensity > 0 ? warpIntensity * 0.5 : 0;
+            body.alpha = 0.8 + warpGlow;
+          }
+        });
+      }
+
+      private renderTrails() {
+        this.trailGraphics.clear();
+        
+        this.agents.forEach(agent => {
+          // Render AMAZING warp drive trail during entrance/exit
+          const warpIntensity = (agent as any).warpIntensity || 0;
+          const warpDirection = (agent as any).warpDirection || { x: 0, y: 0 };
+          // warpProgress available for future trail effects
+          void ((agent as any).warpProgress || 0);
+          
+          if (warpIntensity > 0) {
+            // EXTREME warp drive energy trail - like video game hyperspace
+            const trailLength = 150 * warpIntensity;
+            const segments = 20;
+            
+            // Draw multiple layers of warp trail for depth
+            for (let layer = 0; layer < 3; layer++) {
+              const layerAlpha = (0.5 - layer * 0.15) * warpIntensity;
+              const layerSize = agent.size * (1.5 - layer * 0.3);
+              
+              for (let i = 0; i < segments; i++) {
+                const t = i / segments;
+                const offset = layer * 5;
+                const trailX = agent.x - warpDirection.x * (trailLength + offset) * t;
+                const trailY = agent.y - warpDirection.y * (trailLength + offset) * t;
+                const size = layerSize * (1 - t * 0.8) * warpIntensity;
+                const alpha = (1 - t) * layerAlpha;
+                
+                // Draw energy particles along warp trail
+                this.trailGraphics.circle(trailX, trailY, size);
+                const color = layer === 0 ? agent.color : (layer === 1 ? 0x88ccff : 0xffffff);
+                this.trailGraphics.fill({ color, alpha });
+              }
+            }
+            
+            // Draw MAIN warp streak - the hyperspace line
+            const streakLength = trailLength * 2;
+            const streakEndX = agent.x - warpDirection.x * streakLength;
+            const streakEndY = agent.y - warpDirection.y * streakLength;
+            
+            // Outer glow streak
+            this.trailGraphics.moveTo(agent.x, agent.y);
+            this.trailGraphics.lineTo(streakEndX, streakEndY);
+            this.trailGraphics.stroke({
+              color: agent.color,
+              width: agent.size * 3 * warpIntensity,
+              alpha: 0.2 * warpIntensity
+            });
+            
+            // Middle streak
+            this.trailGraphics.moveTo(agent.x, agent.y);
+            this.trailGraphics.lineTo(streakEndX, streakEndY);
+            this.trailGraphics.stroke({
+              color: 0x88ccff,
+              width: agent.size * 1.5 * warpIntensity,
+              alpha: 0.4 * warpIntensity
+            });
+            
+            // Core white streak
+            this.trailGraphics.moveTo(agent.x, agent.y);
+            this.trailGraphics.lineTo(streakEndX, streakEndY);
+            this.trailGraphics.stroke({
+              color: 0xffffff,
+              width: agent.size * 0.5 * warpIntensity,
+              alpha: 0.8 * warpIntensity
+            });
+            
+            // Warp flash at agent position
+            const flashSize = agent.size * (2 + warpIntensity * 2);
+            const flashAlpha = warpIntensity * 0.5;
+            this.trailGraphics.circle(agent.x, agent.y, flashSize);
+            this.trailGraphics.fill({ color: 0xffffff, alpha: flashAlpha });
+            
+            // Add energy burst particles
+            const burstCount = 8;
+            for (let i = 0; i < burstCount; i++) {
+              const angle = (i / burstCount) * Math.PI * 2 + this.time * 0.01;
+              const burstDist = agent.size * (2 + warpIntensity * 3);
+              const bx = agent.x + Math.cos(angle) * burstDist;
+              const by = agent.y + Math.sin(angle) * burstDist;
+              const bSize = agent.size * 0.3 * warpIntensity;
+              
+              this.trailGraphics.circle(bx, by, bSize);
+              this.trailGraphics.fill({ color: agent.color, alpha: 0.6 * warpIntensity });
+            }
+          }
+          
+          // Normal trail rendering (only when not warping)
+          if (warpIntensity <= 0 && agent.trail.length >= 2) {
+            for (let i = 0; i < agent.trail.length - 1; i++) {
+              const t1 = agent.trail[i];
+              const t2 = agent.trail[i + 1];
+              const alpha = t1.alpha * 0.3;
+              
+              this.trailGraphics.moveTo(t1.x, t1.y);
+              this.trailGraphics.lineTo(t2.x, t2.y);
+              this.trailGraphics.stroke({ 
+                color: agent.color, 
+                width: 2 * (1 - i / agent.trail.length),
+                alpha 
+              });
+            }
+          }
+        });
+      }
+
+      private renderBeams(nodes: NodeData[]) {
+        this.beamGraphics.clear();
+        
+        // Skip if beaming is disabled
+        if (!this.config.beamEnabled) return;
+        
+        this.agents.forEach(agent => {
+          if (!agent.isBeaming || !agent.targetNodeId || agent.beamProgress <= 0) return;
+          
+          const targetNode = nodes.find(n => n.id === agent.targetNodeId);
+          if (!targetNode) return;
+          
+          const beamColor = agent.type === 'human' ? this.config.colors.beamHuman : this.config.colors.beamAI;
+          const progress = agent.beamProgress;
+          const intensity = agent.beamIntensity;
+          const pulse = Math.sin(agent.beamPulsePhase) * 0.3 + 0.7;
+          
+          // Calculate beam end point based on progress
+          const endX = agent.x + (targetNode.x - agent.x) * progress;
+          const endY = agent.y + (targetNode.y - agent.y) * progress;
+          
+          // Calculate beam direction
+          const dx = targetNode.x - agent.x;
+          const dy = targetNode.y - agent.y;
+          const distance = Math.sqrt(dx * dx + dy * dy);
+          
+          // Outer glow beam (wide, soft)
+          const glowWidth = this.config.beamWidthBase * 4 * intensity * pulse;
+          this.beamGraphics.moveTo(agent.x, agent.y);
+          this.beamGraphics.lineTo(endX, endY);
+          this.beamGraphics.stroke({
+            color: beamColor,
+            width: glowWidth,
+            alpha: 0.15 * intensity * pulse
+          });
+          
+          // Middle glow beam
+          const midWidth = this.config.beamWidthBase * 2 * intensity * pulse;
+          this.beamGraphics.moveTo(agent.x, agent.y);
+          this.beamGraphics.lineTo(endX, endY);
+          this.beamGraphics.stroke({
+            color: beamColor,
+            width: midWidth,
+            alpha: 0.4 * intensity * pulse
+          });
+          
+          // Main beam (bright, sharp)
+          const mainWidth = this.config.beamWidthBase * intensity * pulse;
+          this.beamGraphics.moveTo(agent.x, agent.y);
+          this.beamGraphics.lineTo(endX, endY);
+          this.beamGraphics.stroke({
+            color: beamColor,
+            width: mainWidth,
+            alpha: 0.8 * intensity * pulse
+          });
+          
+          // Core beam (white, very bright)
+          const coreWidth = this.config.beamCoreWidth * intensity * pulse;
+          this.beamGraphics.moveTo(agent.x, agent.y);
+          this.beamGraphics.lineTo(endX, endY);
+          this.beamGraphics.stroke({
+            color: this.config.colors.beamCore,
+            width: coreWidth,
+            alpha: intensity * pulse
+          });
+          
+          // Energy particles along the beam
+          const particleCount = Math.floor(distance / 50);
+          for (let i = 0; i < particleCount; i++) {
+            const t = (i / particleCount + this.time * 0.002) % 1;
+            const px = agent.x + dx * t;
+            const py = agent.y + dy * t;
+            const particleSize = 2 + Math.sin(this.time * 0.01 + i) * 1;
+            
+            this.beamGraphics.circle(px, py, particleSize * intensity);
+            this.beamGraphics.fill({ color: this.config.colors.beamCore, alpha: 0.6 * intensity * pulse });
+          }
+          
+          // Impact glow at beam end (node)
+          if (progress > 0.5) {
+            const impactProgress = (progress - 0.5) * 2;
+            const impactSize = 25 * impactProgress * intensity * pulse;
+            
+            // Outer impact glow
+            this.beamGraphics.circle(targetNode.x, targetNode.y, impactSize * 1.5);
+            this.beamGraphics.fill({ color: beamColor, alpha: 0.2 * impactProgress * intensity });
+            
+            // Inner impact glow
+            this.beamGraphics.circle(targetNode.x, targetNode.y, impactSize);
+            this.beamGraphics.fill({ color: beamColor, alpha: 0.4 * impactProgress * intensity });
+            
+            // Core impact
+            this.beamGraphics.circle(targetNode.x, targetNode.y, impactSize * 0.5);
+            this.beamGraphics.fill({ color: this.config.colors.beamCore, alpha: 0.8 * impactProgress * intensity });
+            
+            // Impact ripples
+            for (let i = 0; i < this.config.impactRippleCount; i++) {
+              const ripplePhase = (this.time * this.config.impactRippleSpeed + i / this.config.impactRippleCount) % 1;
+              const rippleSize = impactSize * (0.5 + ripplePhase * 1.5);
+              const rippleAlpha = (1 - ripplePhase) * 0.5 * impactProgress * intensity;
+              
+              this.beamGraphics.circle(targetNode.x, targetNode.y, rippleSize);
+              this.beamGraphics.stroke({
+                color: beamColor,
+                width: 2,
+                alpha: rippleAlpha
+              });
+            }
+          }
+          
+          // Beam source glow at agent position
+          const sourceSize = 15 * intensity * pulse;
+          this.beamGraphics.circle(agent.x, agent.y, sourceSize * 1.5);
+          this.beamGraphics.fill({ color: beamColor, alpha: 0.3 * intensity });
+          this.beamGraphics.circle(agent.x, agent.y, sourceSize);
+          this.beamGraphics.fill({ color: this.config.colors.beamCore, alpha: 0.6 * intensity });
+        });
+      }
+
+      // Public API for controlling agents
+      setAgentTarget(agentId: string, nodeId: string | number | null) {
+        const agent = this.agents.find(a => a.id === agentId);
+        if (!agent) return;
+        
+        // Don't allow target changes during entrance/exit animations
+        if (agent.isEntering || agent.isExiting) return;
+        
+        agent.targetNodeId = nodeId;
+        
+        if (nodeId) {
+          // Start approaching the target node
+          agent.isApproaching = true;
+          agent.approachProgress = 0;
+          agent.isBeaming = false;
+          agent.beamProgress = 0;
+          agent.beamIntensity = 0;
+          
+          // Reset approach state
+          agent.approachOffset = { x: 0, y: 0 };
+          (agent as any).hasReachedApproach = false;
+          (agent as any).approachPosition = null;
+        } else {
+          // Clear target - reset all beam-related state
+          agent.isApproaching = false;
+          agent.isBeaming = false;
+          agent.beamProgress = 0;
+          agent.beamIntensity = 0;
+          agent.approachProgress = 0;
+          agent.approachOffset = { x: 0, y: 0 };
+          (agent as any).hasReachedApproach = false;
+          (agent as any).approachPosition = null;
+        }
+      }
+
+      setRandomTargets(nodes: NodeData[]) {
+        // Filter for available nodes (not just tasks)
+        const availableNodes = nodes.filter(n => n.type === 'task' || n.type === 'project');
+        if (availableNodes.length === 0) return;
+        
+        this.agents.forEach(agent => {
+          // Skip agents that are entering or exiting
+          if (agent.isEntering || agent.isExiting) return;
+          
+          if (Math.random() > 0.3) {
+            const randomNode = availableNodes[Math.floor(Math.random() * availableNodes.length)];
+            this.setAgentTarget(agent.id, randomNode.id);
+          } else {
+            this.setAgentTarget(agent.id, null);
+          }
+        });
+      }
+
+      clearAllTargets() {
+        this.agents.forEach(agent => {
+          // Clear all beam and target state for each agent
+          agent.targetNodeId = null;
+          agent.isApproaching = false;
+          agent.isBeaming = false;
+          agent.beamProgress = 0;
+          agent.beamIntensity = 0;
+          agent.approachProgress = 0;
+          agent.approachOffset = { x: 0, y: 0 };
+          (agent as any).hasReachedApproach = false;
+          (agent as any).approachPosition = null;
+        });
+      }
+
+      setOrbitCenter(x: number, y: number) {
+        this.agents.forEach(agent => {
+          agent.orbitCenterX = x;
+          agent.orbitCenterY = y;
+        });
+      }
+
+      showLabels(visible: boolean) {
+        this.agentSprites.forEach(sprite => {
+          const label = sprite.getChildByName('label') as PIXI.Text;
+          if (label) {
+            gsap.to(label, { alpha: visible ? 1 : 0, duration: 0.3 });
+          }
+        });
+      }
+
+      // Edge entrance/exit control
+      exitAgent(agentId: string, edge?: 'top' | 'bottom' | 'left' | 'right') {
+        const agent = this.agents.find(a => a.id === agentId);
+        if (!agent || agent.isEntering || agent.isExiting) return;
+        
+        agent.isExiting = true;
+        agent.exitProgress = 0;
+        agent.exitEdge = edge || ['top', 'bottom', 'left', 'right'][Math.floor(Math.random() * 4)] as any;
+        
+        // Clear any active beam and approach
+        agent.isApproaching = false;
+        agent.isBeaming = false;
+        agent.targetNodeId = null;
+        agent.beamProgress = 0;
+        agent.beamIntensity = 0;
+        (agent as any).hasReachedApproach = false;
+        (agent as any).approachPosition = null;
+      }
+
+      exitRandomAgents(count: number = 3) {
+        const availableAgents = this.agents.filter(a => !a.isEntering && !a.isExiting);
+        const shuffled = availableAgents.sort(() => Math.random() - 0.5);
+        shuffled.slice(0, Math.min(count, shuffled.length)).forEach(agent => {
+          this.exitAgent(agent.id);
+        });
+      }
+
+      exitAllAgents() {
+        this.agents.forEach(agent => {
+          if (!agent.isEntering && !agent.isExiting) {
+            this.exitAgent(agent.id);
+          }
+        });
+      }
+
+      destroy() {
+        this.agentSprites.forEach(sprite => {
+          gsap.killTweensOf(sprite);
+          sprite.destroy({ children: false });
+        });
+        this.agentSprites.clear();
+        this.agents = [];
+        this.container.destroy({ children: true });
+      }
+    }
+  src/engine/systems/RenderSystem.ts: >-
+    import * as PIXI from 'pixi.js';
+
+    import gsap from 'gsap';
+
+    import { GraphData, NodeData, RenderMode, CardScaleConfig } from
+    '../../types';
+
+    import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII } from
+    '../../utils/constants';
+
+    import { lerpColor, getTypeIcon } from '../../utils/helpers';
+
+    import { GroupSystem } from './GroupSystem';
+
+    import { CameraSystem } from './CameraSystem';
+
+    import { createPixiMiniCard } from '../visuals/PixiMiniCard';
+
+    import { createPixiFullCard } from '../visuals/PixiFullCard';
+
+
+    export class RenderSystem {
+        // Containers & Graphics
+        app: PIXI.Application;
+        worldContainer: PIXI.Container;
+        overlayContainer: PIXI.Container;
+        groupsContainer: PIXI.Container;
+        nodesContainer: PIXI.Container;
+        focusedNodesContainer: PIXI.Container;
+        guidesContainer: PIXI.Container;
+        edgesContainer: PIXI.Container;
+        focusedEdgesContainer: PIXI.Container;
+        edgesGraphics: PIXI.Graphics;
+        focusedEdgesGraphics: PIXI.Graphics;
+        groupsGraphics: PIXI.Graphics;
+        groupLabels: PIXI.Container;
+
+        // Visual State
+        nodeSprites: PIXI.Container[] = [];
+        groupTextMap: Map<string, PIXI.Text> = new Map();
+        renderMode: RenderMode = 'react';
+        cardScale: CardScaleConfig = { mini: 1.0, full: 1.0 };
+
+        // Selection State (Synced from Engine/Store)
+        private selectedNodeSprite: PIXI.Container | null = null;
+        private hoveredNodeSprite: PIXI.Container | null = null;
+        private connectedNodes: Set<number> = new Set();
+
+        // Group Visuals Cache (GSAP managed)
+        private groupVisuals: Map<string, { 
+            x: number, 
+            y: number, 
+            radius: number,
+            scale: number, // 0 to 1 multiplier for entrance/exit
+            isExiting: boolean
+        }> = new Map();
+
+        // Guide/Navigation State
+        private activeGuides: PIXI.Container[] = [];
+        private guidePool: PIXI.Container[] = [];
+        private onNavigate: ((targetId: string | number) => void) | null = null;
+
+        // Caching for Optimization
+        private lastDetailLevel: number = -1;
+        private lastRenderMode: RenderMode = 'react';
+        private lastCameraSystem: CameraSystem | null = null;
+
+        // Filters
+        private blurFilter: PIXI.BlurFilter;
+
+        constructor(app: PIXI.Application, worldContainer: PIXI.Container, overlayContainer: PIXI.Container) {
+            this.app = app;
+            this.worldContainer = worldContainer;
+            this.overlayContainer = overlayContainer;
+
+            this.groupsContainer = new PIXI.Container();
+            this.edgesContainer = new PIXI.Container();
+            this.guidesContainer = new PIXI.Container();
+            this.nodesContainer = new PIXI.Container();
+            this.focusedNodesContainer = new PIXI.Container();
+            this.focusedEdgesContainer = new PIXI.Container();
+            this.groupLabels = new PIXI.Container();
+
+            this.edgesGraphics = new PIXI.Graphics();
+            this.focusedEdgesGraphics = new PIXI.Graphics();
+            this.groupsGraphics = new PIXI.Graphics();
+
+            this.worldContainer.addChild(this.groupsContainer);
+            this.worldContainer.addChild(this.edgesContainer);
+            this.worldContainer.addChild(this.guidesContainer);
+            this.worldContainer.addChild(this.nodesContainer);
+            this.worldContainer.addChild(this.focusedEdgesContainer);
+            this.worldContainer.addChild(this.focusedNodesContainer);
+            this.worldContainer.addChild(this.groupLabels);
+
+            this.groupsContainer.addChild(this.groupsGraphics);
+            this.edgesContainer.addChild(this.edgesGraphics);
+            this.focusedEdgesContainer.addChild(this.focusedEdgesGraphics);
+
+            this.blurFilter = new PIXI.BlurFilter();
+            this.blurFilter.strength = 5;
+        }
+
+        setNavigationHandler(handler: (targetId: string | number) => void) {
+            this.onNavigate = handler;
+        }
+
+        private getGuideFromPool(): PIXI.Container {
+            let guide = this.guidePool.pop();
+            if (!guide) {
+                guide = new PIXI.Container();
+                guide.eventMode = 'static';
+                guide.cursor = 'pointer';
+
+                // Hit Area / Background
+                const bg = new PIXI.Graphics();
+                bg.circle(0, 0, 11);
+                bg.fill({ color: COLORS.bgLight, alpha: 1 });
+                bg.stroke({ color: COLORS.edgeActive, width: 2 });
+                guide.addChild(bg);
+
+                // Arrow Icon
+                const arrow = new PIXI.Graphics();
+                arrow.moveTo(-3, -4);
+                arrow.lineTo(5, 0);
+                arrow.lineTo(-3, 4);
+                arrow.stroke({ color: COLORS.guide, width: 2, cap: 'round', join: 'round' });
+                guide.addChild(arrow);
+
+                // Use pointertap for reliable click detection
+                guide.on('pointertap', (e) => {
+                    e.stopPropagation();
+                    const targetId = (guide as any).targetId;
+                    if (this.onNavigate && targetId !== undefined) {
+                        this.onNavigate(targetId);
+                    }
+                });
+            }
+            guide.visible = true;
+            guide.alpha = 0; // Fade in
+            return guide;
+        }
+
+        setData(data: GraphData, onHover: (id: string | number | null) => void) {
+            this.nodesContainer.removeChildren();
+            this.focusedNodesContainer.removeChildren();
+            this.groupLabels.removeChildren();
+            this.nodeSprites = [];
+            this.groupVisuals.clear();
+            this.groupTextMap.clear();
+            this.selectedNodeSprite = null;
+            this.hoveredNodeSprite = null;
+
+            data.nodes.forEach((node, index) => {
+                const sprite = this.createNodeSprite(node, index, onHover);
+                this.nodeSprites.push(sprite);
+                this.nodesContainer.addChild(sprite);
+            });
+        }
+
+        createNodeSprite(node: NodeData, index: number, onHover: (id: string | number | null) => void) {
+            const container = new PIXI.Container();
+            container.x = node.x;
+            container.y = node.y;
+            container.eventMode = 'static';
+            container.cursor = 'pointer';
+
+            // Start invisible/small for entrance animation
+            container.scale.set(0);
+
+            (container as any).nodeData = node;
+            (container as any).nodeIndex = index;
+
+            // Level 1: Heat dot
+            const heatDot = new PIXI.Graphics();
+            const heatColor = lerpColor(COLORS.heatLow, COLORS.heatHigh, node.heat);
+            heatDot.circle(0, 0, 8);
+            heatDot.fill({ color: heatColor, alpha: 0.8 });
+            heatDot.label = 'heatDot';
+            container.addChild(heatDot);
+
+            // Level 2: Glow dot
+            const glowDot = new PIXI.Graphics();
+            glowDot.circle(0, 0, 16);
+            glowDot.fill({ color: (COLORS as any)[node.type], alpha: 0.6 });
+            glowDot.circle(0, 0, 12);
+            glowDot.fill({ color: (COLORS as any)[node.type], alpha: 0.9 });
+            glowDot.label = 'glowDot';
+            glowDot.visible = false;
+            container.addChild(glowDot);
+
+            // Level 3: Badge
+            const badge = new PIXI.Container();
+            const badgeGfx = new PIXI.Graphics();
+            const badgeRadius = 24;
+            const badgeColor = (COLORS as any)[node.type];
+
+            // Background Circle
+            badgeGfx.circle(0, 0, badgeRadius);
+            badgeGfx.fill({ color: COLORS.bgLight });
+
+            // Progress Track (Dimmed) & Value (Active)
+            badgeGfx.stroke({ color: badgeColor, width: 3, alpha: 0.2 }); // Track
+
+            const startAngle = -Math.PI / 2;
+            const endAngle = startAngle + ((Math.PI * 2) * (node.progress / 100));
+
+            if (node.progress > 0) {
+                badgeGfx.beginPath();
+                badgeGfx.arc(0, 0, badgeRadius, startAngle, endAngle);
+                badgeGfx.stroke({ color: badgeColor, width: 3, cap: 'round' });
+            }
+
+            badge.addChild(badgeGfx);
+
+            const badgeIcon = new PIXI.Text({
+                text: getTypeIcon(node.type),
+                style: {
+                    fontFamily: 'Inter, system-ui, sans-serif',
+                    fontSize: 22,
+                    fill: badgeColor,
+                },
+                resolution: window.devicePixelRatio * 2
+            });
+            badgeIcon.anchor.set(0.5);
+            badge.addChild(badgeIcon); // Add text on top of graphics
+
+            badge.label = 'badge';
+            badge.visible = false;
+            container.addChild(badge);
+
+            // Selection ring (Moved before cards so it renders behind them)
+            const selectionRing = new PIXI.Graphics();
+            selectionRing.label = 'selectionRing';
+            selectionRing.visible = false;
+            container.addChild(selectionRing);
+
+            // Level 4: Pixi Mini Card (Hidden by default)
+            const miniCard = createPixiMiniCard(node);
+            miniCard.label = 'miniCard';
+            miniCard.scale.set(this.cardScale.mini);
+            miniCard.visible = false;
+            container.addChild(miniCard);
+
+            // Level 5: Pixi Full Card (Hidden by default)
+            const fullCard = createPixiFullCard(node);
+            fullCard.label = 'fullCard';
+            fullCard.scale.set(this.cardScale.full);
+            fullCard.visible = false;
+            container.addChild(fullCard);
+
+            container.on('pointerover', () => {
+                onHover(node.id);
+                this.animateHover(container, true);
+            });
+            container.on('pointerout', () => {
+                onHover(null);
+                this.animateHover(container, false);
+            });
+
+            // Entrance Animation
+            gsap.to(container.scale, {
+                x: 1, y: 1,
+                duration: 0.6,
+                ease: "back.out(1.7)",
+                delay: Math.random() * 0.3 // Stagger slightly
+            });
+
+            return container;
+        }
+
+        animateHover(container: PIXI.Container, isHovered: boolean) {
+            // Don't animate hidden/hiding nodes
+            if ((container as any).isHiding) return;
+            if (container.scale.x < 0.01) return;
+
+            gsap.to(container.scale, {
+                x: isHovered ? 1.2 : 1.0,
+                y: isHovered ? 1.2 : 1.0,
+                duration: 0.3,
+                ease: "back.out(2)"
+            });
+        }
+
+        setRenderMode(mode: RenderMode, cameraSystem?: CameraSystem) {
+            this.renderMode = mode;
+            // Force refresh if we have a camera (either passed or cached)
+            const cam = cameraSystem || this.lastCameraSystem;
+            if (cam) {
+                // Reset cache to force update
+                this.lastDetailLevel = -1;
+                this.updateDetailLevel(cam, true);
+            }
+        }
+
+        syncSprites(nodes: NodeData[]) {
+            nodes.forEach((node, i) => {
+                if (this.nodeSprites[i]) {
+                    const sprite = this.nodeSprites[i];
+                    sprite.x = node.x;
+                    sprite.y = node.y;
+                }
+            });
+        }
+
+        updateVisibility(nodes: NodeData[]) {
+            nodes.forEach((node, i) => {
+                const sprite = this.nodeSprites[i];
+                if (!sprite) return;
+
+                const shouldBeVisible = !(node as any)._isHidden;
+                
+                if (shouldBeVisible) {
+                    if (!sprite.visible || (sprite as any).isHiding) {
+                        sprite.visible = true;
+                        (sprite as any).isHiding = false;
+                        sprite.eventMode = 'static';
+                        gsap.to(sprite.scale, { x: 1, y: 1, duration: 0.4, ease: "back.out(1.7)", overwrite: 'auto' });
+                    }
+                } else {
+                    if (sprite.visible && !(sprite as any).isHiding) {
+                        (sprite as any).isHiding = true;
+                        sprite.eventMode = 'none'; // Disable interactions immediately
+                        gsap.to(sprite.scale, { 
+                            x: 0, y: 0, 
+                            duration: 0.3, 
+                            ease: "power2.in", 
+                            overwrite: 'auto',
+                            onComplete: () => { if ((sprite as any).isHiding) sprite.visible = false; } 
+                        });
+                    }
+                }
+            });
+        }
+
+        updateCardScale(scale: CardScaleConfig) {
+            this.cardScale = scale;
+            // Update existing sprites
+            this.nodeSprites.forEach(sprite => {
+                const mini = sprite.getChildByLabel('miniCard');
+                const full = sprite.getChildByLabel('fullCard');
+                if (mini) mini.scale.set(scale.mini);
+                if (full) full.scale.set(scale.full);
+            });
+            // Re-calculate hit areas immediately
+            if (this.lastCameraSystem) this.updateDetailLevel(this.lastCameraSystem, true);
+        }
+
+        updateSelectionState(selectedId: string | number | null, hoveredId: string | number | null, nodes: NodeData[], edges: any[]) {
+            this.connectedNodes.clear();
+
+            // Return old guides to pool
+            this.activeGuides.forEach(g => {
+                g.visible = false;
+                g.removeAllListeners('pointerover');
+                this.guidePool.push(g);
+            });
+            this.activeGuides = [];
+            this.guidesContainer.removeChildren();
+
+            this.selectedNodeSprite = null;
+            this.hoveredNodeSprite = null;
+
+            const isFocusMode = selectedId !== null;
+            const blurFilters = isFocusMode ? [this.blurFilter] : null;
+
+            // Apply Blur to Background Layers
+            this.groupsContainer.filters = blurFilters;
+            this.edgesContainer.filters = blurFilters;
+            this.nodesContainer.filters = blurFilters;
+            this.groupLabels.filters = blurFilters;
+
+            if (selectedId !== null) {
+                const index = nodes.findIndex(n => n.id === selectedId);
+                if (index !== -1) {
+                    this.selectedNodeSprite = this.nodeSprites[index];
+                    this.connectedNodes.add(index);
+                    edges.forEach(edge => {
+                        if (edge.source === index) this.connectedNodes.add(edge.target);
+                        else if (edge.target === index) this.connectedNodes.add(edge.source);
+                    });
+
+                    // Create guides for connected nodes
+                    edges.forEach(edge => {
+                        let targetIndex = -1;
+                        if (edge.source === index) targetIndex = edge.target;
+                        else if (edge.target === index) targetIndex = edge.source;
+
+                        if (targetIndex !== -1) {
+                            const targetNode = nodes[targetIndex];
+                            // Don't show guides to hidden nodes
+                            if ((targetNode as any)._isHidden) return;
+
+                            const guide = this.getGuideFromPool();
+                            (guide as any).targetIndex = targetIndex;
+                            (guide as any).targetId = targetNode.id;
+                            (guide as any).sourceIndex = index;
+
+                            this.guidesContainer.addChild(guide);
+                            this.activeGuides.push(guide);
+
+                            // Fade in animation
+                            gsap.to(guide, { alpha: 1, duration: 0.3, delay: 0.1 });
+                        }
+                    });
+                }
+            }
+
+            if (hoveredId !== null) {
+                const index = nodes.findIndex(n => n.id === hoveredId);
+                if (index !== -1) {
+                    this.hoveredNodeSprite = this.nodeSprites[index];
+                }
+            }
+
+            // Sort nodes into focused/unfocused containers
+            if (isFocusMode) {
+                this.nodeSprites.forEach((sprite, index) => {
+                    // Keep connected nodes and hovered node sharp
+                    const isFocused = this.connectedNodes.has(index) || sprite === this.hoveredNodeSprite;
+                    
+                    if (isFocused) {
+                        if (sprite.parent !== this.focusedNodesContainer) {
+                            this.focusedNodesContainer.addChild(sprite);
+                        }
+                    } else {
+                        if (sprite.parent !== this.nodesContainer) {
+                            this.nodesContainer.addChild(sprite);
+                        }
+                    }
+                });
+            } else {
+                // Reset: Move everything back to nodesContainer
+                while (this.focusedNodesContainer.children.length > 0) {
+                    this.nodesContainer.addChild(this.focusedNodesContainer.children[0]);
+                }
+            }
+
+            // Force update detail to refresh dimming state
+            if (this.lastCameraSystem) {
+                this.updateDetailLevel(this.lastCameraSystem, true);
+            }
+        }
+
+        render(data: GraphData, groupSystem: GroupSystem, cameraSystem: CameraSystem, isGroupingEnabled: boolean) {
+            this.drawGroups(groupSystem, cameraSystem, isGroupingEnabled);
+            this.drawEdges(data, cameraSystem);
+            this.syncGuides(data.nodes);
+            this.updateDetailLevel(cameraSystem);
+        }
+
+        resetNodeVisuals() {
+            this.nodeSprites.forEach(sprite => {
+                if (!sprite.visible || (sprite as any).isHiding) return;
+                
+                // Pop effect: Scale to 0 then back to 1
+                gsap.killTweensOf(sprite.scale);
+                sprite.scale.set(0);
+                
+                gsap.to(sprite.scale, {
+                    x: 1, y: 1,
+                    duration: 0.5,
+                    delay: Math.random() * 0.15,
+                    ease: "back.out(1.5)"
+                });
+            });
+        }
+
+        private drawGroups(groupSystem: GroupSystem, cameraSystem: CameraSystem, isGroupingEnabled: boolean) {
+            if (!isGroupingEnabled) {
+                this.groupsGraphics.clear();
+                this.groupLabels.visible = false;
+                this.groupVisuals.clear();
+                this.groupTextMap.forEach(l => l.visible = false);
+                return;
+            }
+            this.groupLabels.visible = true;
+            this.groupsGraphics.clear();
+            const zoomLevel = cameraSystem.getCurrentZoomLevelDef();
+
+            const currentIds = new Set<string>();
+
+            // 1. Sync Computed Groups -> Visuals (Enter & Update)
+            groupSystem.computedGroups.forEach(group => {
+                if (group.nodes.length === 0) return;
+                currentIds.add(group.id);
+
+                let visual = this.groupVisuals.get(group.id);
+                if (!visual) {
+                    // ENTER: "Blackhole" open
+                    visual = { 
+                        x: group.x, 
+                        y: group.y, 
+                        radius: group.radius, 
+                        scale: 0, 
+                        isExiting: false 
+                    };
+                    this.groupVisuals.set(group.id, visual);
+                }
+
+                if (visual.isExiting) {
+                    visual.isExiting = false;
+                    gsap.killTweensOf(visual);
+                }
+
+                // Persist color/label data on visual for exit phase
+                (visual as any)._color = group.color;
+                (visual as any)._label = group.label;
+                (visual as any)._count = group.nodes.length;
+
+                gsap.to(visual, {
+                    x: group.x,
+                    y: group.y,
+                    radius: group.radius,
+                    scale: 1,
+                    duration: 0.6,
+                    overwrite: 'auto',
+                    ease: "back.out(0.6)"
+                });
+            });
+
+            // 2. Handle Exits
+            this.groupVisuals.forEach((visual, id) => {
+                if (!currentIds.has(id) && !visual.isExiting) {
+                    visual.isExiting = true;
+                    // EXIT: "Blackhole" close
+                    gsap.to(visual, {
+                        scale: 0,
+                        duration: 0.4,
+                        ease: "back.in(0.6)",
+                        onComplete: () => {
+                            this.groupVisuals.delete(id);
+                            const label = this.groupTextMap.get(id);
+                            if (label) label.visible = false;
+                        }
+                    });
+                }
+            });
+
+            // 3. Draw Active Visuals
+            this.groupVisuals.forEach((visual, id) => {
+                if (visual.scale < 0.01) return;
+
+                const color = (visual as any)._color || COLORS.project;
+                const labelText = (visual as any)._label || id;
+                const count = (visual as any)._count || 0;
+
+                const r = visual.radius * visual.scale;
+                const alphaScale = visual.scale;
+
+                const alpha = (zoomLevel.detail >= 4 ? 0.03 : 0.08) * alphaScale;
+                const borderAlpha = (zoomLevel.detail >= 4 ? 0.08 : 0.2) * alphaScale;
+
+                this.groupsGraphics.beginPath();
+                this.groupsGraphics.circle(visual.x, visual.y, r);
+                this.groupsGraphics.fill({ color, alpha });
+                this.groupsGraphics.stroke({ color, width: 2, alpha: borderAlpha });
+                this.groupsGraphics.stroke({ color, width: r * 0.1, alpha: 0.03 * alphaScale });
+                this.groupsGraphics.closePath();
+
+                let label = this.groupTextMap.get(id);
+                if (!label) {
+                    label = new PIXI.Text({
+                        text: '',
+                        style: {
+                            fontFamily: 'SF Mono, monospace',
+                            fontSize: 14,
+                            fill: color,
+                            fontWeight: 'bold',
+                            letterSpacing: 1,
+                            align: 'center'
+                        },
+                        resolution: window.devicePixelRatio * 2
+                    });
+                    label.anchor.set(0.5);
+                    this.groupLabels.addChild(label);
+                    this.groupTextMap.set(id, label);
+                }
+
+                label.visible = true;
+                label.style.fill = color;
+                label.x = visual.x;
+                label.y = visual.y - r - 20;
+                label.text = `${labelText.toUpperCase()}\n${count}`;
+                label.alpha = (zoomLevel.detail === 5 ? 0.15 : 0.9) * alphaScale;
+            });
+        }
+
+        private drawEdges(data: GraphData, cameraSystem: CameraSystem) {
+            this.edgesGraphics.clear();
+            this.focusedEdgesGraphics.clear();
+            const level = cameraSystem.getCurrentZoomLevelDef();
+            const isFocusMode = this.selectedNodeSprite !== null;
+
+            data.edges.forEach(edge => {
+                const source = data.nodes[edge.source];
+                const target = data.nodes[edge.target];
+
+                if ((source as any)._isHidden || (target as any)._isHidden) return;
+
+                const isHighlighted =
+                    (this.selectedNodeSprite && ((this.selectedNodeSprite as any).nodeIndex === edge.source || (this.selectedNodeSprite as any).nodeIndex === edge.target)) ||
+                    (this.hoveredNodeSprite && ((this.hoveredNodeSprite as any).nodeIndex === edge.source || (this.hoveredNodeSprite as any).nodeIndex === edge.target));
+
+                const targetGraphics = (isHighlighted && isFocusMode) ? this.focusedEdgesGraphics : this.edgesGraphics;
+
+                const alpha = isHighlighted ? 0.8 : (level.detail <= 2 ? 0.15 : 0.3);
+                const color = isHighlighted ? COLORS.edgeActive : COLORS.edge;
+                const width = isHighlighted ? 2 : 1;
+
+                targetGraphics.moveTo(source.x, source.y);
+                targetGraphics.lineTo(target.x, target.y);
+                targetGraphics.stroke({ color, width, alpha });
+            });
+        }
+
+        private syncGuides(nodes: NodeData[]) {
+            if (this.activeGuides.length === 0) return;
+
+            const offsetDist = 90; // Increased distance from center
+
+            this.activeGuides.forEach(guide => {
+                const source = nodes[(guide as any).sourceIndex];
+                const target = nodes[(guide as any).targetIndex];
+
+                if (!source || !target) return;
+
+                const angle = Math.atan2(target.y - source.y, target.x - source.x);
+
+                guide.x = source.x + Math.cos(angle) * offsetDist;
+                guide.y = source.y + Math.sin(angle) * offsetDist;
+                guide.rotation = angle;
+            });
+        }
+
+        private updateDetailLevel(cameraSystem: CameraSystem, forceUpdate = false) {
+            this.lastCameraSystem = cameraSystem;
+            const level = cameraSystem.getCurrentZoomLevelDef();
+            const detail = level.detail;
+            const currentZoom = cameraSystem.currentZoom;
+            const usePixiCards = this.renderMode === 'pixi';
+
+            // Check if anything significant changed to warrant a GSAP dispatch
+            // We check detail level, render mode, and per-node focus changes
+            const detailChanged = detail !== this.lastDetailLevel;
+            const modeChanged = this.renderMode !== this.lastRenderMode;
+
+            if (!detailChanged && !modeChanged && !forceUpdate) {
+                // Light update: Just selection rings and hit areas if needed (usually cheap)
+                this.updateSelectionRings(currentZoom);
+                return;
+            }
+
+            this.lastDetailLevel = detail;
+            this.lastRenderMode = this.renderMode;
+
+            // Determine Hit Area once per level
+            let currentHitArea: PIXI.Circle | PIXI.Rectangle;
+            if (detail <= 3) {
+                const radius = detail === 1 ? NODE_HIT_RADII.HEAT : (detail === 2 ? NODE_HIT_RADII.DOTS : NODE_HIT_RADII.BADGES);
+                currentHitArea = new PIXI.Circle(0, 0, radius);
+            } else if (detail === 4) {
+                const { w, h } = { w: CARD_DIMENSIONS.MINI.w * this.cardScale.mini, h: CARD_DIMENSIONS.MINI.h * this.cardScale.mini };
+                currentHitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
+            } else {
+                const { w, h } = { w: CARD_DIMENSIONS.FULL.w * this.cardScale.full, h: CARD_DIMENSIONS.FULL.h * this.cardScale.full };
+                currentHitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
+            }
+
+            this.nodeSprites.forEach((sprite, index) => {
+                sprite.hitArea = currentHitArea;
+
+                // Check focus state change
+                const isFocused = this.isNodeFocused(index);
+                const focusAlpha = isFocused ? 1.0 : 0.15;
+
+                // Only update if focus changed or global level changed
+                // For now, since we have GSAP, we can just fire "to" tweens, GSAP handles overwrites efficiently.
+
+                const heatDot = sprite.getChildByLabel('heatDot')!;
+                const glowDot = sprite.getChildByLabel('glowDot')!;
+                const badge = sprite.getChildByLabel('badge')!;
+                const miniCard = sprite.getChildByLabel('miniCard')!;
+                const fullCard = sprite.getChildByLabel('fullCard')!;
+
+                // Standard levels
+                const targetHeat = detail === 1 ? focusAlpha : 0;
+                const targetGlow = detail === 2 ? focusAlpha : 0;
+                const targetBadge = detail === 3 ? focusAlpha : 0;
+
+                // Card levels (Only if using Pixi mode)
+                const targetMini = (detail === 4 && usePixiCards) ? focusAlpha : 0;
+                const targetFull = (detail === 5 && usePixiCards) ? focusAlpha : 0;
+
+                const animateChild = (child: PIXI.Container, target: number) => {
+                    const isVisible = target > 0.01;
+
+                    // If aiming for invisible and already invisible, skip
+                    if (!isVisible && child.alpha < 0.01) {
+                        child.visible = false;
+                        return;
+                    }
+
+                    // If appearing, make visible immediately
+                    if (isVisible) child.visible = true;
+
+                    gsap.to(child, {
+                        alpha: target,
+                        duration: 0.4,
+                        overwrite: 'auto',
+                        onComplete: () => {
+                            if (target < 0.01) child.visible = false;
+                        }
+                    });
+                };
+
+                animateChild(heatDot, targetHeat);
+                animateChild(glowDot, targetGlow);
+                animateChild(badge, targetBadge);
+                animateChild(miniCard, targetMini);
+                animateChild(fullCard, targetFull);
+            });
+
+            this.updateSelectionRings(currentZoom);
+        }
+
+        private updateSelectionRings(currentZoom: number) {
+            this.nodeSprites.forEach((sprite) => {
+                const selectionRing = sprite.getChildByLabel('selectionRing') as PIXI.Graphics;
+                if (sprite === this.selectedNodeSprite || sprite === this.hoveredNodeSprite) {
+                    selectionRing.visible = true;
+                    const ringSize = this.getInterpolatedRingSize(currentZoom);
+                    selectionRing.clear();
+                    selectionRing.circle(0, 0, ringSize);
+                    selectionRing.stroke({
+                        color: sprite === this.selectedNodeSprite ? COLORS.project : COLORS.textMuted,
+                        width: 2,
+                        alpha: 0.6
+                    });
+                } else {
+                    selectionRing.visible = false;
+                }
+            });
+        }
+
+        public isNodeFocused(nodeIndex: number): boolean {
+            if (!this.selectedNodeSprite) return true;
+            return this.connectedNodes.has(nodeIndex);
+        }
+
+        private getInterpolatedRingSize(zoom: number): number {
+            const zoomPoints = [
+                { zoom: 0.1, size: 15 },
+                { zoom: 0.25, size: 25 },
+                { zoom: 0.5, size: 35 },
+                { zoom: 1.0, size: 60 },
+                { zoom: 2.0, size: 90 },
+                { zoom: 5.0, size: 120 },
+            ];
+
+            for (let i = 0; i < zoomPoints.length - 1; i++) {
+                if (zoom >= zoomPoints[i].zoom && zoom < zoomPoints[i + 1].zoom) {
+                    const t = (zoom - zoomPoints[i].zoom) / (zoomPoints[i + 1].zoom - zoomPoints[i].zoom);
+                    return zoomPoints[i].size + (zoomPoints[i + 1].size - zoomPoints[i].size) * t;
+                }
+            }
+            return zoom < zoomPoints[0].zoom ? zoomPoints[0].size : zoomPoints[zoomPoints.length - 1].size;
+        }
+    }
+approved: false
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: undone
+id: 164
