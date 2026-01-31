@@ -40,4 +40,7 @@ export interface AgentData {
   // Beam effects
   beamIntensity: number;
   beamPulsePhase: number;
+  // Idle behavior after beaming
+  lastTargetNodeId?: string | number | null;
+  idleStartTime?: number;
 }

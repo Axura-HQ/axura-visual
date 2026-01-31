@@ -123,16 +123,18 @@ export class AgentRenderer {
     renderTrails(graphics: PIXI.Graphics, agents: AgentData[]) {
         graphics.clear();
         agents.forEach(agent => {
-            if (!agent.isEntering && !agent.isExiting && agent.trail.length >= 2) {
+            // Skip trail rendering during approach phase to prevent artifacts
+            // from the sudden position change when starting to approach a target
+            if (!agent.isEntering && !agent.isExiting && !agent.isApproaching && agent.trail.length >= 2) {
                 for (let i = 0; i < agent.trail.length - 1; i++) {
                     const t1 = agent.trail[i];
                     const t2 = agent.trail[i + 1];
                     graphics.moveTo(t1.x, t1.y);
                     graphics.lineTo(t2.x, t2.y);
-                    graphics.stroke({ 
-                        color: agent.color, 
+                    graphics.stroke({
+                        color: agent.color,
                         width: 2 * (1 - i / agent.trail.length),
-                        alpha: t1.alpha * 0.3 
+                        alpha: t1.alpha * 0.3
                     });
                 }
             }

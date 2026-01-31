@@ -49,25 +49,31 @@ export class AgentLogic {
             this.handleEntrance(agent, delta);
             return;
         }
-        
+
         // Exit
         if (agent.isExiting) {
             this.handleExit(agent, delta);
             return;
         }
-        
+
         // Approach
         if (agent.isApproaching && agent.targetNodeId) {
             this.handleApproach(agent, delta, nodes);
             return;
         }
-        
+
         // Hover & Beam
         if (agent.isBeaming && agent.targetNodeId && !agent.isApproaching) {
             this.handleHover(agent, delta, time, nodes);
             return;
         }
-        
+
+        // Idle near last target (after beaming ends but no new target assigned)
+        if (agent.lastTargetNodeId && !agent.targetNodeId) {
+            this.handleIdle(agent, delta, time, nodes);
+            return;
+        }
+
         // Standard Orbit
         this.handleOrbit(agent, delta, time, nodes);
     }
@@ -123,24 +129,32 @@ export class AgentLogic {
         agent.approachProgress += delta * 16.67;
         const progress = Math.min(1, agent.approachProgress / this.config.beamApproachDuration);
         const easedProgress = 1 - Math.pow(1 - progress, 3);
-        
+
         const approachAngle = (parseInt(agent.id.split('-')[1]) || 0) * 0.8;
         const approachX = targetNode.x + Math.cos(approachAngle) * this.config.beamApproachDistance;
         const approachY = targetNode.y + Math.sin(approachAngle) * this.config.beamApproachDistance * 0.6;
-        
+
         (agent as any).approachPosition = { x: approachX, y: approachY };
-        
-        const startX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius;
-        const startY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
-        
-        agent.x = startX + (approachX - startX) * easedProgress;
-        agent.y = startY + (approachY - startY) * easedProgress;
-        
+
+        // Initialize approach start position on first frame to prevent jump
+        if (!(agent as any).approachStartPosition) {
+            (agent as any).approachStartPosition = { x: agent.x, y: agent.y };
+        }
+
+        const startPos = (agent as any).approachStartPosition;
+
+        agent.x = startPos.x + (approachX - startPos.x) * easedProgress;
+        agent.y = startPos.y + (approachY - startPos.y) * easedProgress;
+
+        // Clear trail during approach to prevent line artifacts from position jumps
+        agent.trail = [];
+
         if (progress >= 0.7) agent.isBeaming = true;
-        
+
         if (progress >= 1) {
             agent.isApproaching = false;
             (agent as any).hasReachedApproach = true;
+            (agent as any).approachStartPosition = null;
         }
     }
 
@@ -198,6 +212,35 @@ export class AgentLogic {
 
         this.updateTrail(agent);
         this.fadeBeam(agent, delta);
+    }
+
+    private handleIdle(agent: AgentData, delta: number, time: number, nodes: NodeData[]) {
+        const lastTargetNode = nodes.find(n => n.id === agent.lastTargetNodeId);
+
+        if (lastTargetNode) {
+            // Orbit around the last target node position
+            const idleAngle = time * this.config.hoverOrbitSpeed * 0.5 + (parseInt(agent.id.split('-')[1]) || 0);
+            const idleX = lastTargetNode.x + Math.cos(idleAngle) * this.config.hoverDistance * 1.5;
+            const idleY = lastTargetNode.y + Math.sin(idleAngle) * this.config.hoverDistance * 0.9;
+
+            const dx = idleX - agent.x;
+            const dy = idleY - agent.y;
+            agent.vx = dx * 0.03;
+            agent.vy = dy * 0.03;
+
+            agent.x += agent.vx * delta;
+            agent.y += agent.vy * delta;
+
+            agent.rotation += agent.rotationSpeed * delta;
+            agent.pulsePhase += 0.05 * delta;
+            agent.energy = 0.5 + Math.sin(time * 0.001 + agent.pulsePhase) * 0.15;
+
+            this.updateTrail(agent);
+            this.fadeBeam(agent, delta);
+        } else {
+            // Fallback to standard orbit if last target no longer exists
+            this.handleOrbit(agent, delta, time, nodes);
+        }
     }
 
     private updateTrail(agent: AgentData) {

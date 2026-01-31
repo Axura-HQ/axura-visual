@@ -181,6 +181,18 @@ export class AgentSystem {
 
   update(delta: number, nodes: NodeData[]) {
     this.time += delta;
+
+    // Check for idle timeout (5 minutes = 300000ms) and auto-exit
+    const now = Date.now();
+    this.agents.forEach(agent => {
+        if (agent.idleStartTime && !agent.isEntering && !agent.isExiting) {
+            const idleDuration = now - agent.idleStartTime;
+            if (idleDuration >= 300000) { // 5 minutes
+                this.exitAgent(agent);
+            }
+        }
+    });
+
     this.agents.forEach(agent => {
         this.logic.update(agent, delta, this.time, nodes);
         const sprite = this.agentSprites.get(agent.id);
@@ -190,23 +202,48 @@ export class AgentSystem {
     this.renderer.renderBeams(this.beamGraphics, this.agents, nodes, this.time);
   }
 
+  private exitAgent(agent: AgentData) {
+      agent.isExiting = true;
+      agent.exitProgress = 0;
+      (agent as any).exitStartPosition = { x: agent.x, y: agent.y };
+      (agent as any).exitEdgePosition = this.logic.getEdgePosition(agent.exitEdge);
+      // Clear idle state
+      agent.idleStartTime = undefined;
+      agent.lastTargetNodeId = undefined;
+      this.setAgentTarget(agent.id, null);
+  }
+
   // Public Control API
   setAgentTarget(agentId: string, nodeId: string | number | null) {
       const agent = this.agents.find(a => a.id === agentId);
       if (!agent || agent.isEntering || agent.isExiting) return;
+
+      // If clearing target and agent was beaming, save the last target for idle behavior
+      if (!nodeId && agent.targetNodeId && agent.isBeaming) {
+          agent.lastTargetNodeId = agent.targetNodeId;
+          agent.idleStartTime = Date.now();
+      }
+
       agent.targetNodeId = nodeId;
+
       if (nodeId) {
           agent.isApproaching = true;
           agent.approachProgress = 0;
           agent.isBeaming = false;
           agent.beamProgress = 0;
           agent.beamIntensity = 0;
+          // Clear idle state when getting a new target
+          agent.idleStartTime = undefined;
+          // Clear trail to prevent artifacts when starting approach
+          agent.trail = [];
+          (agent as any).approachStartPosition = null;
           (agent as any).hasReachedApproach = false;
       } else {
           agent.isApproaching = false;
           agent.isBeaming = false;
           agent.beamProgress = 0;
           agent.beamIntensity = 0;
+          (agent as any).approachStartPosition = null;
       }
   }
 
@@ -226,13 +263,7 @@ export class AgentSystem {
 
   exitRandomAgents(count: number = 3) {
       const available = this.agents.filter(a => !a.isEntering && !a.isExiting).sort(() => Math.random() - 0.5);
-      available.slice(0, count).forEach(a => {
-          a.isExiting = true;
-          a.exitProgress = 0;
-          (a as any).exitStartPosition = { x: a.x, y: a.y };
-          (a as any).exitEdgePosition = this.logic.getEdgePosition(a.exitEdge);
-          this.setAgentTarget(a.id, null);
-      });
+      available.slice(0, count).forEach(a => this.exitAgent(a));
   }
 
   exitAllAgents() {
