@@ -123,19 +123,41 @@ export class AgentRenderer {
     renderTrails(graphics: PIXI.Graphics, agents: AgentData[]) {
         graphics.clear();
         agents.forEach(agent => {
-            // Skip trail rendering during approach phase to prevent artifacts
-            // from the sudden position change when starting to approach a target
-            if (!agent.isEntering && !agent.isExiting && !agent.isApproaching && agent.trail.length >= 2) {
-                for (let i = 0; i < agent.trail.length - 1; i++) {
+            // Render trails for all states including entrance/exit for comet effect
+            // Skip only during approach phase to prevent artifacts
+            if (!agent.isApproaching && agent.trail.length >= 2) {
+                const isWarping = agent.isEntering || agent.isExiting;
+                const trailLength = agent.trail.length;
+
+                for (let i = 0; i < trailLength - 1; i++) {
                     const t1 = agent.trail[i];
                     const t2 = agent.trail[i + 1];
                     graphics.moveTo(t1.x, t1.y);
                     graphics.lineTo(t2.x, t2.y);
+
+                    // Comet effect: longer, more visible trails during warp
+                    const progress = i / trailLength;
+                    const baseWidth = isWarping ? 6 : 2;
+                    const baseAlpha = isWarping ? 0.6 : 0.3;
+                    const width = baseWidth * (1 - progress * 0.8);
+                    const alpha = baseAlpha * t1.alpha * (1 - progress * 0.5);
+
                     graphics.stroke({
                         color: agent.color,
-                        width: 2 * (1 - i / agent.trail.length),
-                        alpha: t1.alpha * 0.3
+                        width: width,
+                        alpha: alpha
                     });
+                }
+
+                // Add glow effect for comet tail during warp
+                if (isWarping && trailLength >= 3) {
+                    for (let i = 2; i < trailLength; i += 2) {
+                        const t = agent.trail[i];
+                        const progress = i / trailLength;
+                        const size = 4 * (1 - progress);
+                        graphics.circle(t.x, t.y, size);
+                        graphics.fill({ color: agent.color, alpha: 0.2 * (1 - progress) });
+                    }
                 }
             }
         });

@@ -18,6 +18,7 @@ export interface AgentLogicConfig {
     hoverDistance: number;
     hoverOrbitSpeed: number;
     trailLength: number;
+    warpTrailLength: number; // Longer trails for entrance/exit comet effect
     beamEnabled: boolean;
     beamIntensity: number;
     beamPulseSpeed: number;
@@ -81,17 +82,36 @@ export class AgentLogic {
     private handleEntrance(agent: AgentData, delta: number) {
         agent.entranceProgress += delta * 16.67;
         const progress = Math.min(1, agent.entranceProgress / this.config.entranceDuration);
-        
+
+        // Easing for more fluid movement - ease out cubic
+        const easedProgress = 1 - Math.pow(1 - progress, 3);
+
         const targetX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius;
         const targetY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
-        
+
         const edgePos = (agent as any).entranceEdgePosition || { x: agent.x, y: agent.y };
+
+        // Add some curve to the entrance path for more fleet-like movement
+        const midOffsetX = Math.sin(progress * Math.PI) * 50 * Math.cos(agent.orbitAngle);
+        const midOffsetY = Math.sin(progress * Math.PI) * 30 * Math.sin(agent.orbitAngle);
+
         const dx = targetX - edgePos.x;
         const dy = targetY - edgePos.y;
-        
-        agent.x = edgePos.x + dx * progress;
-        agent.y = edgePos.y + dy * progress;
-        
+
+        agent.x = edgePos.x + dx * easedProgress + midOffsetX;
+        agent.y = edgePos.y + dy * easedProgress + midOffsetY;
+
+        // Fleet formation rotation - face movement direction
+        const moveAngle = Math.atan2(dy, dx);
+        agent.rotation = moveAngle + Math.PI / 2;
+
+        // Add velocity for trail effect
+        agent.vx = (dx / this.config.entranceDuration) * 16.67;
+        agent.vy = (dy / this.config.entranceDuration) * 16.67;
+
+        // Update trail for comet effect during entrance
+        this.updateTrail(agent);
+
         if (progress >= 1) {
             agent.isEntering = false;
             (agent as any).entranceEdgePosition = null;
@@ -101,16 +121,34 @@ export class AgentLogic {
     private handleExit(agent: AgentData, delta: number) {
         agent.exitProgress += delta * 16.67;
         const progress = Math.min(1, agent.exitProgress / this.config.exitDuration);
-        
+
+        // Easing for more fluid movement - ease in cubic
+        const easedProgress = progress * progress * progress;
+
         const edgePos = (agent as any).exitEdgePosition || this.getEdgePosition(agent.exitEdge);
         const startPos = (agent as any).exitStartPosition || { x: agent.x, y: agent.y };
-        
+
+        // Add some curve to the exit path for more fleet-like movement
+        const midOffsetX = Math.sin(progress * Math.PI) * 40 * Math.cos(agent.orbitAngle + Math.PI);
+        const midOffsetY = Math.sin(progress * Math.PI) * 25 * Math.sin(agent.orbitAngle + Math.PI);
+
         const dx = edgePos.x - startPos.x;
         const dy = edgePos.y - startPos.y;
-        
-        agent.x = startPos.x + dx * progress;
-        agent.y = startPos.y + dy * progress;
-        
+
+        agent.x = startPos.x + dx * easedProgress + midOffsetX;
+        agent.y = startPos.y + dy * easedProgress + midOffsetY;
+
+        // Fleet formation rotation - face movement direction
+        const moveAngle = Math.atan2(dy, dx);
+        agent.rotation = moveAngle + Math.PI / 2;
+
+        // Add velocity for trail effect
+        agent.vx = (dx / this.config.exitDuration) * 16.67;
+        agent.vy = (dy / this.config.exitDuration) * 16.67;
+
+        // Update trail for comet effect during exit
+        this.updateTrail(agent);
+
         if (progress >= 1) {
             agent.isExiting = false;
             agent.exitProgress = 0;
@@ -245,9 +283,15 @@ export class AgentLogic {
 
     private updateTrail(agent: AgentData) {
         agent.trail.unshift({ x: agent.x, y: agent.y, alpha: 1 });
-        if (agent.trail.length > this.config.trailLength) {
+
+        // Use longer trail length during warp (entrance/exit) for comet effect
+        const isWarping = agent.isEntering || agent.isExiting;
+        const maxTrailLength = isWarping ? this.config.warpTrailLength : this.config.trailLength;
+
+        while (agent.trail.length > maxTrailLength) {
             agent.trail.pop();
         }
+
         agent.trail.forEach((t, i) => {
             t.alpha = 1 - (i / agent.trail.length);
         });
