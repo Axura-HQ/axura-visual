@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sliders, X, RotateCcw, ChevronRight, Zap, Cpu, Move, Bot } from 'lucide-react';
+import { Sliders, X, RotateCcw, ChevronRight, Zap, Cpu, Move, Bot, Target, ZapOff, LogOut, LogOut as LogOutAll } from 'lucide-react';
 import { PhysicsConfig, GroupingField, RenderMode, BackgroundConfig, CameraConfig } from '../../types';
 import { PhysicsSlider } from './PhysicsSlider';
 import { useGraphStore } from '../../store/graphStore';
@@ -25,7 +25,11 @@ export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
         cardScale, setCardScale,
         backgroundConfig, setBackgroundConfig,
         cameraConfig, setCameraConfig,
-        agentConfig, setAgentConfig
+        agentConfig, setAgentConfig,
+        assignRandomTargets,
+        clearAllTargets,
+        exitRandomAgents,
+        exitAllAgents
     } = useGraphStore(state => ({
         cardScale: state.cardScale,
         setCardScale: state.setCardScale,
@@ -34,7 +38,11 @@ export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
         cameraConfig: state.cameraConfig,
         setCameraConfig: state.setCameraConfig,
         agentConfig: state.agentConfig,
-        setAgentConfig: state.setAgentConfig
+        setAgentConfig: state.setAgentConfig,
+        assignRandomTargets: state.assignRandomTargets,
+        clearAllTargets: state.clearAllTargets,
+        exitRandomAgents: state.exitRandomAgents,
+        exitAllAgents: state.exitAllAgents
     }));
     return (
         <div
@@ -164,6 +172,41 @@ export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
                                     min={0} max={2.0} step={0.1}
                                     onChange={(v) => setAgentConfig({ avoidanceStrength: v })}
                                 />
+                                
+                                {/* Demo Controls */}
+                                <div className="pt-2 border-t border-white/10 space-y-2">
+                                    <div className="text-[10px] uppercase font-bold text-gray-500 tracking-widest mb-2">Demo Controls</div>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <button
+                                            onClick={assignRandomTargets}
+                                            className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-purple-600/20 border border-purple-500/30 text-purple-300 hover:bg-purple-600/30 hover:border-purple-500/50 transition-all text-[10px] font-medium"
+                                        >
+                                            <Target size={11} />
+                                            Assign Targets
+                                        </button>
+                                        <button
+                                            onClick={clearAllTargets}
+                                            className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-red-600/20 border border-red-500/30 text-red-300 hover:bg-red-600/30 hover:border-red-500/50 transition-all text-[10px] font-medium"
+                                        >
+                                            <ZapOff size={11} />
+                                            Clear Beams
+                                        </button>
+                                        <button
+                                            onClick={() => exitRandomAgents(3)}
+                                            className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-amber-600/20 border border-amber-500/30 text-amber-300 hover:bg-amber-600/30 hover:border-amber-500/50 transition-all text-[10px] font-medium"
+                                        >
+                                            <LogOut size={11} />
+                                            Exit 3
+                                        </button>
+                                        <button
+                                            onClick={exitAllAgents}
+                                            className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-orange-600/20 border border-orange-500/30 text-orange-300 hover:bg-orange-600/30 hover:border-orange-500/50 transition-all text-[10px] font-medium"
+                                        >
+                                            <LogOutAll size={11} />
+                                            Exit All
+                                        </button>
+                                    </div>
+                                </div>
                             </>
                         )}
                     </div>

@@ -59,6 +59,12 @@ interface GraphState {
   agentConfig: AgentConfig;
   setAgentConfig: (config: Partial<AgentConfig>) => void;
 
+  // Agent Demo Actions
+  assignRandomTargets: () => void;
+  clearAllTargets: () => void;
+  exitRandomAgents: (count?: number) => void;
+  exitAllAgents: () => void;
+
   // Engine Actions (Proxies)
   zoomIn: () => void;
   zoomOut: () => void;
@@ -216,6 +222,39 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   setAgentConfig: (config) => {
     set((state) => ({ agentConfig: { ...state.agentConfig, ...config } }));
     withEngine(get, (e) => e.updateAgentConfig(get().agentConfig));
+  },
+
+  // Agent Demo Actions
+  assignRandomTargets: () => {
+    withEngine(get, (e) => {
+      if (e.agentSystem) {
+        e.agentSystem.setRandomTargets(e.data.nodes);
+      }
+    });
+  },
+
+  clearAllTargets: () => {
+    withEngine(get, (e) => {
+      if (e.agentSystem) {
+        e.agentSystem.clearAllTargets();
+      }
+    });
+  },
+
+  exitRandomAgents: (count = 3) => {
+    withEngine(get, (e) => {
+      if (e.agentSystem) {
+        e.agentSystem.exitRandomAgents(count);
+      }
+    });
+  },
+
+  exitAllAgents: () => {
+    withEngine(get, (e) => {
+      if (e.agentSystem) {
+        e.agentSystem.exitAllAgents();
+      }
+    });
   },
 
   zoomIn: () => withEngine(get, (e) => e.zoomIn()),
