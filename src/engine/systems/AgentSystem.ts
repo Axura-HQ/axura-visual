@@ -37,6 +37,13 @@ export interface AgentData {
   // Collision avoidance
   avoidanceVector: { x: number; y: number };
   avoidanceStrength: number;
+  // Target approach behavior
+  isApproaching: boolean;
+  approachProgress: number;
+  approachOffset: { x: number; y: number };
+  // Beam effects
+  beamIntensity: number;
+  beamPulsePhase: number;
 }
 
 export class AgentSystem {
@@ -62,7 +69,9 @@ export class AgentSystem {
       human: 0x38bdf8, // Cyan blue
       ai: 0xa855f7,    // Purple
       beamHuman: 0x7dd3fc,
-      beamAI: 0xd8b4fe
+      beamAI: 0xd8b4fe,
+      beamCore: 0xffffff,
+      impactGlow: 0xffd700
     },
     glowIntensity: 1.5,
     trailLength: 8,
@@ -78,7 +87,15 @@ export class AgentSystem {
     // Edge entrance/exit
     entranceDuration: 2000, // ms
     exitDuration: 1500, // ms
-    edgeMargin: 100
+    edgeMargin: 100,
+    // Beam effects
+    beamApproachDistance: 150, // Distance from node to stop before beaming
+    beamApproachDuration: 1500, // ms
+    beamPulseSpeed: 0.008,
+    beamWidthBase: 4,
+    beamCoreWidth: 1.5,
+    impactRippleSpeed: 0.02,
+    impactRippleCount: 3
   };
 
   // Time tracking
@@ -180,7 +197,14 @@ export class AgentSystem {
         exitEdge: 'right',
         // Collision avoidance
         avoidanceVector: { x: 0, y: 0 },
-        avoidanceStrength: 0
+        avoidanceStrength: 0,
+        // Target approach behavior
+        isApproaching: false,
+        approachProgress: 0,
+        approachOffset: { x: 0, y: 0 },
+        // Beam effects
+        beamIntensity: 0,
+        beamPulsePhase: Math.random() * Math.PI * 2
       };
 
       this.agents.push(agent);
@@ -413,6 +437,46 @@ export class AgentSystem {
       return; // Skip normal movement during exit
     }
     
+    // Handle approach to target node
+    if (agent.isApproaching && agent.targetNodeId) {
+      const targetNode = nodes.find(n => n.id === agent.targetNodeId);
+      if (targetNode) {
+        agent.approachProgress += delta * 16.67;
+        const progress = Math.min(1, agent.approachProgress / this.config.beamApproachDuration);
+        
+        // Easing function for smooth approach
+        const easedProgress = 1 - Math.pow(1 - progress, 2);
+        
+        // Calculate approach position (at beamApproachDistance from node)
+        const angle = Math.atan2(agent.y - targetNode.y, agent.x - targetNode.x);
+        const approachX = targetNode.x + Math.cos(angle) * this.config.beamApproachDistance;
+        const approachY = targetNode.y + Math.sin(angle) * this.config.beamApproachDistance;
+        
+        // Add some orbital movement around the approach position
+        const orbitAngle = this.time * 0.002 + agent.floatOffset;
+        const orbitRadius = 20 * (1 - easedProgress);
+        const orbitX = Math.cos(orbitAngle) * orbitRadius;
+        const orbitY = Math.sin(orbitAngle) * orbitRadius;
+        
+        // Interpolate from current position to approach position
+        const startX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius;
+        const startY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
+        
+        agent.x = startX + (approachX - startX) * easedProgress + orbitX;
+        agent.y = startY + (approachY - startY) * easedProgress + orbitY;
+        
+        // Start beaming when close enough
+        if (progress >= 0.8) {
+          agent.isBeaming = true;
+        }
+        
+        if (progress >= 1) {
+          agent.isApproaching = false;
+        }
+      }
+      return; // Skip normal movement during approach
+    }
+    
     // Normal orbital movement
     agent.orbitAngle += agent.orbitSpeed * this.config.speedMultiplier * delta;
     
@@ -460,8 +524,11 @@ export class AgentSystem {
     // Update beam progress if beaming
     if (agent.isBeaming && agent.targetNodeId) {
       agent.beamProgress = Math.min(1, agent.beamProgress + 0.02 * delta);
+      agent.beamIntensity = Math.min(1, agent.beamIntensity + 0.03 * delta);
+      agent.beamPulsePhase += this.config.beamPulseSpeed * delta;
     } else {
       agent.beamProgress = Math.max(0, agent.beamProgress - 0.05 * delta);
+      agent.beamIntensity = Math.max(0, agent.beamIntensity - 0.05 * delta);
       if (agent.beamProgress <= 0) {
         agent.isBeaming = false;
       }
@@ -566,35 +633,109 @@ export class AgentSystem {
       
       const beamColor = agent.type === 'human' ? this.config.colors.beamHuman : this.config.colors.beamAI;
       const progress = agent.beamProgress;
+      const intensity = agent.beamIntensity;
+      const pulse = Math.sin(agent.beamPulsePhase) * 0.3 + 0.7;
       
       // Calculate beam end point based on progress
       const endX = agent.x + (targetNode.x - agent.x) * progress;
       const endY = agent.y + (targetNode.y - agent.y) * progress;
       
-      // Main beam
+      // Calculate beam direction
+      const dx = targetNode.x - agent.x;
+      const dy = targetNode.y - agent.y;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      const angle = Math.atan2(dy, dx);
+      
+      // Outer glow beam (wide, soft)
+      const glowWidth = this.config.beamWidthBase * 4 * intensity * pulse;
       this.beamGraphics.moveTo(agent.x, agent.y);
       this.beamGraphics.lineTo(endX, endY);
       this.beamGraphics.stroke({
         color: beamColor,
-        width: 3 * progress,
-        alpha: 0.8 * progress
+        width: glowWidth,
+        alpha: 0.15 * intensity * pulse
       });
       
-      // Core beam (brighter)
+      // Middle glow beam
+      const midWidth = this.config.beamWidthBase * 2 * intensity * pulse;
       this.beamGraphics.moveTo(agent.x, agent.y);
       this.beamGraphics.lineTo(endX, endY);
       this.beamGraphics.stroke({
-        color: 0xffffff,
-        width: 1 * progress,
-        alpha: progress
+        color: beamColor,
+        width: midWidth,
+        alpha: 0.4 * intensity * pulse
       });
       
-      // Impact glow at beam end
-      if (progress > 0.8) {
-        const impactSize = 15 * (progress - 0.8) * 5;
-        this.beamGraphics.circle(endX, endY, impactSize);
-        this.beamGraphics.fill({ color: beamColor, alpha: 0.5 * (progress - 0.8) * 5 });
+      // Main beam (bright, sharp)
+      const mainWidth = this.config.beamWidthBase * intensity * pulse;
+      this.beamGraphics.moveTo(agent.x, agent.y);
+      this.beamGraphics.lineTo(endX, endY);
+      this.beamGraphics.stroke({
+        color: beamColor,
+        width: mainWidth,
+        alpha: 0.8 * intensity * pulse
+      });
+      
+      // Core beam (white, very bright)
+      const coreWidth = this.config.beamCoreWidth * intensity * pulse;
+      this.beamGraphics.moveTo(agent.x, agent.y);
+      this.beamGraphics.lineTo(endX, endY);
+      this.beamGraphics.stroke({
+        color: this.config.colors.beamCore,
+        width: coreWidth,
+        alpha: intensity * pulse
+      });
+      
+      // Energy particles along the beam
+      const particleCount = Math.floor(distance / 50);
+      for (let i = 0; i < particleCount; i++) {
+        const t = (i / particleCount + this.time * 0.002) % 1;
+        const px = agent.x + dx * t;
+        const py = agent.y + dy * t;
+        const particleSize = 2 + Math.sin(this.time * 0.01 + i) * 1;
+        
+        this.beamGraphics.circle(px, py, particleSize * intensity);
+        this.beamGraphics.fill({ color: this.config.colors.beamCore, alpha: 0.6 * intensity * pulse });
       }
+      
+      // Impact glow at beam end (node)
+      if (progress > 0.5) {
+        const impactProgress = (progress - 0.5) * 2;
+        const impactSize = 25 * impactProgress * intensity * pulse;
+        
+        // Outer impact glow
+        this.beamGraphics.circle(targetNode.x, targetNode.y, impactSize * 1.5);
+        this.beamGraphics.fill({ color: beamColor, alpha: 0.2 * impactProgress * intensity });
+        
+        // Inner impact glow
+        this.beamGraphics.circle(targetNode.x, targetNode.y, impactSize);
+        this.beamGraphics.fill({ color: beamColor, alpha: 0.4 * impactProgress * intensity });
+        
+        // Core impact
+        this.beamGraphics.circle(targetNode.x, targetNode.y, impactSize * 0.5);
+        this.beamGraphics.fill({ color: this.config.colors.beamCore, alpha: 0.8 * impactProgress * intensity });
+        
+        // Impact ripples
+        for (let i = 0; i < this.config.impactRippleCount; i++) {
+          const ripplePhase = (this.time * this.config.impactRippleSpeed + i / this.config.impactRippleCount) % 1;
+          const rippleSize = impactSize * (0.5 + ripplePhase * 1.5);
+          const rippleAlpha = (1 - ripplePhase) * 0.5 * impactProgress * intensity;
+          
+          this.beamGraphics.circle(targetNode.x, targetNode.y, rippleSize);
+          this.beamGraphics.stroke({
+            color: beamColor,
+            width: 2,
+            alpha: rippleAlpha
+          });
+        }
+      }
+      
+      // Beam source glow at agent position
+      const sourceSize = 15 * intensity * pulse;
+      this.beamGraphics.circle(agent.x, agent.y, sourceSize * 1.5);
+      this.beamGraphics.fill({ color: beamColor, alpha: 0.3 * intensity });
+      this.beamGraphics.circle(agent.x, agent.y, sourceSize);
+      this.beamGraphics.fill({ color: this.config.colors.beamCore, alpha: 0.6 * intensity });
     });
   }
 
@@ -604,9 +745,20 @@ export class AgentSystem {
     if (!agent) return;
     
     agent.targetNodeId = nodeId;
-    agent.isBeaming = nodeId !== null;
+    
     if (nodeId) {
+      // Start approaching the target node
+      agent.isApproaching = true;
+      agent.approachProgress = 0;
+      agent.isBeaming = false;
       agent.beamProgress = 0;
+      agent.beamIntensity = 0;
+    } else {
+      // Clear target
+      agent.isApproaching = false;
+      agent.isBeaming = false;
+      agent.beamProgress = 0;
+      agent.beamIntensity = 0;
     }
   }
 
@@ -655,9 +807,12 @@ export class AgentSystem {
     agent.exitProgress = 0;
     agent.exitEdge = edge || ['top', 'bottom', 'left', 'right'][Math.floor(Math.random() * 4)] as any;
     
-    // Clear any active beam
+    // Clear any active beam and approach
+    agent.isApproaching = false;
     agent.isBeaming = false;
     agent.targetNodeId = null;
+    agent.beamProgress = 0;
+    agent.beamIntensity = 0;
   }
 
   exitRandomAgents(count: number = 3) {
