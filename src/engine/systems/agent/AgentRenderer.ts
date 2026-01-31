@@ -1,5 +1,4 @@
 import * as PIXI from 'pixi.js';
-import gsap from 'gsap';
 import { AgentData } from '../../../types/agent';
 import { NodeData } from '../../../types';
 
@@ -83,19 +82,22 @@ export class AgentRenderer {
     }
 
     updateVisual(agent: AgentData, sprite: PIXI.Container, time: number) {
-        const currentScale = (agent.isBeaming ? 1.2 : 1) * this.config.sizeMultiplier;
+        // Calculate base scale with hover/selection effects
+        let targetScale = (agent.isBeaming ? 1.2 : 1) * this.config.sizeMultiplier;
+        if (agent.isHovered) targetScale *= 1.3;
+        if (agent.isSelected) targetScale *= 1.5;
 
         if (agent.isEntering) {
             const progress = Math.min(1, agent.entranceProgress / this.config.entranceDuration);
             sprite.alpha = Math.min(1, progress * 3);
-            sprite.scale.set(currentScale * Math.min(1, progress * 2));
+            sprite.scale.set(targetScale * Math.min(1, progress * 2));
         } else if (agent.isExiting) {
             const progress = Math.min(1, agent.exitProgress / this.config.exitDuration);
             sprite.alpha = Math.max(0, 1 - progress * 1.5);
-            sprite.scale.set(currentScale * (1 - progress * 0.5));
+            sprite.scale.set(targetScale * (1 - progress * 0.5));
         } else {
-            sprite.scale.x += (currentScale - sprite.scale.x) * 0.1;
-            sprite.scale.y += (currentScale - sprite.scale.y) * 0.1;
+            sprite.scale.x += (targetScale - sprite.scale.x) * 0.1;
+            sprite.scale.y += (targetScale - sprite.scale.y) * 0.1;
             sprite.alpha += (1 - sprite.alpha) * 0.1;
             sprite.rotation += (agent.rotation - sprite.rotation) * 0.1;
         }
@@ -105,18 +107,52 @@ export class AgentRenderer {
 
         const halo = sprite.getChildByName('halo') as PIXI.Graphics;
         if (halo) {
-            halo.scale.set(1 + Math.sin(agent.pulsePhase) * 0.1);
-            halo.alpha = agent.energy * 0.5;
+            // Enhanced halo for hover/selection
+            const baseHaloScale = 1 + Math.sin(agent.pulsePhase) * 0.1;
+            const hoverMultiplier = agent.isHovered ? 1.5 : 1;
+            const selectMultiplier = agent.isSelected ? 2 : 1;
+            halo.scale.set(baseHaloScale * hoverMultiplier * selectMultiplier);
+            halo.alpha = agent.energy * (agent.isHovered || agent.isSelected ? 0.8 : 0.5);
+            
+            // Change halo color for selection
+            if (agent.isSelected) {
+                halo.clear();
+                halo.circle(0, 0, agent.size * 3);
+                halo.fill({ color: 0xffd700, alpha: 0.3 }); // Gold glow for selected
+                const blur = new PIXI.BlurFilter();
+                blur.strength = 12;
+                halo.filters = [blur];
+            } else if (agent.isHovered) {
+                halo.clear();
+                halo.circle(0, 0, agent.size * 3);
+                halo.fill({ color: agent.color, alpha: 0.4 });
+                const blur = new PIXI.BlurFilter();
+                blur.strength = 10;
+                halo.filters = [blur];
+            }
         }
 
         const ring = sprite.getChildByName('ring') as PIXI.Graphics;
         if (ring) {
             ring.rotation = -time * 0.001;
+            // Make ring more visible on hover/selection
+            ring.alpha = agent.isHovered ? 0.8 : (agent.isSelected ? 1 : 0.4);
         }
 
         const core = sprite.getChildByName('core') as PIXI.Graphics;
         if (core) {
             core.alpha = 0.7 + agent.energy * 0.3;
+            // Brighten core on hover/selection
+            if (agent.isHovered || agent.isSelected) {
+                core.alpha = 1;
+            }
+        }
+
+        const label = sprite.getChildByName('label') as PIXI.Text;
+        if (label) {
+            // Show label on hover or selection
+            const targetLabelAlpha = (agent.isHovered || agent.isSelected) ? 1 : 0;
+            label.alpha += (targetLabelAlpha - label.alpha) * 0.2;
         }
     }
 

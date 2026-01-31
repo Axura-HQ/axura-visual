@@ -43,4 +43,7 @@ export interface AgentData {
   // Idle behavior after beaming
   lastTargetNodeId?: string | number | null;
   idleStartTime?: number;
+  // Interaction state
+  isHovered: boolean;
+  isSelected: boolean;
 }

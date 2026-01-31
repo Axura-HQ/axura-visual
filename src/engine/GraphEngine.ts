@@ -81,7 +81,8 @@ export class GraphEngine {
         this.inputSystem = new InputSystem(
             this.app,
             this.cameraSystem,
-            this.hitTestNode.bind(this)
+            this.hitTestNode.bind(this),
+            this.hitTestAgent.bind(this)
         );
         this.inputSystem.updateConfig(this.cameraConfig);
 
@@ -492,6 +493,10 @@ export class GraphEngine {
             this.graphData.nodes,
             this.graphData.edges
         );
+    }
+
+    hitTestAgent(x: number, y: number): string | null {
+        return this.agentSystem.hitTestAgent(x, y);
     }
 
     zoomIn() { this.cameraSystem.zoomIn(); }

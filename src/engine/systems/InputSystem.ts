@@ -8,10 +8,15 @@ export interface HitTestCallback {
     (x: number, y: number): string | number | null;
 }
 
+export interface HitTestAgentCallback {
+    (x: number, y: number): string | null;
+}
+
 export class InputSystem {
     private app: PIXI.Application;
     private camera: CameraSystem;
     private hitTestNode: HitTestCallback;
+    private hitTestAgent: HitTestAgentCallback | null = null;
 
     private config: CameraConfig = DEFAULT_CAMERA_CONFIG;
     
@@ -36,6 +41,8 @@ export class InputSystem {
     
     // Hit Testing State
     private pressedNodeId: string | number | null = null;
+    private pressedAgentId: string | null = null;
+    private hoveredAgentId: string | null = null;
 
     // Pinch State
     private pinchStartDist = 0;
@@ -51,10 +58,15 @@ export class InputSystem {
     // Keyboard State
     private pressedKeys = new Set<string>();
 
-    constructor(app: PIXI.Application, camera: CameraSystem, hitTestNode: HitTestCallback) {
+    constructor(app: PIXI.Application, camera: CameraSystem, hitTestNode: HitTestCallback, hitTestAgent?: HitTestAgentCallback) {
         this.app = app;
         this.camera = camera;
         this.hitTestNode = hitTestNode;
+        this.hitTestAgent = hitTestAgent || null;
+    }
+
+    setAgentHitTest(hitTestAgent: HitTestAgentCallback) {
+        this.hitTestAgent = hitTestAgent;
     }
 
     updateConfig(config: CameraConfig) {
@@ -91,6 +103,24 @@ export class InputSystem {
                 const rect = canvas.getBoundingClientRect();
                 this.lastMouseX = e.clientX - rect.left;
                 this.lastMouseY = e.clientY - rect.top;
+                
+                // Handle agent hover when not dragging
+                if (!this.isDragging && this.hitTestAgent) {
+                    const x = e.clientX - rect.left;
+                    const y = e.clientY - rect.top;
+                    const hoveredAgentId = this.hitTestAgent(x, y);
+                    
+                    if (hoveredAgentId !== this.hoveredAgentId) {
+                        this.hoveredAgentId = hoveredAgentId;
+                        // Update store with hovered agent
+                        const store = useGraphStore.getState();
+                        if (store.engine && store.engine.agentSystem) {
+                            store.engine.agentSystem.setAgentHovered(hoveredAgentId);
+                        }
+                        // Change cursor if hovering an agent
+                        this.app.canvas.style.cursor = hoveredAgentId ? 'pointer' : 'grab';
+                    }
+                }
             }
 
             if (!this.activePointers.has(e.pointerId)) return;
@@ -149,6 +179,10 @@ export class InputSystem {
             const p = this.activePointers.values().next().value;
             if (p) {
                 this.pressedNodeId = this.hitTestNode(p.x, p.y);
+                // Also check for agent hit if no node was pressed
+                if (this.hitTestAgent && !this.pressedNodeId) {
+                    this.pressedAgentId = this.hitTestAgent(p.x, p.y);
+                }
             }
         }
 
@@ -270,6 +304,7 @@ export class InputSystem {
         }
 
         const currentSelected = useGraphStore.getState().selectedNodeId;
+        const store = useGraphStore.getState();
 
         if (targetId !== null) {
             if (currentSelected !== targetId) {
@@ -279,6 +314,23 @@ export class InputSystem {
             }
         } else if (currentSelected !== null) {
             useGraphStore.getState().setSelectedNode(null);
+        }
+        
+        // Handle agent selection
+        if (this.hitTestAgent) {
+            const agentId = this.pressedAgentId || this.hitTestAgent(x, y);
+            if (store.engine && store.engine.agentSystem) {
+                const currentSelectedAgent = store.engine.agentSystem.getSelectedAgent();
+                if (agentId) {
+                    if (currentSelectedAgent?.id !== agentId) {
+                        store.engine.agentSystem.setAgentSelected(agentId);
+                    } else {
+                        store.engine.agentSystem.setAgentSelected(null);
+                    }
+                } else if (currentSelectedAgent) {
+                    store.engine.agentSystem.setAgentSelected(null);
+                }
+            }
         }
     }
 

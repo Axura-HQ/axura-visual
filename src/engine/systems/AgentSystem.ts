@@ -170,7 +170,9 @@ export class AgentSystem {
         approachProgress: 0,
         approachOffset: { x: 0, y: 0 },
         beamIntensity: 0,
-        beamPulsePhase: Math.random() * Math.PI * 2
+        beamPulsePhase: Math.random() * Math.PI * 2,
+        isHovered: false,
+        isSelected: false
       };
 
       (agent as any).entranceEdgePosition = edgePos;
@@ -268,7 +270,53 @@ export class AgentSystem {
   }
 
   exitAllAgents() {
-      this.exitRandomAgents(this.agents.length);
+    this.exitRandomAgents(this.agents.length);
+  }
+
+  // Agent interaction methods
+  hitTestAgent(screenX: number, screenY: number): string | null {
+    // Convert screen coordinates to world coordinates using the container's world transform
+    const worldTransform = this.container.worldTransform;
+    const worldX = (screenX - worldTransform.tx) / worldTransform.a;
+    const worldY = (screenY - worldTransform.ty) / worldTransform.d;
+    
+    // Find the closest agent within hit radius
+    const hitRadius = 30; // Slightly larger than visual size for better UX
+    let closestAgent: AgentData | null = null;
+    let closestDist = Infinity;
+    
+    for (const agent of this.agents) {
+      const dx = agent.x - worldX;
+      const dy = agent.y - worldY;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      
+      if (dist < hitRadius && dist < closestDist) {
+        closestDist = dist;
+        closestAgent = agent;
+      }
+    }
+    
+    return closestAgent ? closestAgent.id : null;
+  }
+
+  setAgentHovered(agentId: string | null) {
+    this.agents.forEach(agent => {
+      agent.isHovered = agent.id === agentId;
+    });
+  }
+
+  setAgentSelected(agentId: string | null) {
+    this.agents.forEach(agent => {
+      agent.isSelected = agent.id === agentId;
+    });
+  }
+
+  getHoveredAgent(): AgentData | null {
+    return this.agents.find(a => a.isHovered) || null;
+  }
+
+  getSelectedAgent(): AgentData | null {
+    return this.agents.find(a => a.isSelected) || null;
   }
 
   destroy() {
