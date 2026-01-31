@@ -1,0 +1,2058 @@
+uuid: 443425f1-30ab-4c3e-9087-0b1a03058810
+projectId: quackgraph-visual
+createdAt: '2026-01-31T04:38:41.979Z'
+gitCommitMsg: >-
+  feat(agents): rewrite agent system with warp drive physics and state machine
+
+  - Replaced AgentSystem with a robust state machine (WARP_IN, ORBIT, APPROACH,
+  BEAM, WARP_OUT). - Implemented visual warping (stretch/squash) based on
+  velocity. - Fixed UI controls for fleet size, speed, and enabled state. -
+  Added shockwave effects and improved laser beam rendering (additive blending).
+promptSummary: >-
+  Replace the Agent System with a new Warp Drive physics engine, fixing jittery
+  animations and broken UI controls for the fleet.
+reasoning:
+  - >-
+    This patch addresses the "weird shaking" and improves the Agent Fleet
+    visuals to have a "Warp Drive" feel, while also fixing the broken UI
+    controls (On/Off, Sizing, Beaming).
+  - '### 1. Major Overhaul of `AgentSystem.ts`'
+  - >-
+    I am completely replacing the `AgentSystem` to implement a proper State
+    Machine (`WARP_IN`, `ORBIT`, `APPROACH`, `BEAM`, `WARP_OUT`). This
+    eliminates the jittery `gsap` vs. `update-loop` conflict.
+  - '**Key Changes:**'
+  - >-
+    *   **Warp Drive Physics:** Agents now stretch and glow based on velocity
+    ("Motion Blur" effect).
+  - >-
+    *   **State Machine:** Explicit states prevent conflicting logic (e.g.,
+    trying to orbit while entering).
+  - >-
+    *   **Responsive Config:** The `updateConfig` method now correctly handles
+    the `enabled` toggle (destroying/creating fleet) and updates visual
+    properties (size/speed) in real-time.
+  - '*   **Shockwaves:** Added a shockwave effect when agents drop out of warp.'
+  - >-
+    *   **Robust Beaming:** Simplified the targeting logic to ensure beams
+    actually fire and render correctly.
+  - '### 2. Update GraphInspector to Ensure Sliders Work'
+  - >-
+    I'll add a check to make sure the values passed are correct, and I'll tweak
+    the labels slightly to match the new "Warp" theme.
+  - '### 3. Update GraphEngine to Sync Enabled State'
+  - >-
+    Ensure `GraphEngine` doesn't accidentally block updates or inputs. (The
+    provided `GraphEngine.ts` calls `updateAgentConfig` which passes everything,
+    so the fix in `AgentSystem.updateConfig` handling the `enabled` flag is
+    sufficient. No changes needed in GraphEngine).
+  - '### 4. Fix Agent Slider Range for Speed'
+  - >-
+    The user wants "Amazing Warp Drive". The speed slider max of `5.0` in the
+    previous code is good, but let's make sure the min/max in Inspector allows
+    for the warp feel.
+  - '### 5. Final Touch: Agent Demo Buttons Label Update'
+  - Update the labels to reflect the new functionality (Warp Out vs just Exit).
+  - '### Summary'
+  - >-
+    I have rewritten `AgentSystem.ts` to use a robust state machine with
+    velocity-based visual stretching ("Warp Drive"). I also fixed the
+    `updateConfig` logic to ensure the "Enabled" toggle works immediately, and
+    adjusted the sliders in `GraphInspector` to give better control over the new
+    physics. Beaming is now rendered with an "ADD" blend mode for a glowing
+    laser effect.
+operations:
+  - type: write
+    path: src/engine/systems/AgentSystem.ts
+    content: >-
+      import * as PIXI from 'pixi.js';
+
+      import { NodeData, AgentConfig } from '../../types';
+
+      import { lerpColor } from '../../utils/helpers';
+
+
+      // Distinct states for cleaner logic
+
+      type AgentState = 'WARP_IN' | 'ORBITING' | 'APPROACHING' | 'BEAMING' |
+      'WARP_OUT';
+
+
+      export interface AgentData {
+        id: string;
+        state: AgentState;
+        
+        // Physics
+        x: number;
+        y: number;
+        vx: number;
+        vy: number;
+        rotation: number;
+        
+        // Properties
+        type: 'human' | 'ai';
+        name: string;
+        color: number;
+        baseSize: number;
+        energy: number;
+        
+        // Orbit Data
+        orbitAngle: number;
+        orbitRadius: number;
+        orbitSpeed: number;
+        orbitCenter: { x: number, y: number };
+        floatOffset: number;
+        
+        // Interaction
+        targetNodeId: string | number | null;
+        targetPos: { x: number, y: number } | null;
+        
+        // Timers/Counters
+        stateTimer: number;
+        pulsePhase: number;
+      }
+
+
+      export class AgentSystem {
+        app: PIXI.Application;
+        container: PIXI.Container;
+        agents: AgentData[] = [];
+        agentSprites: Map<string, PIXI.Container> = new Map();
+        
+        // Layers
+        trailGraphics: PIXI.Graphics;
+        beamGraphics: PIXI.Graphics;
+        effectGraphics: PIXI.Graphics;
+
+        // Pools
+        private shockwaves: { x: number, y: number, radius: number, alpha: number, color: number }[] = [];
+        
+        private config = {
+          enabled: true,
+          humanRatio: 0.5,
+          colors: {
+            human: 0x38bdf8,
+            ai: 0xa855f7,
+            beamHuman: 0x7dd3fc,
+            beamAI: 0xd8b4fe,
+            beamCore: 0xffffff,
+          },
+          speedMultiplier: 1.0,
+          sizeMultiplier: 1.0,
+          orbitRadiusMultiplier: 1.0,
+          avoidanceStrength: 1.0,
+          worldBounds: { width: 3000, height: 3000 },
+        };
+
+        private time = 0;
+
+        constructor(app: PIXI.Application) {
+          this.app = app;
+          this.container = new PIXI.Container();
+          this.container.eventMode = 'none';
+          
+          // Layering: Trails < Beams < Agents < Effects
+          this.trailGraphics = new PIXI.Graphics();
+          this.beamGraphics = new PIXI.Graphics();
+          this.effectGraphics = new PIXI.Graphics();
+          
+          // Add blend modes for cool sci-fi looks
+          this.beamGraphics.blendMode = 'add';
+          this.effectGraphics.blendMode = 'add';
+
+          this.container.addChild(this.trailGraphics);
+          this.container.addChild(this.beamGraphics);
+          this.container.addChild(this.effectGraphics);
+        }
+
+        public updateConfig(newConfig: AgentConfig) {
+          // 1. Handle Enabled/Disabled Toggle
+          if (this.config.enabled !== newConfig.enabled) {
+              this.config.enabled = newConfig.enabled;
+              if (!newConfig.enabled) {
+                  this.exitAllAgents(true); // Force immediate exit
+              } else {
+                  this.reinitializeAgents(newConfig.count);
+              }
+          }
+
+          // 2. Update Multipliers
+          this.config.speedMultiplier = newConfig.speed;
+          this.config.sizeMultiplier = newConfig.size;
+          this.config.orbitRadiusMultiplier = newConfig.orbitRadius;
+          this.config.avoidanceStrength = newConfig.avoidanceStrength;
+
+          // 3. Handle Count Change (only if enabled)
+          if (this.config.enabled && newConfig.count !== this.agents.length) {
+              // Smart diffing: Add or remove agents instead of full reset
+              if (newConfig.count > this.agents.length) {
+                  this.addAgents(newConfig.count - this.agents.length);
+              } else {
+                  this.removeAgents(this.agents.length - newConfig.count);
+              }
+          }
+        }
+
+        private reinitializeAgents(count: number) {
+            this.agents = [];
+            this.agentSprites.forEach(s => s.destroy());
+            this.agentSprites.clear();
+            this.addAgents(count);
+        }
+
+        private addAgents(count: number) {
+            const currentCount = this.agents.length;
+            for (let i = 0; i < count; i++) {
+                this.spawnAgent(currentCount + i);
+            }
+        }
+
+        private removeAgents(count: number) {
+            // Remove from end, trigger warp out
+            const toRemove = this.agents.slice(-count);
+            toRemove.forEach(a => {
+                a.state = 'WARP_OUT';
+                a.targetPos = this.getRandomEdgePoint();
+            });
+        }
+
+        private spawnAgent(index: number) {
+            const isHuman = Math.random() < this.config.humanRatio;
+            const startPos = this.getRandomEdgePoint();
+            
+            const agent: AgentData = {
+                id: `agent-${Date.now()}-${index}`,
+                state: 'WARP_IN',
+                x: startPos.x,
+                y: startPos.y,
+                vx: 0, 
+                vy: 0,
+                rotation: 0,
+                type: isHuman ? 'human' : 'ai',
+                name: isHuman ? `OP-${index}` : `AI-${index}`,
+                color: isHuman ? this.config.colors.human : this.config.colors.ai,
+                baseSize: isHuman ? 10 : 8,
+                energy: Math.random(),
+                orbitAngle: (Math.random() * Math.PI * 2),
+                orbitRadius: 300 + Math.random() * 500,
+                orbitSpeed: (0.0005 + Math.random() * 0.001) * (Math.random() > 0.5 ? 1 : -1),
+                orbitCenter: { x: 0, y: 0 },
+                floatOffset: Math.random() * 100,
+                targetNodeId: null,
+                targetPos: null,
+                stateTimer: 0,
+                pulsePhase: Math.random() * Math.PI * 2
+            };
+
+            this.agents.push(agent);
+            this.createAgentVisual(agent);
+        }
+
+        private createAgentVisual(agent: AgentData) {
+            const container = new PIXI.Container();
+            
+            // Glow (Halo)
+            const glow = new PIXI.Graphics();
+            glow.circle(0, 0, 20);
+            glow.fill({ color: agent.color, alpha: 0.4 });
+            const blur = new PIXI.BlurFilter();
+            blur.strength = 8;
+            glow.filters = [blur];
+            glow.name = 'glow';
+            
+            // Core Body (Sharp)
+            const body = new PIXI.Graphics();
+            if (agent.type === 'human') {
+                // Diamond
+                body.moveTo(0, -10);
+                body.lineTo(6, 0);
+                body.lineTo(0, 10);
+                body.lineTo(-6, 0);
+            } else {
+                // Hexagon
+                for (let i = 0; i < 6; i++) {
+                  const angle = (i / 6) * Math.PI * 2;
+                  const x = Math.cos(angle) * 8;
+                  const y = Math.sin(angle) * 8;
+                  if (i===0) body.moveTo(x,y); else body.lineTo(x,y);
+                }
+            }
+            body.fill({ color: 0xffffff });
+            body.name = 'body';
+
+            container.addChild(glow);
+            container.addChild(body);
+            
+            // High Z-Index to stay above lines/nodes
+            container.zIndex = 2000;
+            
+            this.container.addChild(container);
+            this.agentSprites.set(agent.id, container);
+        }
+
+        // --- Main Update Loop ---
+
+        update(delta: number, nodes: NodeData[]) {
+            this.time += delta;
+            
+            // 1. Update Physics & Logic
+            for (let i = this.agents.length - 1; i >= 0; i--) {
+                const agent = this.agents[i];
+                this.updateAgentLogic(agent, delta, nodes);
+                
+                // Cleanup removed agents
+                if (agent.state === 'WARP_OUT' && this.isOffScreen(agent)) {
+                    this.destroyAgent(agent.id);
+                    this.agents.splice(i, 1);
+                }
+            }
+
+            // 2. Update Visuals
+            this.updateVisuals(delta);
+            
+            // 3. Render Effects (Beams, Shockwaves)
+            this.renderEffects(nodes);
+        }
+
+        private updateAgentLogic(agent: AgentData, delta: number, nodes: NodeData[]) {
+            agent.stateTimer += delta;
+            agent.pulsePhase += 0.05 * delta;
+
+            const speedMult = this.config.speedMultiplier;
+
+            switch (agent.state) {
+                case 'WARP_IN':
+                    // Move towards orbit start position
+                    const orbitStartX = agent.orbitCenter.x + Math.cos(agent.orbitAngle) * agent.orbitRadius;
+                    const orbitStartY = agent.orbitCenter.y + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
+                    this.applyWarpMovement(agent, orbitStartX, orbitStartY, delta, 0.15 * speedMult);
+                    
+                    // Check arrival
+                    if (this.getDistance(agent.x, agent.y, orbitStartX, orbitStartY) < 50) {
+                        agent.state = 'ORBITING';
+                        this.createShockwave(agent.x, agent.y, agent.color);
+                    }
+                    break;
+
+                case 'ORBITING':
+                    // Circular motion
+                    agent.orbitAngle += agent.orbitSpeed * speedMult * delta;
+                    
+                    // Calculate ideal orbit position
+                    const r = agent.orbitRadius * this.config.orbitRadiusMultiplier;
+                    const idealX = agent.orbitCenter.x + Math.cos(agent.orbitAngle) * r;
+                    const idealY = agent.orbitCenter.y + Math.sin(agent.orbitAngle) * r * 0.6;
+                    
+                    // Floating noise
+                    const floatX = Math.cos(this.time * 0.01 + agent.floatOffset) * 20;
+                    const floatY = Math.sin(this.time * 0.013 + agent.floatOffset) * 20;
+
+                    // Node Avoidance
+                    const avoid = this.calculateAvoidance(agent, nodes);
+
+                    // Smoothly move to ideal + float + avoid
+                    const tx = idealX + floatX + avoid.x;
+                    const ty = idealY + floatY + avoid.y;
+
+                    // Spring physics for smooth movement
+                    agent.vx += (tx - agent.x) * 0.005 * delta;
+                    agent.vy += (ty - agent.y) * 0.005 * delta;
+                    agent.vx *= 0.92; // Friction
+                    agent.vy *= 0.92;
+
+                    agent.x += agent.vx * delta;
+                    agent.y += agent.vy * delta;
+                    
+                    // Look ahead
+                    agent.rotation = Math.atan2(agent.vy, agent.vx) + Math.PI / 2;
+                    
+                    // Check for target assignment
+                    if (agent.targetNodeId) {
+                        const targetNode = nodes.find(n => n.id === agent.targetNodeId);
+                        if (targetNode) {
+                            agent.state = 'APPROACHING';
+                        } else {
+                            agent.targetNodeId = null; // Target lost
+                        }
+                    }
+                    break;
+
+                case 'APPROACHING':
+                    if (!agent.targetNodeId) { agent.state = 'ORBITING'; return; }
+                    const node = nodes.find(n => n.id === agent.targetNodeId);
+                    if (!node) { agent.state = 'ORBITING'; return; }
+
+                    // Move towards node, but stop at distance
+                    const angle = Math.atan2(agent.y - node.y, agent.x - node.x);
+                    const standOffDist = 180; // Distance to fire beam
+                    const targetX = node.x + Math.cos(angle) * standOffDist;
+                    const targetY = node.y + Math.sin(angle) * standOffDist;
+
+                    // Warp-like movement to get there fast
+                    this.applyWarpMovement(agent, targetX, targetY, delta, 0.1 * speedMult);
+
+                    if (this.getDistance(agent.x, agent.y, targetX, targetY) < 20) {
+                        agent.state = 'BEAMING';
+                        this.createShockwave(agent.x, agent.y, agent.color);
+                        agent.vx = 0;
+                        agent.vy = 0;
+                    }
+                    break;
+
+                case 'BEAMING':
+                    if (!agent.targetNodeId) { agent.state = 'ORBITING'; return; }
+                    // Drift slightly
+                    agent.x += Math.sin(this.time * 0.05) * 0.5 * delta;
+                    agent.y += Math.cos(this.time * 0.05) * 0.5 * delta;
+                    
+                    const tNode = nodes.find(n => n.id === agent.targetNodeId);
+                    if (tNode) {
+                        // Face the node
+                        const targetAngle = Math.atan2(tNode.y - agent.y, tNode.x - agent.x);
+                        // Smooth rotation
+                        let diff = targetAngle - (agent.rotation - Math.PI/2);
+                        while (diff < -Math.PI) diff += Math.PI * 2;
+                        while (diff > Math.PI) diff -= Math.PI * 2;
+                        agent.rotation += diff * 0.1 * delta;
+                    } else {
+                        agent.state = 'ORBITING';
+                    }
+                    break;
+
+                case 'WARP_OUT':
+                    if (!agent.targetPos) agent.targetPos = this.getRandomEdgePoint();
+                    this.applyWarpMovement(agent, agent.targetPos.x, agent.targetPos.y, delta, 0.2 * speedMult);
+                    break;
+            }
+        }
+
+        // "Warp Drive" physics: Velocity based on distance, looking cool
+        private applyWarpMovement(agent: AgentData, destX: number, destY: number, delta: number, speed: number) {
+            const dx = destX - agent.x;
+            const dy = destY - agent.y;
+            const dist = Math.sqrt(dx*dx + dy*dy);
+            
+            // Accelerate based on distance (farther = faster)
+            const moveSpeed = Math.min(dist * speed, 80 * this.config.speedMultiplier);
+            
+            agent.vx = (dx / dist) * moveSpeed;
+            agent.vy = (dy / dist) * moveSpeed;
+            
+            agent.x += agent.vx * delta;
+            agent.y += agent.vy * delta;
+            
+            // Face velocity
+            agent.rotation = Math.atan2(agent.vy, agent.vx) + Math.PI / 2;
+        }
+
+        private updateVisuals(delta: number) {
+            this.agents.forEach(agent => {
+                const sprite = this.agentSprites.get(agent.id);
+                if (!sprite) return;
+
+                sprite.x = agent.x;
+                sprite.y = agent.y;
+                sprite.rotation = agent.rotation;
+
+                // Warp Distortion Logic
+                const velocityMag = Math.sqrt(agent.vx*agent.vx + agent.vy*agent.vy);
+                const isWarping = agent.state === 'WARP_IN' || agent.state === 'WARP_OUT' || agent.state === 'APPROACHING';
+                
+                // Stretch based on speed
+                let scaleY = 1.0;
+                let scaleX = 1.0;
+
+                if (isWarping && velocityMag > 2) {
+                    scaleY = 1.0 + (velocityMag / 20); // Stretch long
+                    scaleX = 1.0 / (scaleY * 0.8);     // Squash thin
+                }
+
+                // Apply Config Multiplier
+                const baseScale = this.config.sizeMultiplier;
+                sprite.scale.set(scaleX * baseScale, scaleY * baseScale);
+
+                // Opacity / Flicker
+                if (agent.state === 'BEAMING') {
+                    sprite.alpha = 0.8 + Math.random() * 0.2;
+                } else {
+                    sprite.alpha = 1.0;
+                }
+            });
+        }
+
+        private renderEffects(nodes: NodeData[]) {
+            this.beamGraphics.clear();
+            this.effectGraphics.clear();
+
+            // 1. Render Beams
+            this.agents.forEach(agent => {
+                if (agent.state !== 'BEAMING' || !agent.targetNodeId) return;
+                const node = nodes.find(n => n.id === agent.targetNodeId);
+                if (!node) return;
+
+                const beamColor = agent.type === 'human' ? this.config.colors.beamHuman : this.config.colors.beamAI;
+                const pulse = 0.5 + Math.sin(this.time * 0.8) * 0.5; // Slow pulse
+
+                // Main Beam
+                this.beamGraphics.moveTo(agent.x, agent.y);
+                this.beamGraphics.lineTo(node.x, node.y);
+                this.beamGraphics.stroke({ color: beamColor, width: 2 + pulse * 2, alpha: 0.6 });
+                
+                // Core Beam (White)
+                this.beamGraphics.moveTo(agent.x, agent.y);
+                this.beamGraphics.lineTo(node.x, node.y);
+                this.beamGraphics.stroke({ color: 0xffffff, width: 1, alpha: 0.9 });
+
+                // Impact Point
+                this.effectGraphics.circle(node.x, node.y, 8 + pulse * 8);
+                this.effectGraphics.fill({ color: beamColor, alpha: 0.3 });
+                this.effectGraphics.circle(node.x, node.y, 4);
+                this.effectGraphics.fill({ color: 0xffffff, alpha: 0.8 });
+            });
+
+            // 2. Render Shockwaves
+            for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+                const wave = this.shockwaves[i];
+                wave.radius += 5; // Expand
+                wave.alpha -= 0.05; // Fade
+
+                if (wave.alpha <= 0) {
+                    this.shockwaves.splice(i, 1);
+                    continue;
+                }
+
+                this.effectGraphics.circle(wave.x, wave.y, wave.radius);
+                this.effectGraphics.stroke({ color: wave.color, width: 4, alpha: wave.alpha });
+            }
+        }
+
+        private createShockwave(x: number, y: number, color: number) {
+            this.shockwaves.push({ x, y, radius: 10, alpha: 1.0, color });
+        }
+
+        private calculateAvoidance(agent: AgentData, nodes: NodeData[]) {
+            let ax = 0, ay = 0;
+            const radius = 150;
+            
+            nodes.forEach(node => {
+                const dx = agent.x - node.x;
+                const dy = agent.y - node.y;
+                const distSq = dx*dx + dy*dy;
+                if (distSq < radius * radius && distSq > 1) {
+                    const dist = Math.sqrt(distSq);
+                    const force = (radius - dist) / radius;
+                    ax += (dx/dist) * force * 2.0 * this.config.avoidanceStrength;
+                    ay += (dy/dist) * force * 2.0 * this.config.avoidanceStrength;
+                }
+            });
+            return { x: ax, y: ay };
+        }
+
+        private getRandomEdgePoint() {
+            const w = this.config.worldBounds.width * 1.5; // Spawn way outside
+            const h = this.config.worldBounds.height * 1.5;
+            if (Math.random() > 0.5) {
+                // Top/Bottom
+                return { x: (Math.random() - 0.5) * w, y: Math.random() > 0.5 ? h/2 : -h/2 };
+            } else {
+                // Left/Right
+                return { x: Math.random() > 0.5 ? w/2 : -w/2, y: (Math.random() - 0.5) * h };
+            }
+        }
+
+        private isOffScreen(agent: AgentData) {
+            const w = this.config.worldBounds.width * 1.6;
+            const h = this.config.worldBounds.height * 1.6;
+            return Math.abs(agent.x) > w/2 || Math.abs(agent.y) > h/2;
+        }
+        
+        private getDistance(x1: number, y1: number, x2: number, y2: number) {
+            const dx = x1 - x2;
+            const dy = y1 - y2;
+            return Math.sqrt(dx*dx + dy*dy);
+        }
+
+        // --- Public API ---
+
+        setRandomTargets(nodes: NodeData[]) {
+            if (!this.config.enabled) return;
+            const targets = nodes.filter(n => Math.random() > 0.3); // Pick 70% of nodes as potential targets
+            if (targets.length === 0) return;
+
+            this.agents.forEach(agent => {
+                // If already busy, ignore
+                if (agent.state === 'BEAMING' || agent.state === 'APPROACHING') return;
+                
+                if (Math.random() > 0.4) {
+                    const target = targets[Math.floor(Math.random() * targets.length)];
+                    agent.targetNodeId = target.id;
+                    // Transition handled in updateLogic
+                }
+            });
+        }
+
+        clearAllTargets() {
+            this.agents.forEach(agent => {
+                agent.targetNodeId = null;
+                if (agent.state === 'BEAMING' || agent.state === 'APPROACHING') {
+                    agent.state = 'ORBITING';
+                }
+            });
+        }
+
+        exitAllAgents(immediate = false) {
+            if (immediate) {
+                this.agents = [];
+                this.agentSprites.forEach(s => s.destroy());
+                this.agentSprites.clear();
+                this.beamGraphics.clear();
+            } else {
+                this.agents.forEach(a => {
+                    a.state = 'WARP_OUT';
+                    a.targetPos = this.getRandomEdgePoint();
+                    a.targetNodeId = null;
+                });
+            }
+        }
+        
+        exitRandomAgents(count: number) {
+            const available = this.agents.filter(a => a.state === 'ORBITING');
+            for (let i = 0; i < Math.min(count, available.length); i++) {
+                const agent = available[i];
+                agent.state = 'WARP_OUT';
+                agent.targetPos = this.getRandomEdgePoint();
+            }
+        }
+
+        destroyAgent(id: string) {
+            const sprite = this.agentSprites.get(id);
+            if (sprite) {
+                sprite.destroy({ children: true });
+                this.agentSprites.delete(id);
+            }
+        }
+
+        destroy() {
+            this.container.destroy({ children: true });
+        }
+      }
+    patchStrategy: replace
+  - type: write
+    path: src/components/controls/GraphInspector.tsx
+    content: |
+      <<<<<<< SEARCH
+                                      <PhysicsSlider
+                                          label="Avoidance"
+                                          value={agentConfig.avoidanceStrength}
+                                          min={0} max={2.0} step={0.1}
+                                          onChange={(v) => setAgentConfig({ avoidanceStrength: v })}
+                                      />
+                                      
+                                      {/* Demo Controls */}
+      =======
+                                      <PhysicsSlider
+                                          label="Avoidance"
+                                          value={agentConfig.avoidanceStrength}
+                                          min={0} max={5.0} step={0.1}
+                                          onChange={(v) => setAgentConfig({ avoidanceStrength: v })}
+                                      />
+                                      <PhysicsSlider
+                                          label="Orbit Radius"
+                                          value={agentConfig.orbitRadius}
+                                          min={0.5} max={3.0} step={0.1}
+                                          onChange={(v) => setAgentConfig({ orbitRadius: v })}
+                                      />
+                                      
+                                      {/* Demo Controls */}
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/components/controls/GraphInspector.tsx
+    content: |
+      <<<<<<< SEARCH
+                                      <PhysicsSlider
+                                          label="Speed"
+                                          value={agentConfig.speed}
+                                          min={0.1} max={5.0} step={0.1}
+                                          onChange={(v) => setAgentConfig({ speed: v })}
+                                      />
+      =======
+                                      <PhysicsSlider
+                                          label="Warp Speed"
+                                          value={agentConfig.speed}
+                                          min={0.1} max={10.0} step={0.1}
+                                          onChange={(v) => setAgentConfig({ speed: v })}
+                                      />
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+  - type: write
+    path: src/components/controls/GraphInspector.tsx
+    content: |
+      <<<<<<< SEARCH
+                                              <button
+                                                  onClick={() => exitRandomAgents(3)}
+                                                  className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-amber-600/20 border border-amber-500/30 text-amber-300 hover:bg-amber-600/30 hover:border-amber-500/50 transition-all text-[10px] font-medium"
+                                              >
+                                                  <LogOut size={11} />
+                                                  Exit 3
+                                              </button>
+                                              <button
+                                                  onClick={exitAllAgents}
+                                                  className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-orange-600/20 border border-orange-500/30 text-orange-300 hover:bg-orange-600/30 hover:border-orange-500/50 transition-all text-[10px] font-medium"
+                                              >
+                                                  <LogOutAll size={11} />
+                                                  Exit All
+                                              </button>
+      =======
+                                              <button
+                                                  onClick={() => exitRandomAgents(3)}
+                                                  className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-amber-600/20 border border-amber-500/30 text-amber-300 hover:bg-amber-600/30 hover:border-amber-500/50 transition-all text-[10px] font-medium"
+                                              >
+                                                  <LogOut size={11} />
+                                                  Warp Out (3)
+                                              </button>
+                                              <button
+                                                  onClick={exitAllAgents}
+                                                  className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-orange-600/20 border border-orange-500/30 text-orange-300 hover:bg-orange-600/30 hover:border-orange-500/50 transition-all text-[10px] font-medium"
+                                              >
+                                                  <LogOutAll size={11} />
+                                                  Recall Fleet
+                                              </button>
+      >>>>>>> REPLACE
+    patchStrategy: search-replace
+snapshot:
+  src/engine/systems/AgentSystem.ts: |
+    import * as PIXI from 'pixi.js';
+    import gsap from 'gsap';
+    import { NodeData, AgentConfig } from '../../types';
+
+    export interface AgentData {
+      id: string;
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      type: 'human' | 'ai';
+      name: string;
+      energy: number;
+      targetNodeId?: string | number | null;
+      isBeaming: boolean;
+      beamProgress: number;
+      color: number;
+      size: number;
+      pulsePhase: number;
+      rotation: number;
+      rotationSpeed: number;
+      orbitCenterX: number;
+      orbitCenterY: number;
+      orbitRadius: number;
+      orbitAngle: number;
+      orbitSpeed: number;
+      floatOffset: number;
+      floatSpeed: number;
+      trail: { x: number; y: number; alpha: number }[];
+      // Edge entrance/exit
+      isEntering: boolean;
+      isExiting: boolean;
+      entranceProgress: number;
+      exitProgress: number;
+      entranceEdge: 'top' | 'bottom' | 'left' | 'right';
+      exitEdge: 'top' | 'bottom' | 'left' | 'right';
+      // Collision avoidance
+      avoidanceVector: { x: number; y: number };
+      avoidanceStrength: number;
+      // Target approach behavior
+      isApproaching: boolean;
+      approachProgress: number;
+      approachOffset: { x: number; y: number };
+      // Beam effects
+      beamIntensity: number;
+      beamPulsePhase: number;
+    }
+
+    export class AgentSystem {
+      app: PIXI.Application;
+      container: PIXI.Container;
+      agents: AgentData[] = [];
+      agentSprites: Map<string, PIXI.Container> = new Map();
+      beamGraphics: PIXI.Graphics;
+      trailGraphics: PIXI.Graphics;
+      
+      // Performance: Object pools
+      private haloPool: PIXI.Graphics[] = [];
+      private bodyPool: PIXI.Graphics[] = [];
+      private corePool: PIXI.Graphics[] = [];
+      private ringPool: PIXI.Graphics[] = [];
+      private labelPool: PIXI.Text[] = [];
+      
+      // Visual configuration
+      private config = {
+        // Base config, will be overridden by store config
+        humanRatio: 0.5,
+        colors: {
+          human: 0x38bdf8, // Cyan blue
+          ai: 0xa855f7,    // Purple
+          beamHuman: 0x7dd3fc,
+          beamAI: 0xd8b4fe,
+          beamCore: 0xffffff,
+          impactGlow: 0xffd700
+        },
+        glowIntensity: 1.5,
+        trailLength: 8,
+        orbitSpeedBase: 0.0003,
+        floatSpeedBase: 0.002,
+        speedMultiplier: 1.0,
+        sizeMultiplier: 1.0,
+        orbitRadiusMultiplier: 1.0,
+        worldBounds: { width: 2000, height: 2000 },
+        // Collision avoidance
+        nodeAvoidanceRadius: 120,
+        avoidanceStrength: 0.5,
+        // Edge entrance/exit
+        entranceDuration: 2000, // ms
+        exitDuration: 1500, // ms
+        edgeMargin: 100,
+        // Beam effects
+        beamApproachDistance: 150, // Distance from node to stop before beaming
+        beamApproachDuration: 1500, // ms
+        beamPulseSpeed: 0.008,
+        beamWidthBase: 4,
+        beamCoreWidth: 1.5,
+        impactRippleSpeed: 0.02,
+        impactRippleCount: 3
+      };
+
+      // Time tracking
+      private time = 0;
+
+      constructor(app: PIXI.Application, worldBounds?: { width: number; height: number }) {
+        this.app = app;
+        this.container = new PIXI.Container();
+        this.container.eventMode = 'none';
+        
+        if (worldBounds) {
+          this.config.worldBounds = worldBounds;
+        }
+
+        // Create graphics layers
+        this.trailGraphics = new PIXI.Graphics();
+        this.beamGraphics = new PIXI.Graphics();
+        
+        this.container.addChild(this.trailGraphics);
+        this.container.addChild(this.beamGraphics);
+
+        this.initializeAgents();
+      }
+
+      public updateConfig(newConfig: AgentConfig) {
+        // Update internal config derived from store
+        this.config.speedMultiplier = newConfig.speed;
+        this.config.sizeMultiplier = newConfig.size;
+        this.config.orbitRadiusMultiplier = newConfig.orbitRadius;
+        this.config.nodeAvoidanceRadius = newConfig.avoidanceRadius;
+        this.config.avoidanceStrength = newConfig.avoidanceStrength;
+
+        // Handle count change
+        if (newConfig.count !== this.agents.length) {
+            this.reinitializeAgents(newConfig.count);
+        }
+      }
+
+      private reinitializeAgents(count: number) {
+          this.agents.forEach(agent => {
+              const sprite = this.agentSprites.get(agent.id);
+              if (sprite) {
+                  gsap.killTweensOf(sprite);
+                  sprite.destroy({ children: true });
+              }
+          });
+          this.agentSprites.clear();
+          this.agents = [];
+          this.initializeAgents(count);
+      }
+
+      private initializeAgents(count: number = 12) {
+        const centerX = 0;
+        const centerY = 0;
+        const edges: ('top' | 'bottom' | 'left' | 'right')[] = ['top', 'bottom', 'left', 'right'];
+
+        for (let i = 0; i < count; i++) {
+          const isHuman = i < count * this.config.humanRatio;
+          const angle = (i / count) * Math.PI * 2;
+          const radius = 300 + Math.random() * 400;
+          
+          // Determine entrance edge (distribute evenly)
+          const entranceEdge = edges[i % edges.length];
+          
+          // Calculate starting position at edge
+          const edgePos = this.getEdgePosition(entranceEdge);
+          
+          const agent: AgentData = {
+            id: `agent-${i}`,
+            x: edgePos.x,
+            y: edgePos.y,
+            vx: 0,
+            vy: 0,
+            type: isHuman ? 'human' : 'ai',
+            name: isHuman ? `Operator ${i + 1}` : `AI Unit ${i + 1}`,
+            energy: 0.7 + Math.random() * 0.3,
+            targetNodeId: null,
+            isBeaming: false,
+            beamProgress: 0,
+            color: isHuman ? this.config.colors.human : this.config.colors.ai,
+            size: isHuman ? 12 : 10,
+            pulsePhase: Math.random() * Math.PI * 2,
+            rotation: Math.random() * Math.PI * 2,
+            rotationSpeed: (Math.random() - 0.5) * 0.02,
+            orbitCenterX: centerX,
+            orbitCenterY: centerY,
+            orbitRadius: radius,
+            orbitAngle: angle,
+            orbitSpeed: this.config.orbitSpeedBase * (0.5 + Math.random()),
+            floatOffset: Math.random() * Math.PI * 2,
+            floatSpeed: this.config.floatSpeedBase * (0.8 + Math.random() * 0.4),
+            trail: [],
+            // Edge entrance/exit
+            isEntering: true,
+            isExiting: false,
+            entranceProgress: 0,
+            exitProgress: 0,
+            entranceEdge,
+            exitEdge: 'right',
+            // Collision avoidance
+            avoidanceVector: { x: 0, y: 0 },
+            avoidanceStrength: 0,
+            // Target approach behavior
+            isApproaching: false,
+            approachProgress: 0,
+            approachOffset: { x: 0, y: 0 },
+            // Beam effects
+            beamIntensity: 0,
+            beamPulsePhase: Math.random() * Math.PI * 2
+          };
+
+          this.agents.push(agent);
+          this.createAgentVisual(agent);
+        }
+      }
+
+      private getEdgePosition(edge: 'top' | 'bottom' | 'left' | 'right'): { x: number; y: number } {
+        const margin = this.config.edgeMargin;
+        const spread = this.config.worldBounds.width * 0.8;
+        const offset = (Math.random() - 0.5) * spread;
+        
+        switch (edge) {
+          case 'top':
+            return { x: offset, y: -this.config.worldBounds.height / 2 - margin };
+          case 'bottom':
+            return { x: offset, y: this.config.worldBounds.height / 2 + margin };
+          case 'left':
+            return { x: -this.config.worldBounds.width / 2 - margin, y: offset };
+          case 'right':
+            return { x: this.config.worldBounds.width / 2 + margin, y: offset };
+        }
+      }
+
+      // Performance: Object pooling for graphics
+      private getFromPool<T>(pool: T[], factory: () => T): T {
+        return pool.length > 0 ? pool.pop()! : factory();
+      }
+
+      private returnToPool<T>(pool: T[], item: T) {
+        pool.push(item);
+      }
+
+      private createAgentVisual(agent: AgentData) {
+        const container = new PIXI.Container();
+        container.x = agent.x;
+        container.y = agent.y;
+        // Add high zIndex to ensure it stays on top if parent is sortable
+        container.zIndex = 1000;
+
+        // Outer glow (halo) - from pool
+        const halo = this.getFromPool(this.haloPool, () => new PIXI.Graphics());
+        this.drawHalo(halo, agent);
+        halo.name = 'halo';
+        container.addChild(halo);
+
+        // Core body - from pool
+        const body = this.getFromPool(this.bodyPool, () => new PIXI.Graphics());
+        this.drawBody(body, agent);
+        body.name = 'body';
+        container.addChild(body);
+
+        // Inner core glow - from pool
+        const core = this.getFromPool(this.corePool, () => new PIXI.Graphics());
+        this.drawCore(core, agent);
+        core.name = 'core';
+        container.addChild(core);
+
+        // Status ring (rotating) - from pool
+        const ring = this.getFromPool(this.ringPool, () => new PIXI.Graphics());
+        this.drawRing(ring, agent);
+        ring.name = 'ring';
+        container.addChild(ring);
+
+        // Label (only visible on hover/zoom) - from pool
+        const label = this.getFromPool(this.labelPool, () => new PIXI.Text({
+          text: agent.name,
+          style: {
+            fontFamily: 'Inter, system-ui, sans-serif',
+            fontSize: 10,
+            fill: agent.color,
+            align: 'center'
+          }
+        }));
+        label.anchor.set(0.5, 0);
+        label.y = agent.size + 8;
+        label.alpha = 0;
+        label.name = 'label';
+        container.addChild(label);
+
+        this.container.addChild(container);
+        this.agentSprites.set(agent.id, container);
+
+        // Entrance animation
+        container.scale.set(0);
+        gsap.to(container.scale, {
+          x: 1,
+          y: 1,
+          duration: 0.8,
+          ease: 'back.out(1.7)',
+          delay: Math.random() * 0.5
+        });
+      }
+
+      private drawHalo(g: PIXI.Graphics, agent: AgentData) {
+        const haloSize = agent.size * 3;
+        const alpha = 0.15 * agent.energy;
+        
+        g.clear();
+        g.circle(0, 0, haloSize);
+        g.fill({ color: agent.color, alpha });
+        
+        // Add blur filter for glow effect
+        const blurFilter = new PIXI.BlurFilter();
+        blurFilter.strength = 8;
+        g.filters = [blurFilter];
+      }
+
+      private drawBody(g: PIXI.Graphics, agent: AgentData) {
+        g.clear();
+        
+        if (agent.type === 'human') {
+          // Human agents: Diamond shape
+          g.moveTo(0, -agent.size);
+          g.lineTo(agent.size * 0.7, 0);
+          g.lineTo(0, agent.size);
+          g.lineTo(-agent.size * 0.7, 0);
+          g.closePath();
+        } else {
+          // AI agents: Hexagon shape
+          for (let i = 0; i < 6; i++) {
+            const angle = (i / 6) * Math.PI * 2 - Math.PI / 2;
+            const x = Math.cos(angle) * agent.size;
+            const y = Math.sin(angle) * agent.size;
+            if (i === 0) g.moveTo(x, y);
+            else g.lineTo(x, y);
+          }
+          g.closePath();
+        }
+        
+        g.fill({ color: agent.color, alpha: 0.3 });
+        g.stroke({ color: agent.color, width: 2, alpha: 0.8 });
+      }
+
+      private drawCore(g: PIXI.Graphics, agent: AgentData) {
+        g.clear();
+        g.circle(0, 0, agent.size * 0.4);
+        g.fill({ color: 0xffffff, alpha: 0.9 });
+        
+        // Inner glow
+        g.circle(0, 0, agent.size * 0.25);
+        g.fill({ color: agent.color, alpha: 1 });
+      }
+
+      private drawRing(g: PIXI.Graphics, agent: AgentData) {
+        const ringRadius = agent.size * 1.5;
+        g.clear();
+        
+        // Dashed ring effect
+        const segments = 8;
+        for (let i = 0; i < segments; i += 2) {
+          const startAngle = (i / segments) * Math.PI * 2;
+          const endAngle = ((i + 1) / segments) * Math.PI * 2;
+          
+          g.arc(0, 0, ringRadius, startAngle, endAngle);
+        }
+        
+        g.stroke({ color: agent.color, width: 1, alpha: 0.4 });
+      }
+
+      update(delta: number, nodes: NodeData[]) {
+        this.time += delta;
+        
+        // Update agent positions and states
+        this.agents.forEach(agent => {
+          this.updateAgent(agent, delta, nodes);
+        });
+
+        // Update visuals
+        this.updateVisuals();
+        
+        // Render trails
+        this.renderTrails();
+        
+        // Render beams (if any)
+        this.renderBeams(nodes);
+      }
+
+      private updateAgent(agent: AgentData, delta: number, nodes: NodeData[]) {
+        // Handle entrance animation
+        if (agent.isEntering) {
+          agent.entranceProgress += delta * 16.67; // Convert to ms
+          const progress = Math.min(1, agent.entranceProgress / this.config.entranceDuration);
+          
+          // Easing function for smooth entrance
+          const easedProgress = 1 - Math.pow(1 - progress, 3);
+          
+          // Calculate target orbital position
+          const targetX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius;
+          const targetY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
+          
+          // Interpolate from edge to target
+          const edgePos = this.getEdgePosition(agent.entranceEdge);
+          agent.x = edgePos.x + (targetX - edgePos.x) * easedProgress;
+          agent.y = edgePos.y + (targetY - edgePos.y) * easedProgress;
+          
+          if (progress >= 1) {
+            agent.isEntering = false;
+          }
+          return; // Skip normal movement during entrance
+        }
+        
+        // Handle exit animation
+        if (agent.isExiting) {
+          agent.exitProgress += delta * 16.67;
+          const progress = Math.min(1, agent.exitProgress / this.config.exitDuration);
+          
+          // Easing function for smooth exit
+          const easedProgress = Math.pow(progress, 2);
+          
+          // Calculate exit edge position
+          const edgePos = this.getEdgePosition(agent.exitEdge);
+          
+          // Calculate current orbital position (starting point)
+          const currentX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius;
+          const currentY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
+          
+          // Interpolate from current to edge
+          agent.x = currentX + (edgePos.x - currentX) * easedProgress;
+          agent.y = currentY + (edgePos.y - currentY) * easedProgress;
+          
+          if (progress >= 1) {
+            // Reset agent for re-entry
+            agent.isExiting = false;
+            agent.exitProgress = 0;
+            agent.isEntering = true;
+            agent.entranceProgress = 0;
+            agent.entranceEdge = ['top', 'bottom', 'left', 'right'][Math.floor(Math.random() * 4)] as any;
+          }
+          return; // Skip normal movement during exit
+        }
+        
+        // Handle approach to target node
+        if (agent.isApproaching && agent.targetNodeId) {
+          const targetNode = nodes.find(n => n.id === agent.targetNodeId);
+          if (targetNode) {
+            agent.approachProgress += delta * 16.67;
+            const progress = Math.min(1, agent.approachProgress / this.config.beamApproachDuration);
+            
+            // Easing function for smooth approach
+            const easedProgress = 1 - Math.pow(1 - progress, 2);
+            
+            // Calculate approach position (at beamApproachDistance from node)
+            const angle = Math.atan2(agent.y - targetNode.y, agent.x - targetNode.x);
+            const approachX = targetNode.x + Math.cos(angle) * this.config.beamApproachDistance;
+            const approachY = targetNode.y + Math.sin(angle) * this.config.beamApproachDistance;
+            
+            // Add some orbital movement around the approach position
+            const orbitAngle = this.time * 0.002 + agent.floatOffset;
+            const orbitRadius = 20 * (1 - easedProgress);
+            const orbitX = Math.cos(orbitAngle) * orbitRadius;
+            const orbitY = Math.sin(orbitAngle) * orbitRadius;
+            
+            // Interpolate from current position to approach position
+            const startX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius;
+            const startY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
+            
+            agent.x = startX + (approachX - startX) * easedProgress + orbitX;
+            agent.y = startY + (approachY - startY) * easedProgress + orbitY;
+            
+            // Start beaming when close enough
+            if (progress >= 0.8) {
+              agent.isBeaming = true;
+            }
+            
+            if (progress >= 1) {
+              agent.isApproaching = false;
+            }
+          }
+          return; // Skip normal movement during approach
+        }
+        
+        // Normal orbital movement
+        agent.orbitAngle += agent.orbitSpeed * this.config.speedMultiplier * delta;
+        
+        // Floating motion (vertical bob)
+        const floatY = Math.sin(this.time * agent.floatSpeed * this.config.speedMultiplier + agent.floatOffset) * 15;
+        const floatX = Math.cos(this.time * agent.floatSpeed * 0.7 * this.config.speedMultiplier + agent.floatOffset) * 8;
+        
+        // Calculate target position
+        const currentOrbitRadius = agent.orbitRadius * this.config.orbitRadiusMultiplier;
+        let targetX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * currentOrbitRadius + floatX;
+        let targetY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * currentOrbitRadius * 0.6 + floatY;
+        
+        // Collision avoidance with nodes
+        const avoidance = this.calculateNodeAvoidance(agent, nodes);
+        targetX += avoidance.x;
+        targetY += avoidance.y;
+        
+        // Smooth movement
+        const dx = targetX - agent.x;
+        const dy = targetY - agent.y;
+        agent.vx = dx * 0.05;
+        agent.vy = dy * 0.05;
+        
+        agent.x += agent.vx * delta;
+        agent.y += agent.vy * delta;
+        
+        // Update rotation
+        agent.rotation += agent.rotationSpeed * delta;
+        
+        // Update pulse
+        agent.pulsePhase += 0.05 * delta;
+        
+        // Energy fluctuation
+        agent.energy = 0.7 + Math.sin(this.time * 0.001 + agent.pulsePhase) * 0.2;
+
+        // Update trail
+        agent.trail.unshift({ x: agent.x, y: agent.y, alpha: 1 });
+        if (agent.trail.length > this.config.trailLength) {
+          agent.trail.pop();
+        }
+        agent.trail.forEach((t, i) => {
+          t.alpha = 1 - (i / agent.trail.length);
+        });
+
+        // Update beam progress if beaming
+        if (agent.isBeaming && agent.targetNodeId) {
+          agent.beamProgress = Math.min(1, agent.beamProgress + 0.02 * delta);
+          agent.beamIntensity = Math.min(1, agent.beamIntensity + 0.03 * delta);
+          agent.beamPulsePhase += this.config.beamPulseSpeed * delta;
+        } else {
+          agent.beamProgress = Math.max(0, agent.beamProgress - 0.05 * delta);
+          agent.beamIntensity = Math.max(0, agent.beamIntensity - 0.05 * delta);
+          if (agent.beamProgress <= 0) {
+            agent.isBeaming = false;
+          }
+        }
+      }
+
+      private calculateNodeAvoidance(agent: AgentData, nodes: NodeData[]): { x: number; y: number } {
+        let avoidanceX = 0;
+        let avoidanceY = 0;
+        const avoidanceRadius = this.config.nodeAvoidanceRadius;
+        
+        for (const node of nodes) {
+          const dx = agent.x - node.x;
+          const dy = agent.y - node.y;
+          const distance = Math.sqrt(dx * dx + dy * dy);
+          
+          // If agent is too close to a node, add avoidance force
+          if (distance < avoidanceRadius && distance > 0) {
+            // Strong exponential repulsion to ensure "never overlapping"
+            const force = Math.pow(1 - distance / avoidanceRadius, 2) * this.config.avoidanceStrength * 250;
+            avoidanceX += (dx / distance) * force;
+            avoidanceY += (dy / distance) * force;
+          }
+        }
+        
+        return { x: avoidanceX, y: avoidanceY };
+      }
+
+      private updateVisuals() {
+        this.agents.forEach(agent => {
+          const sprite = this.agentSprites.get(agent.id);
+          if (!sprite) return;
+
+          // Apply size multiplier
+          const currentScale = (agent.isBeaming ? 1.2 : 1) * this.config.sizeMultiplier;
+
+          // Position
+          sprite.x = agent.x;
+          sprite.y = agent.y;
+          sprite.rotation = agent.rotation;
+          sprite.scale.set(currentScale);
+
+          // Update halo pulse
+          const halo = sprite.getChildByName('halo') as PIXI.Graphics;
+          if (halo) {
+            const pulseScale = 1 + Math.sin(agent.pulsePhase) * 0.1;
+            halo.scale.set(pulseScale);
+            halo.alpha = agent.energy * 0.5;
+          }
+
+          // Update ring rotation
+          const ring = sprite.getChildByName('ring') as PIXI.Graphics;
+          if (ring) {
+            ring.rotation = -this.time * 0.001;
+          }
+
+          // Update core glow based on energy
+          const core = sprite.getChildByName('core') as PIXI.Graphics;
+          if (core) {
+            core.alpha = 0.7 + agent.energy * 0.3;
+          }
+
+          // Scale based on beaming state
+          if (agent.isBeaming) {
+            sprite.scale.set(1.2);
+          } else {
+            sprite.scale.set(1);
+          }
+        });
+      }
+
+      private renderTrails() {
+        this.trailGraphics.clear();
+        
+        this.agents.forEach(agent => {
+          if (agent.trail.length < 2) return;
+          
+          for (let i = 0; i < agent.trail.length - 1; i++) {
+            const t1 = agent.trail[i];
+            const t2 = agent.trail[i + 1];
+            const alpha = t1.alpha * 0.3;
+            
+            this.trailGraphics.moveTo(t1.x, t1.y);
+            this.trailGraphics.lineTo(t2.x, t2.y);
+            this.trailGraphics.stroke({ 
+              color: agent.color, 
+              width: 2 * (1 - i / agent.trail.length),
+              alpha 
+            });
+          }
+        });
+      }
+
+      private renderBeams(nodes: NodeData[]) {
+        this.beamGraphics.clear();
+        
+        this.agents.forEach(agent => {
+          if (!agent.isBeaming || !agent.targetNodeId || agent.beamProgress <= 0) return;
+          
+          const targetNode = nodes.find(n => n.id === agent.targetNodeId);
+          if (!targetNode) return;
+          
+          const beamColor = agent.type === 'human' ? this.config.colors.beamHuman : this.config.colors.beamAI;
+          const progress = agent.beamProgress;
+          const intensity = agent.beamIntensity;
+          const pulse = Math.sin(agent.beamPulsePhase) * 0.3 + 0.7;
+          
+          // Calculate beam end point based on progress
+          const endX = agent.x + (targetNode.x - agent.x) * progress;
+          const endY = agent.y + (targetNode.y - agent.y) * progress;
+          
+          // Calculate beam direction
+          const dx = targetNode.x - agent.x;
+          const dy = targetNode.y - agent.y;
+          const distance = Math.sqrt(dx * dx + dy * dy);
+          const angle = Math.atan2(dy, dx);
+          
+          // Outer glow beam (wide, soft)
+          const glowWidth = this.config.beamWidthBase * 4 * intensity * pulse;
+          this.beamGraphics.moveTo(agent.x, agent.y);
+          this.beamGraphics.lineTo(endX, endY);
+          this.beamGraphics.stroke({
+            color: beamColor,
+            width: glowWidth,
+            alpha: 0.15 * intensity * pulse
+          });
+          
+          // Middle glow beam
+          const midWidth = this.config.beamWidthBase * 2 * intensity * pulse;
+          this.beamGraphics.moveTo(agent.x, agent.y);
+          this.beamGraphics.lineTo(endX, endY);
+          this.beamGraphics.stroke({
+            color: beamColor,
+            width: midWidth,
+            alpha: 0.4 * intensity * pulse
+          });
+          
+          // Main beam (bright, sharp)
+          const mainWidth = this.config.beamWidthBase * intensity * pulse;
+          this.beamGraphics.moveTo(agent.x, agent.y);
+          this.beamGraphics.lineTo(endX, endY);
+          this.beamGraphics.stroke({
+            color: beamColor,
+            width: mainWidth,
+            alpha: 0.8 * intensity * pulse
+          });
+          
+          // Core beam (white, very bright)
+          const coreWidth = this.config.beamCoreWidth * intensity * pulse;
+          this.beamGraphics.moveTo(agent.x, agent.y);
+          this.beamGraphics.lineTo(endX, endY);
+          this.beamGraphics.stroke({
+            color: this.config.colors.beamCore,
+            width: coreWidth,
+            alpha: intensity * pulse
+          });
+          
+          // Energy particles along the beam
+          const particleCount = Math.floor(distance / 50);
+          for (let i = 0; i < particleCount; i++) {
+            const t = (i / particleCount + this.time * 0.002) % 1;
+            const px = agent.x + dx * t;
+            const py = agent.y + dy * t;
+            const particleSize = 2 + Math.sin(this.time * 0.01 + i) * 1;
+            
+            this.beamGraphics.circle(px, py, particleSize * intensity);
+            this.beamGraphics.fill({ color: this.config.colors.beamCore, alpha: 0.6 * intensity * pulse });
+          }
+          
+          // Impact glow at beam end (node)
+          if (progress > 0.5) {
+            const impactProgress = (progress - 0.5) * 2;
+            const impactSize = 25 * impactProgress * intensity * pulse;
+            
+            // Outer impact glow
+            this.beamGraphics.circle(targetNode.x, targetNode.y, impactSize * 1.5);
+            this.beamGraphics.fill({ color: beamColor, alpha: 0.2 * impactProgress * intensity });
+            
+            // Inner impact glow
+            this.beamGraphics.circle(targetNode.x, targetNode.y, impactSize);
+            this.beamGraphics.fill({ color: beamColor, alpha: 0.4 * impactProgress * intensity });
+            
+            // Core impact
+            this.beamGraphics.circle(targetNode.x, targetNode.y, impactSize * 0.5);
+            this.beamGraphics.fill({ color: this.config.colors.beamCore, alpha: 0.8 * impactProgress * intensity });
+            
+            // Impact ripples
+            for (let i = 0; i < this.config.impactRippleCount; i++) {
+              const ripplePhase = (this.time * this.config.impactRippleSpeed + i / this.config.impactRippleCount) % 1;
+              const rippleSize = impactSize * (0.5 + ripplePhase * 1.5);
+              const rippleAlpha = (1 - ripplePhase) * 0.5 * impactProgress * intensity;
+              
+              this.beamGraphics.circle(targetNode.x, targetNode.y, rippleSize);
+              this.beamGraphics.stroke({
+                color: beamColor,
+                width: 2,
+                alpha: rippleAlpha
+              });
+            }
+          }
+          
+          // Beam source glow at agent position
+          const sourceSize = 15 * intensity * pulse;
+          this.beamGraphics.circle(agent.x, agent.y, sourceSize * 1.5);
+          this.beamGraphics.fill({ color: beamColor, alpha: 0.3 * intensity });
+          this.beamGraphics.circle(agent.x, agent.y, sourceSize);
+          this.beamGraphics.fill({ color: this.config.colors.beamCore, alpha: 0.6 * intensity });
+        });
+      }
+
+      // Public API for controlling agents
+      setAgentTarget(agentId: string, nodeId: string | number | null) {
+        const agent = this.agents.find(a => a.id === agentId);
+        if (!agent) return;
+        
+        agent.targetNodeId = nodeId;
+        
+        if (nodeId) {
+          // Start approaching the target node
+          agent.isApproaching = true;
+          agent.approachProgress = 0;
+          agent.isBeaming = false;
+          agent.beamProgress = 0;
+          agent.beamIntensity = 0;
+        } else {
+          // Clear target
+          agent.isApproaching = false;
+          agent.isBeaming = false;
+          agent.beamProgress = 0;
+          agent.beamIntensity = 0;
+        }
+      }
+
+      setRandomTargets(nodes: NodeData[]) {
+        const taskNodes = nodes.filter(n => n.type === 'task');
+        if (taskNodes.length === 0) return;
+        
+        this.agents.forEach(agent => {
+          if (Math.random() > 0.3) {
+            const randomTask = taskNodes[Math.floor(Math.random() * taskNodes.length)];
+            this.setAgentTarget(agent.id, randomTask.id);
+          } else {
+            this.setAgentTarget(agent.id, null);
+          }
+        });
+      }
+
+      clearAllTargets() {
+        this.agents.forEach(agent => {
+          this.setAgentTarget(agent.id, null);
+        });
+      }
+
+      setOrbitCenter(x: number, y: number) {
+        this.agents.forEach(agent => {
+          agent.orbitCenterX = x;
+          agent.orbitCenterY = y;
+        });
+      }
+
+      showLabels(visible: boolean) {
+        this.agentSprites.forEach(sprite => {
+          const label = sprite.getChildByName('label') as PIXI.Text;
+          if (label) {
+            gsap.to(label, { alpha: visible ? 1 : 0, duration: 0.3 });
+          }
+        });
+      }
+
+      // Edge entrance/exit control
+      exitAgent(agentId: string, edge?: 'top' | 'bottom' | 'left' | 'right') {
+        const agent = this.agents.find(a => a.id === agentId);
+        if (!agent || agent.isEntering || agent.isExiting) return;
+        
+        agent.isExiting = true;
+        agent.exitProgress = 0;
+        agent.exitEdge = edge || ['top', 'bottom', 'left', 'right'][Math.floor(Math.random() * 4)] as any;
+        
+        // Clear any active beam and approach
+        agent.isApproaching = false;
+        agent.isBeaming = false;
+        agent.targetNodeId = null;
+        agent.beamProgress = 0;
+        agent.beamIntensity = 0;
+      }
+
+      exitRandomAgents(count: number = 3) {
+        const availableAgents = this.agents.filter(a => !a.isEntering && !a.isExiting);
+        const shuffled = availableAgents.sort(() => Math.random() - 0.5);
+        shuffled.slice(0, Math.min(count, shuffled.length)).forEach(agent => {
+          this.exitAgent(agent.id);
+        });
+      }
+
+      exitAllAgents() {
+        this.agents.forEach(agent => {
+          if (!agent.isEntering && !agent.isExiting) {
+            this.exitAgent(agent.id);
+          }
+        });
+      }
+
+      destroy() {
+        this.agentSprites.forEach(sprite => {
+          gsap.killTweensOf(sprite);
+          sprite.destroy({ children: false });
+        });
+        this.agentSprites.clear();
+        this.agents = [];
+        this.container.destroy({ children: true });
+      }
+    }
+  src/components/controls/GraphInspector.tsx: >-
+    import React from 'react';
+
+    import { Sliders, X, RotateCcw, ChevronRight, Zap, Cpu, Move, Bot, Target,
+    ZapOff, LogOut, LogOut as LogOutAll } from 'lucide-react';
+
+    import { PhysicsConfig, GroupingField, RenderMode, BackgroundConfig,
+    CameraConfig } from '../../types';
+
+    import { PhysicsSlider } from './PhysicsSlider';
+
+    import { useGraphStore } from '../../store/graphStore';
+
+
+    interface GraphInspectorProps {
+        isOpen: boolean;
+        onClose: () => void;
+        isGroupingEnabled: boolean;
+        toggleGrouping: () => void;
+        isTunnelVisionEnabled: boolean;
+        toggleTunnelVision: () => void;
+        groupingField: GroupingField;
+        setGroupingField: (field: GroupingField) => void;
+        renderMode: RenderMode;
+        setRenderMode: (mode: RenderMode) => void;
+        physics: PhysicsConfig;
+        handlePhysicsChange: (key: keyof PhysicsConfig, value: number) => void;
+        resetPhysics: () => void;
+    }
+
+
+    export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
+        const {
+            cardScale, setCardScale,
+            backgroundConfig, setBackgroundConfig,
+            cameraConfig, setCameraConfig,
+            agentConfig, setAgentConfig,
+            assignRandomTargets,
+            clearAllTargets,
+            exitRandomAgents,
+            exitAllAgents
+        } = useGraphStore(state => ({
+            cardScale: state.cardScale,
+            setCardScale: state.setCardScale,
+            backgroundConfig: state.backgroundConfig,
+            setBackgroundConfig: state.setBackgroundConfig,
+            cameraConfig: state.cameraConfig,
+            setCameraConfig: state.setCameraConfig,
+            agentConfig: state.agentConfig,
+            setAgentConfig: state.setAgentConfig,
+            assignRandomTargets: state.assignRandomTargets,
+            clearAllTargets: state.clearAllTargets,
+            exitRandomAgents: state.exitRandomAgents,
+            exitAllAgents: state.exitAllAgents
+        }));
+        return (
+            <div
+                className={`fixed z-50 bg-[#0f1217]/90 backdrop-blur-2xl border border-white/10 transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] flex flex-col shadow-2xl
+                    /* Mobile: Bottom Sheet logic */
+                    bottom-0 left-0 w-full h-[75vh] rounded-t-3xl border-b-0
+                    ${props.isOpen ? 'translate-y-0 shadow-[0_-8px_30px_rgba(0,0,0,0.5)]' : 'translate-y-full'}
+                    
+                    /* Desktop: Floating Panel logic */
+                    md:h-[80vh] md:w-[340px] md:rounded-2xl md:bottom-auto md:top-1/2 md:-translate-y-1/2
+                    ${props.isOpen ? 'md:translate-x-0 md:opacity-100 md:left-24' : 'md:-translate-x-4 md:opacity-0 md:pointer-events-none md:left-24'}
+                `}
+            >
+                {/* Mobile Drag Handle (Click to close) */}
+                <div className="md:hidden w-full flex justify-center pt-3 pb-1 cursor-pointer active:opacity-70" onClick={props.onClose}>
+                    <div className="w-12 h-1.5 rounded-full bg-white/20" />
+                </div>
+
+                <div className="p-5 border-b border-white/5 flex justify-between items-center bg-white/5">
+                    <h2 className="text-white font-bold text-sm tracking-wider uppercase flex items-center gap-2">
+                        <Sliders size={14} className="text-graph-teal" />
+                        Graph Inspector
+                    </h2>
+                    <button onClick={props.onClose} className="text-white/30 hover:text-white transition-colors">
+                        <X size={16} />
+                    </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-5 space-y-7 custom-scrollbar">
+                    {/* Visual Settings */}
+                    <div className="space-y-3">
+                        <div className="flex justify-between items-center">
+                            <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Visuals</label>
+                        </div>
+
+                        {/* Tunnel Vision Toggle */}
+                        <div className="flex items-center justify-between bg-black/20 p-3 rounded-xl border border-white/5">
+                            <div className="flex flex-col">
+                                <span className="text-[11px] font-medium text-white">Tunnel Vision</span>
+                                <span className="text-[9px] text-gray-500">Focus mode (ADHD friendly)</span>
+                            </div>
+                            <div
+                                className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isTunnelVisionEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`}
+                                onClick={props.toggleTunnelVision}
+                            >
+                                <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isTunnelVisionEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                            </div>
+                        </div>
+
+                        {/* Atmosphere Settings */}
+                        <div className="bg-black/20 p-3 rounded-xl border border-white/5 space-y-3">
+                            <div className="flex items-center justify-between mb-1">
+                                <span className="text-[11px] font-medium text-white flex items-center gap-2">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+                                    Atmosphere
+                                </span>
+                                <div
+                                    className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${backgroundConfig.enabled ? 'bg-indigo-600' : 'bg-gray-700'}`}
+                                    onClick={() => setBackgroundConfig({ enabled: !backgroundConfig.enabled })}
+                                >
+                                    <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${backgroundConfig.enabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                                </div>
+                            </div>
+
+                            {backgroundConfig.enabled && (
+                                <>
+                                    <PhysicsSlider
+                                        label="Density"
+                                        value={backgroundConfig.nebulaDensity}
+                                        min={0} max={1} step={0.05}
+                                        onChange={(v) => setBackgroundConfig({ nebulaDensity: v })}
+                                    />
+                                    <PhysicsSlider
+                                        label="Flow Speed"
+                                        value={backgroundConfig.speed}
+                                        min={0} max={3} step={0.1}
+                                        onChange={(v) => setBackgroundConfig({ speed: v })}
+                                    />
+                                    <PhysicsSlider
+                                        label="Opacity"
+                                        value={backgroundConfig.opacity}
+                                        min={0} max={1} step={0.05}
+                                        onChange={(v) => setBackgroundConfig({ opacity: v })}
+                                    />
+                                </>
+                            )}
+                        </div>
+
+                        {/* Agent Fleet Controls */}
+                        <div className="bg-black/20 p-3 rounded-xl border border-white/5 space-y-3">
+                            <div className="flex items-center justify-between mb-1">
+                                <span className="text-[11px] font-medium text-white flex items-center gap-2">
+                                    <Bot size={12} className="text-purple-400" />
+                                    Agent Fleet
+                                </span>
+                                <div
+                                    className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${agentConfig.enabled ? 'bg-purple-600' : 'bg-gray-700'}`}
+                                    onClick={() => setAgentConfig({ enabled: !agentConfig.enabled })}
+                                >
+                                    <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${agentConfig.enabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                                </div>
+                            </div>
+
+                            {agentConfig.enabled && (
+                                <>
+                                    <PhysicsSlider
+                                        label="Count"
+                                        value={agentConfig.count}
+                                        min={0} max={50} step={1}
+                                        onChange={(v) => setAgentConfig({ count: v })}
+                                    />
+                                    <PhysicsSlider
+                                        label="Speed"
+                                        value={agentConfig.speed}
+                                        min={0.1} max={5.0} step={0.1}
+                                        onChange={(v) => setAgentConfig({ speed: v })}
+                                    />
+                                    <PhysicsSlider
+                                        label="Size"
+                                        value={agentConfig.size}
+                                        min={0.5} max={3.0} step={0.1}
+                                        onChange={(v) => setAgentConfig({ size: v })}
+                                    />
+                                    <PhysicsSlider
+                                        label="Avoidance"
+                                        value={agentConfig.avoidanceStrength}
+                                        min={0} max={2.0} step={0.1}
+                                        onChange={(v) => setAgentConfig({ avoidanceStrength: v })}
+                                    />
+                                    
+                                    {/* Demo Controls */}
+                                    <div className="pt-2 border-t border-white/10 space-y-2">
+                                        <div className="text-[10px] uppercase font-bold text-gray-500 tracking-widest mb-2">Demo Controls</div>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <button
+                                                onClick={assignRandomTargets}
+                                                className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-purple-600/20 border border-purple-500/30 text-purple-300 hover:bg-purple-600/30 hover:border-purple-500/50 transition-all text-[10px] font-medium"
+                                            >
+                                                <Target size={11} />
+                                                Assign Targets
+                                            </button>
+                                            <button
+                                                onClick={clearAllTargets}
+                                                className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-red-600/20 border border-red-500/30 text-red-300 hover:bg-red-600/30 hover:border-red-500/50 transition-all text-[10px] font-medium"
+                                            >
+                                                <ZapOff size={11} />
+                                                Clear Beams
+                                            </button>
+                                            <button
+                                                onClick={() => exitRandomAgents(3)}
+                                                className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-amber-600/20 border border-amber-500/30 text-amber-300 hover:bg-amber-600/30 hover:border-amber-500/50 transition-all text-[10px] font-medium"
+                                            >
+                                                <LogOut size={11} />
+                                                Exit 3
+                                            </button>
+                                            <button
+                                                onClick={exitAllAgents}
+                                                className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-orange-600/20 border border-orange-500/30 text-orange-300 hover:bg-orange-600/30 hover:border-orange-500/50 transition-all text-[10px] font-medium"
+                                            >
+                                                <LogOutAll size={11} />
+                                                Exit All
+                                            </button>
+                                        </div>
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="h-px bg-white/10" />
+
+                    {/* Render Mode Section */}
+                    <div className="space-y-3">
+                        <div className="flex justify-between items-center">
+                            <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Rendering Engine</label>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 bg-black/20 p-1 rounded-xl">
+                            <button
+                                onClick={() => props.setRenderMode('react')}
+                                className={`flex items-center justify-center gap-2 py-2 rounded-lg text-[10px] font-bold transition-all ${
+                                    props.renderMode === 'react'
+                                        ? 'bg-graph-teal text-black shadow-lg'
+                                        : 'text-gray-400 hover:text-white'
+                                }`}
+                            >
+                                <Cpu size={12} /> REACT
+                            </button>
+                            <button
+                                onClick={() => props.setRenderMode('pixi')}
+                                className={`flex items-center justify-center gap-2 py-2 rounded-lg text-[10px] font-bold transition-all ${
+                                    props.renderMode === 'pixi'
+                                        ? 'bg-graph-amber text-black shadow-lg'
+                                        : 'text-gray-400 hover:text-white'
+                                }`}
+                            >
+                                <Zap size={12} /> GPU / PIXI
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="h-px bg-white/10" />
+
+                    {/* Camera / RTS Controls */}
+                    <div className="space-y-4">
+                        <div className="flex justify-between items-center">
+                            <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">RTS Camera</label>
+                        </div>
+                        
+                        {/* Panning Controls */}
+                        <div className="bg-black/20 p-3 rounded-xl border border-white/5 space-y-3">
+                            <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-medium text-white flex items-center gap-2">
+                                    <Move size={12} className="text-graph-amber" />
+                                    Auto Panning
+                                </span>
+                                <div
+                                    className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${cameraConfig.panning.enabled ? 'bg-graph-amber' : 'bg-gray-700'}`}
+                                    onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, enabled: !prev.panning.enabled } }))}
+                                >
+                                    <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${cameraConfig.panning.enabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                                </div>
+                            </div>
+
+                            {cameraConfig.panning.enabled && (
+                                <>
+                                    {/* Mode Toggle */}
+                                    <div className="flex bg-black/40 p-1 rounded-lg mb-2">
+                                        <button
+                                            onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, mode: 'edge' } }))}
+                                            className={`flex-1 text-[9px] py-1 rounded transition-all ${cameraConfig.panning.mode === 'edge' ? 'bg-graph-teal text-black font-bold' : 'text-gray-400 hover:text-white'}`}
+                                        >
+                                            EDGE
+                                        </button>
+                                        <button
+                                            onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, mode: 'cursor' } }))}
+                                            className={`flex-1 text-[9px] py-1 rounded transition-all ${cameraConfig.panning.mode === 'cursor' ? 'bg-graph-teal text-black font-bold' : 'text-gray-400 hover:text-white'}`}
+                                        >
+                                            CURSOR
+                                        </button>
+                                    </div>
+
+                                    <div className="flex items-center gap-2 text-[10px]">
+                                        <button 
+                                            onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, activeMode: 'always' } }))}
+                                            className={`flex-1 py-1.5 rounded border transition-colors ${cameraConfig.panning.activeMode === 'always' ? 'bg-white/10 border-white/30 text-white' : 'border-transparent text-gray-500 hover:text-gray-300'}`}
+                                        >
+                                            Always On
+                                        </button>
+                                        <button 
+                                            onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, activeMode: 'keypress' } }))}
+                                            className={`flex-1 py-1.5 rounded border transition-colors ${cameraConfig.panning.activeMode === 'keypress' ? 'bg-white/10 border-white/30 text-white' : 'border-transparent text-gray-500 hover:text-gray-300'}`}
+                                        >
+                                            Hold Key
+                                        </button>
+                                    </div>
+                                    
+                                    {cameraConfig.panning.activeMode === 'keypress' && (
+                                        <div className="flex justify-between items-center px-1">
+                                            <span className="text-[10px] text-gray-400">Activation Key</span>
+                                            <select 
+                                                value={cameraConfig.panning.activationKey}
+                                                onChange={(e) => setCameraConfig(prev => ({ panning: { ...prev.panning, activationKey: e.target.value as any } }))}
+                                                className="bg-black border border-white/20 rounded text-[10px] text-white px-2 py-0.5 outline-none"
+                                            >
+                                                <option value="Control">Ctrl</option>
+                                                <option value="Shift">Shift</option>
+                                                <option value="Alt">Alt</option>
+                                            </select>
+                                        </div>
+                                    )}
+
+                                    {cameraConfig.panning.mode === 'edge' ? (
+                                        <PhysicsSlider
+                                            label="Edge Zone"
+                                            value={cameraConfig.panning.zoneSize}
+                                            min={10} max={200} step={10}
+                                            onChange={(v) => setCameraConfig(prev => ({ panning: { ...prev.panning, zoneSize: v } }))}
+                                        />
+                                    ) : (
+                                        <>
+                                            <PhysicsSlider
+                                                label="Deadzone"
+                                                value={cameraConfig.panning.deadzone}
+                                                min={0} max={0.4} step={0.01}
+                                                onChange={(v) => setCameraConfig(prev => ({ panning: { ...prev.panning, deadzone: v } }))}
+                                            />
+                                            <PhysicsSlider
+                                                label="Momentum"
+                                                value={1 - cameraConfig.panning.smoothing}
+                                                min={0.1} max={0.99} step={0.01}
+                                                onChange={(v) => setCameraConfig(prev => ({ panning: { ...prev.panning, smoothing: 1 - v } }))}
+                                            />
+                                        </>
+                                    )}
+
+                                    <PhysicsSlider
+                                        label="Max Speed"
+                                        value={cameraConfig.panning.speed}
+                                        min={5} max={50} step={1}
+                                        onChange={(v) => setCameraConfig(prev => ({ panning: { ...prev.panning, speed: v } }))}
+                                    />
+                                </>
+                            )}
+                        </div>
+
+                        <PhysicsSlider
+                            label="Zoom Sensitivity"
+                            value={cameraConfig.zoomSensitivity}
+                            min={0.05} max={0.5} step={0.05}
+                            onChange={(v) => setCameraConfig({ zoomSensitivity: v })}
+                        />
+                    </div>
+
+                    <div className="h-px bg-white/10" />
+
+                    {/* Card Size Section */}
+                    <div className="space-y-4">
+                        <div className="flex justify-between items-center">
+                            <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Card Scale</label>
+                        </div>
+                        <PhysicsSlider
+                            label="Mini Card"
+                            value={cardScale.mini}
+                            min={0.5} max={2.0} step={0.1}
+                            onChange={(v) => setCardScale({ mini: v })}
+                        />
+                        <PhysicsSlider
+                            label="Full Card"
+                            value={cardScale.full}
+                            min={0.5} max={2.0} step={0.1}
+                            onChange={(v) => setCardScale({ full: v })}
+                        />
+                    </div>
+
+                    <div className="h-px bg-white/10" />
+
+                    {/* Grouping Section */}
+                    <div className="space-y-3">
+                        <div className="flex justify-between items-center">
+                            <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Grouping</label>
+                            <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isGroupingEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`} onClick={props.toggleGrouping}>
+                                <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isGroupingEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                            </div>
+                        </div>
+
+                        {props.isGroupingEnabled && (
+                            <div className="grid grid-cols-2 gap-2">
+                                {(['groupId', 'type', 'status', 'priority'] as GroupingField[]).map(field => (
+                                    <button
+                                        key={field}
+                                        onClick={() => props.setGroupingField(field)}
+                                        className={`px-3 py-2.5 rounded-lg border text-[10px] uppercase tracking-wide transition-all text-left flex items-center justify-between ${
+                                            props.groupingField === field
+                                                ? 'bg-graph-teal/10 border-graph-teal/50 text-graph-teal'
+                                                : 'bg-black/20 border-white/5 text-gray-400 hover:border-white/20'
+                                        }`}
+                                    >
+                                        <span className="capitalize">{field === 'groupId' ? 'Default' : field}</span>
+                                        {props.groupingField === field && <ChevronRight size={12} />}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="h-px bg-white/10" />
+
+                    {/* Physics Section */}
+                    <div className="space-y-5">
+                        <div className="flex justify-between items-center">
+                            <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Physics Engine</label>
+                            <button
+                                onClick={props.resetPhysics}
+                                className="text-[9px] text-white/30 hover:text-white flex items-center gap-1 uppercase tracking-wider"
+                            >
+                                <RotateCcw size={10} /> Reset
+                            </button>
+                        </div>
+
+                        <PhysicsSlider
+                            label="Gravity"
+                            value={props.physics.gravity}
+                            min={0} max={2} step={0.1}
+                            onChange={(v) => props.handlePhysicsChange('gravity', v)}
+                        />
+                        <PhysicsSlider
+                            label="Repulsion"
+                            value={props.physics.repulsion}
+                            min={0} max={2} step={0.1}
+                            onChange={(v) => props.handlePhysicsChange('repulsion', v)}
+                        />
+                        <PhysicsSlider
+                            label="Collision Radius"
+                            value={props.physics.collisionRadius}
+                            min={20} max={250} step={5}
+                            onChange={(v) => props.handlePhysicsChange('collisionRadius', v)}
+                        />
+                        <PhysicsSlider
+                            label="Friction (Decay)"
+                            value={props.physics.friction}
+                            min={0.5} max={0.99} step={0.01}
+                            onChange={(v) => props.handlePhysicsChange('friction', v)}
+                        />
+                        <PhysicsSlider
+                            label="Group Force"
+                            value={props.physics.groupingForce}
+                            min={0} max={1} step={0.05}
+                            onChange={(v) => props.handlePhysicsChange('groupingForce', v)}
+                        />
+                        <PhysicsSlider
+                            label="Group Distance"
+                            value={props.physics.groupDistance}
+                            min={50} max={1000} step={50}
+                            onChange={(v) => props.handlePhysicsChange('groupDistance', v)}
+                        />
+                        <PhysicsSlider
+                            label="Orbit Speed"
+                            value={props.physics.orbitSpeed ?? 1.0}
+                            min={0} max={5} step={0.1}
+                            onChange={(v) => props.handlePhysicsChange('orbitSpeed', v)}
+                        />
+                    </div>
+                </div>
+
+                <div className="p-4 border-t border-white/5 bg-white/5 text-[10px] text-gray-500 font-mono text-center">
+                    Workforce Graph v2.0 • WebGL + PixiJS
+                </div>
+            </div>
+        );
+    };
+approved: false
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: undone
+id: 160

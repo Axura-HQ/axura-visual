@@ -228,7 +228,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   assignRandomTargets: () => {
     withEngine(get, (e) => {
       if (e.agentSystem) {
-        e.agentSystem.setRandomTargets(e.data.nodes);
+        e.agentSystem.setRandomTargets(e.graphData.nodes);
       }
     });
   },

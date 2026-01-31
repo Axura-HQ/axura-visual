@@ -356,6 +356,10 @@ export class GraphEngine {
     }
 
     updateAgentConfig(config: AgentConfig) {
+        // Handle enabled state change
+        if (config.enabled !== undefined) {
+            this.agentSystem.container.visible = config.enabled;
+        }
         this.agentSystem.updateConfig(config);
     }
 

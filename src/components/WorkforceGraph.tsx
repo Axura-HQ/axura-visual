@@ -6,7 +6,6 @@ import { DevTools } from './DevTools';
 import { GraphData } from '../types';
 import { Minimap } from './Minimap';
 import { useGraphStore } from '../store/graphStore';
-import { useFilterStore } from '../store/filterStore';
 import { GraphOverlay } from './GraphOverlay';
 import { SearchBar } from './SearchBar';
 
@@ -39,8 +38,7 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
         setData(data);
     }, [data, setData]);
 
-    const engine = useGraphStore(state => state.engine);
-    
+    // Engine reference is managed via store subscription
     // Filter syncing is now managed internally by the GraphEngine via store subscription
 
     useEffect(() => {

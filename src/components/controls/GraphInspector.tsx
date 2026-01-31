@@ -1,6 +1,6 @@
 import React from 'react';
 import { Sliders, X, RotateCcw, ChevronRight, Zap, Cpu, Move, Bot, Target, ZapOff, LogOut, LogOut as LogOutAll } from 'lucide-react';
-import { PhysicsConfig, GroupingField, RenderMode, BackgroundConfig, CameraConfig } from '../../types';
+import { PhysicsConfig, GroupingField, RenderMode } from '../../types';
 import { PhysicsSlider } from './PhysicsSlider';
 import { useGraphStore } from '../../store/graphStore';
 

@@ -1,4 +1,9 @@
 ===
+all about agent fleet
+1. entrance exist pixi anim so shaking weird, I want amazing distorted warp drive like in video game
+2. many features in UI agent control of agent fleet not working. especially laser beaming, sizing, etc.. also the on off not working
+
+===
 
 add cinematic camera zoom in and out effect while focusing and defocusing node
 
