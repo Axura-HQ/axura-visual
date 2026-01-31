@@ -302,4 +302,21 @@ export class CameraSystem {
     isBoundsTrackingActive(): boolean {
         return this.trackingBounds !== null;
     }
+
+    setPosition(worldX: number, worldY: number) {
+        this.stopTracking();
+        const screenW = this.app.screen.width;
+        const screenH = this.app.screen.height;
+        
+        // Center the world coordinate: T = Center - World * Scale
+        const targetX = (screenW / 2) - worldX * this.currentZoom;
+        const targetY = (screenH / 2) - worldY * this.currentZoom;
+        
+        gsap.to(this.worldContainer, {
+            x: targetX,
+            y: targetY,
+            duration: 0.5,
+            ease: "power2.out"
+        });
+    }
 }

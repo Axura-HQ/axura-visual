@@ -1,3 +1,7 @@
+===
+
+add cinematic camera zoom in and out effect while focusing and defocusing node
+
 === DONE
 
 search bar/field only expand on hover
@@ -27,8 +31,9 @@ pixi: add depth perceived and cool smoky nebulas cloud effect so everything as g
 
 === DOING
 
-do you know gource visualization https://gource.io/ ? I like it, especially the visual actors hitting nodes around, I want to have it.
-lets implement it as AgentSystem, dont forget the laser beam and amazing UI UX
+lets add new type of node which is agent. implement it as AgentSystem, dont forget the laser beaming to nodes to represent human or ai working on task nodes and amazing UI UX.... but first create the Agent visuals as amazing fleet floating around like  Ephemeris YrdVaab game... then continue the interaction beaming lasers to nodes after my mark
+
+.. use search-replace strategy, make sure in correct and valid format
 
 ===
 

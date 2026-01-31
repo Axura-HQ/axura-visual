@@ -1,189 +1,490 @@
 import * as PIXI from 'pixi.js';
-import { GraphData, Agent, AgentConfig, NodeData } from '../../types';
-import { COLORS } from '../../utils/constants';
+import gsap from 'gsap';
+import { NodeData } from '../../types';
+
+export interface AgentData {
+  id: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  type: 'human' | 'ai';
+  name: string;
+  energy: number;
+  targetNodeId?: string | number | null;
+  isBeaming: boolean;
+  beamProgress: number;
+  color: number;
+  size: number;
+  pulsePhase: number;
+  rotation: number;
+  rotationSpeed: number;
+  orbitCenterX: number;
+  orbitCenterY: number;
+  orbitRadius: number;
+  orbitAngle: number;
+  orbitSpeed: number;
+  floatOffset: number;
+  floatSpeed: number;
+  trail: { x: number; y: number; alpha: number }[];
+}
 
 export class AgentSystem {
-    container: PIXI.Container;
-    graphics: PIXI.Graphics;
-    beamGraphics: PIXI.Graphics;
+  app: PIXI.Application;
+  container: PIXI.Container;
+  agents: AgentData[] = [];
+  agentSprites: Map<string, PIXI.Container> = new Map();
+  beamGraphics: PIXI.Graphics;
+  trailGraphics: PIXI.Graphics;
+  
+  // Performance: Object pools
+  private haloPool: PIXI.Graphics[] = [];
+  private bodyPool: PIXI.Graphics[] = [];
+  private corePool: PIXI.Graphics[] = [];
+  private ringPool: PIXI.Graphics[] = [];
+  private labelPool: PIXI.Text[] = [];
+  
+  // Visual configuration
+  private config = {
+    agentCount: 12,
+    humanRatio: 0.5,
+    colors: {
+      human: 0x38bdf8, // Cyan blue
+      ai: 0xa855f7,    // Purple
+      beamHuman: 0x7dd3fc,
+      beamAI: 0xd8b4fe
+    },
+    glowIntensity: 1.5,
+    trailLength: 8,
+    orbitSpeedBase: 0.0003,
+    floatSpeedBase: 0.002,
+    worldBounds: { width: 2000, height: 2000 }
+  };
 
-    agents: Agent[] = [];
-    private lastSpawnTime = 0;
-    private poolIndex = 0; // Simple ID generator
+  // Time tracking
+  private time = 0;
 
-    // Config
-    config: AgentConfig;
-
-    constructor(worldContainer: PIXI.Container, config: AgentConfig) {
-        this.config = config;
-
-        this.container = new PIXI.Container();
-        this.container.label = 'agents-layer';
-
-        // Separate graphics for beams (glowy) and bodies (crisp)
-        this.beamGraphics = new PIXI.Graphics();
-        this.beamGraphics.alpha = 0.8;
-
-        this.graphics = new PIXI.Graphics();
-
-        this.container.addChild(this.beamGraphics);
-        this.container.addChild(this.graphics);
-
-        worldContainer.addChild(this.container);
+  constructor(app: PIXI.Application, worldBounds?: { width: number; height: number }) {
+    this.app = app;
+    this.container = new PIXI.Container();
+    this.container.eventMode = 'none';
+    
+    if (worldBounds) {
+      this.config.worldBounds = worldBounds;
     }
 
-    update(delta: number, now: number, data: GraphData) {
-        if (!this.config.enabled) {
-            this.container.visible = false;
-            return;
-        }
-        this.container.visible = true;
+    // Create graphics layers
+    this.trailGraphics = new PIXI.Graphics();
+    this.beamGraphics = new PIXI.Graphics();
+    
+    this.container.addChild(this.trailGraphics);
+    this.container.addChild(this.beamGraphics);
 
-        // 1. Spawning Logic
-        if (this.agents.length < this.config.maxAgents && now - this.lastSpawnTime > this.config.spawnRate) {
-            this.spawnAgent(data);
-            this.lastSpawnTime = now;
-        }
+    this.initializeAgents();
+  }
 
-        // 2. Update Agents
-        // We iterate backwards to allow removal
-        for (let i = this.agents.length - 1; i >= 0; i--) {
-            const agent = this.agents[i];
-            const target = data.nodes.find(n => n.id === agent.targetId);
-            const source = data.nodes.find(n => n.id === agent.sourceId);
+  private initializeAgents() {
+    const centerX = 0;
+    const centerY = 0;
 
-            // Kill if target/source removed or hidden
-            if (!target || !source || (target as any)._isHidden || (source as any)._isHidden) {
-                this.agents.splice(i, 1);
-                continue;
-            }
+    for (let i = 0; i < this.config.agentCount; i++) {
+      const isHuman = i < this.config.agentCount * this.config.humanRatio;
+      const angle = (i / this.config.agentCount) * Math.PI * 2;
+      const radius = 300 + Math.random() * 400;
+      
+      const agent: AgentData = {
+        id: `agent-${i}`,
+        x: centerX + Math.cos(angle) * radius,
+        y: centerY + Math.sin(angle) * radius,
+        vx: 0,
+        vy: 0,
+        type: isHuman ? 'human' : 'ai',
+        name: isHuman ? `Operator ${i + 1}` : `AI Unit ${i + 1}`,
+        energy: 0.7 + Math.random() * 0.3,
+        targetNodeId: null,
+        isBeaming: false,
+        beamProgress: 0,
+        color: isHuman ? this.config.colors.human : this.config.colors.ai,
+        size: isHuman ? 12 : 10,
+        pulsePhase: Math.random() * Math.PI * 2,
+        rotation: Math.random() * Math.PI * 2,
+        rotationSpeed: (Math.random() - 0.5) * 0.02,
+        orbitCenterX: centerX,
+        orbitCenterY: centerY,
+        orbitRadius: radius,
+        orbitAngle: angle,
+        orbitSpeed: this.config.orbitSpeedBase * (0.5 + Math.random()),
+        floatOffset: Math.random() * Math.PI * 2,
+        floatSpeed: this.config.floatSpeedBase * (0.8 + Math.random() * 0.4),
+        trail: []
+      };
 
-            // Record history for trails
-            if (agent.state === 'moving') {
-                agent.history.push({ x: agent.x, y: agent.y });
-                if (agent.history.length > 10) agent.history.shift();
-            }
-
-            if (agent.state === 'moving') {
-                const dx = target.x - agent.x;
-                const dy = target.y - agent.y;
-                const dist = Math.sqrt(dx * dx + dy * dy);
-                const speed = 8 + (Math.random() * 2); // Fast movement
-
-                if (dist < 60) {
-                    // Arrived at engagement distance
-                    agent.state = 'beaming';
-                    agent.life = this.config.beamDuration;
-                } else {
-                    agent.x += (dx / dist) * speed;
-                    agent.y += (dy / dist) * speed;
-                }
-            }
-            else if (agent.state === 'beaming') {
-                // Orbit or hover slightly
-                agent.x += (Math.random() - 0.5) * 2;
-                agent.y += (Math.random() - 0.5) * 2;
-
-                agent.life--;
-
-                if (agent.life <= 0) {
-                    agent.state = 'fading';
-                    agent.life = 20; // Frames to fade out
-                }
-            }
-            else if (agent.state === 'fading') {
-                agent.life--;
-                if (agent.life <= 0) {
-                    this.agents.splice(i, 1);
-                }
-            }
-        }
+      this.agents.push(agent);
+      this.createAgentVisual(agent);
     }
+  }
 
-    render(data: GraphData) {
-        if (!this.config.enabled) return;
+  // Performance: Object pooling for graphics
+  private getFromPool<T>(pool: T[], factory: () => T): T {
+    return pool.length > 0 ? pool.pop()! : factory();
+  }
 
-        this.graphics.clear();
-        this.beamGraphics.clear();
+  private returnToPool<T>(pool: T[], item: T) {
+    pool.push(item);
+  }
 
-        this.agents.forEach(agent => {
-            const alpha = agent.state === 'fading' ? agent.life / 20 : 1.0;
-            const target = data.nodes.find(n => n.id === agent.targetId);
+  private createAgentVisual(agent: AgentData) {
+    const container = new PIXI.Container();
+    container.x = agent.x;
+    container.y = agent.y;
 
-            // 1. Draw Trail
-            if (agent.history.length > 1) {
-                this.graphics.moveTo(agent.history[0].x, agent.history[0].y);
-                for (let i = 1; i < agent.history.length; i++) {
-                    const p = agent.history[i];
-                    const tailAlpha = (i / agent.history.length) * 0.5 * alpha;
-                    this.graphics.lineTo(p.x, p.y);
-                    this.graphics.stroke({ width: 2, color: agent.color, alpha: tailAlpha, cap: 'round' });
-                    this.graphics.beginPath();
-                }
-            }
+    // Outer glow (halo) - from pool
+    const halo = this.getFromPool(this.haloPool, () => new PIXI.Graphics());
+    this.drawHalo(halo, agent);
+    halo.name = 'halo';
+    container.addChild(halo);
 
-            // 2. Draw Agent Body (Drone)
-            this.graphics.beginPath();
-            this.graphics.circle(agent.x, agent.y, 4);
-            this.graphics.fill({ color: 0x0a0c0f, alpha: 1 * alpha }); // Dark center
-            this.graphics.stroke({ color: agent.color, width: 2, alpha: 1 * alpha });
+    // Core body - from pool
+    const body = this.getFromPool(this.bodyPool, () => new PIXI.Graphics());
+    this.drawBody(body, agent);
+    body.name = 'body';
+    container.addChild(body);
 
-            // 3. Draw Beam (Laser)
-            if (agent.state === 'beaming' && target) {
-                // Main Beam
-                this.beamGraphics.moveTo(agent.x, agent.y);
-                this.beamGraphics.lineTo(target.x, target.y);
-                this.beamGraphics.stroke({ color: agent.color, width: 2, alpha: 0.8 * alpha });
+    // Inner core glow - from pool
+    const core = this.getFromPool(this.corePool, () => new PIXI.Graphics());
+    this.drawCore(core, agent);
+    core.name = 'core';
+    container.addChild(core);
 
-                // Glow Core
-                this.beamGraphics.moveTo(agent.x, agent.y);
-                this.beamGraphics.lineTo(target.x, target.y);
-                this.beamGraphics.stroke({ color: 0xffffff, width: 1, alpha: 0.9 * alpha });
+    // Status ring (rotating) - from pool
+    const ring = this.getFromPool(this.ringPool, () => new PIXI.Graphics());
+    this.drawRing(ring, agent);
+    ring.name = 'ring';
+    container.addChild(ring);
 
-                // Impact Point (Spark)
-                this.beamGraphics.circle(target.x, target.y, Math.random() * 5 + 2);
-                this.beamGraphics.fill({ color: 0xffffff, alpha: 0.6 * alpha });
-            }
+    // Label (only visible on hover/zoom) - from pool
+    const label = this.getFromPool(this.labelPool, () => new PIXI.Text({
+      text: agent.name,
+      style: {
+        fontFamily: 'Inter, system-ui, sans-serif',
+        fontSize: 10,
+        fill: agent.color,
+        align: 'center'
+      }
+    }));
+    label.anchor.set(0.5, 0);
+    label.y = agent.size + 8;
+    label.alpha = 0;
+    label.name = 'label';
+    container.addChild(label);
+
+    this.container.addChild(container);
+    this.agentSprites.set(agent.id, container);
+
+    // Entrance animation
+    container.scale.set(0);
+    gsap.to(container.scale, {
+      x: 1,
+      y: 1,
+      duration: 0.8,
+      ease: 'back.out(1.7)',
+      delay: Math.random() * 0.5
+    });
+  }
+
+  private drawHalo(g: PIXI.Graphics, agent: AgentData) {
+    const haloSize = agent.size * 3;
+    const alpha = 0.15 * agent.energy;
+    
+    g.clear();
+    g.circle(0, 0, haloSize);
+    g.fill({ color: agent.color, alpha });
+    
+    // Add blur filter for glow effect
+    const blurFilter = new PIXI.BlurFilter();
+    blurFilter.strength = 8;
+    g.filters = [blurFilter];
+  }
+
+  private drawBody(g: PIXI.Graphics, agent: AgentData) {
+    g.clear();
+    
+    if (agent.type === 'human') {
+      // Human agents: Diamond shape
+      g.moveTo(0, -agent.size);
+      g.lineTo(agent.size * 0.7, 0);
+      g.lineTo(0, agent.size);
+      g.lineTo(-agent.size * 0.7, 0);
+      g.closePath();
+    } else {
+      // AI agents: Hexagon shape
+      for (let i = 0; i < 6; i++) {
+        const angle = (i / 6) * Math.PI * 2 - Math.PI / 2;
+        const x = Math.cos(angle) * agent.size;
+        const y = Math.sin(angle) * agent.size;
+        if (i === 0) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      }
+      g.closePath();
+    }
+    
+    g.fill({ color: agent.color, alpha: 0.3 });
+    g.stroke({ color: agent.color, width: 2, alpha: 0.8 });
+  }
+
+  private drawCore(g: PIXI.Graphics, agent: AgentData) {
+    g.clear();
+    g.circle(0, 0, agent.size * 0.4);
+    g.fill({ color: 0xffffff, alpha: 0.9 });
+    
+    // Inner glow
+    g.circle(0, 0, agent.size * 0.25);
+    g.fill({ color: agent.color, alpha: 1 });
+  }
+
+  private drawRing(g: PIXI.Graphics, agent: AgentData) {
+    const ringRadius = agent.size * 1.5;
+    g.clear();
+    
+    // Dashed ring effect
+    const segments = 12;
+    for (let i = 0; i < segments; i += 2) {
+      const startAngle = (i / segments) * Math.PI * 2;
+      const endAngle = ((i + 1) / segments) * Math.PI * 2;
+      
+      g.arc(0, 0, ringRadius, startAngle, endAngle);
+    }
+    
+    g.stroke({ color: agent.color, width: 1, alpha: 0.4 });
+  }
+
+  update(delta: number, nodes: NodeData[]) {
+    this.time += delta;
+    
+    // Update agent positions and states
+    this.agents.forEach(agent => {
+      this.updateAgent(agent, delta, nodes);
+    });
+
+    // Update visuals
+    this.updateVisuals();
+    
+    // Render trails
+    this.renderTrails();
+    
+    // Render beams (if any)
+    this.renderBeams(nodes);
+  }
+
+  private updateAgent(agent: AgentData, delta: number, _nodes: NodeData[]) {
+    // Orbital movement
+    agent.orbitAngle += agent.orbitSpeed * delta;
+    
+    // Floating motion (vertical bob)
+    const floatY = Math.sin(this.time * agent.floatSpeed + agent.floatOffset) * 15;
+    const floatX = Math.cos(this.time * agent.floatSpeed * 0.7 + agent.floatOffset) * 8;
+    
+    // Calculate target position
+    const targetX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius + floatX;
+    const targetY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6 + floatY;
+    
+    // Smooth movement
+    const dx = targetX - agent.x;
+    const dy = targetY - agent.y;
+    agent.vx = dx * 0.05;
+    agent.vy = dy * 0.05;
+    
+    agent.x += agent.vx * delta;
+    agent.y += agent.vy * delta;
+    
+    // Update rotation
+    agent.rotation += agent.rotationSpeed * delta;
+    
+    // Update pulse
+    agent.pulsePhase += 0.05 * delta;
+    
+    // Energy fluctuation
+    agent.energy = 0.7 + Math.sin(this.time * 0.001 + agent.pulsePhase) * 0.2;
+
+    // Update trail
+    agent.trail.unshift({ x: agent.x, y: agent.y, alpha: 1 });
+    if (agent.trail.length > this.config.trailLength) {
+      agent.trail.pop();
+    }
+    agent.trail.forEach((t, i) => {
+      t.alpha = 1 - (i / agent.trail.length);
+    });
+
+    // Update beam progress if beaming
+    if (agent.isBeaming && agent.targetNodeId) {
+      agent.beamProgress = Math.min(1, agent.beamProgress + 0.02 * delta);
+    } else {
+      agent.beamProgress = Math.max(0, agent.beamProgress - 0.05 * delta);
+      if (agent.beamProgress <= 0) {
+        agent.isBeaming = false;
+      }
+    }
+  }
+
+  private updateVisuals() {
+    this.agents.forEach(agent => {
+      const sprite = this.agentSprites.get(agent.id);
+      if (!sprite) return;
+
+      // Position
+      sprite.x = agent.x;
+      sprite.y = agent.y;
+      sprite.rotation = agent.rotation;
+
+      // Update halo pulse
+      const halo = sprite.getChildByName('halo') as PIXI.Graphics;
+      if (halo) {
+        const pulseScale = 1 + Math.sin(agent.pulsePhase) * 0.1;
+        halo.scale.set(pulseScale);
+        halo.alpha = agent.energy * 0.5;
+      }
+
+      // Update ring rotation
+      const ring = sprite.getChildByName('ring') as PIXI.Graphics;
+      if (ring) {
+        ring.rotation = -this.time * 0.001;
+      }
+
+      // Update core glow based on energy
+      const core = sprite.getChildByName('core') as PIXI.Graphics;
+      if (core) {
+        core.alpha = 0.7 + agent.energy * 0.3;
+      }
+
+      // Scale based on beaming state
+      if (agent.isBeaming) {
+        sprite.scale.set(1.2);
+      } else {
+        sprite.scale.set(1);
+      }
+    });
+  }
+
+  private renderTrails() {
+    this.trailGraphics.clear();
+    
+    this.agents.forEach(agent => {
+      if (agent.trail.length < 2) return;
+      
+      for (let i = 0; i < agent.trail.length - 1; i++) {
+        const t1 = agent.trail[i];
+        const t2 = agent.trail[i + 1];
+        const alpha = t1.alpha * 0.3;
+        
+        this.trailGraphics.moveTo(t1.x, t1.y);
+        this.trailGraphics.lineTo(t2.x, t2.y);
+        this.trailGraphics.stroke({ 
+          color: agent.color, 
+          width: 2 * (1 - i / agent.trail.length),
+          alpha 
         });
+      }
+    });
+  }
+
+  private renderBeams(nodes: NodeData[]) {
+    this.beamGraphics.clear();
+    
+    this.agents.forEach(agent => {
+      if (!agent.isBeaming || !agent.targetNodeId || agent.beamProgress <= 0) return;
+      
+      const targetNode = nodes.find(n => n.id === agent.targetNodeId);
+      if (!targetNode) return;
+      
+      const beamColor = agent.type === 'human' ? this.config.colors.beamHuman : this.config.colors.beamAI;
+      const progress = agent.beamProgress;
+      
+      // Calculate beam end point based on progress
+      const endX = agent.x + (targetNode.x - agent.x) * progress;
+      const endY = agent.y + (targetNode.y - agent.y) * progress;
+      
+      // Main beam
+      this.beamGraphics.moveTo(agent.x, agent.y);
+      this.beamGraphics.lineTo(endX, endY);
+      this.beamGraphics.stroke({
+        color: beamColor,
+        width: 3 * progress,
+        alpha: 0.8 * progress
+      });
+      
+      // Core beam (brighter)
+      this.beamGraphics.moveTo(agent.x, agent.y);
+      this.beamGraphics.lineTo(endX, endY);
+      this.beamGraphics.stroke({
+        color: 0xffffff,
+        width: 1 * progress,
+        alpha: progress
+      });
+      
+      // Impact glow at beam end
+      if (progress > 0.8) {
+        const impactSize = 15 * (progress - 0.8) * 5;
+        this.beamGraphics.circle(endX, endY, impactSize);
+        this.beamGraphics.fill({ color: beamColor, alpha: 0.5 * (progress - 0.8) * 5 });
+      }
+    });
+  }
+
+  // Public API for controlling agents
+  setAgentTarget(agentId: string, nodeId: string | number | null) {
+    const agent = this.agents.find(a => a.id === agentId);
+    if (!agent) return;
+    
+    agent.targetNodeId = nodeId;
+    agent.isBeaming = nodeId !== null;
+    if (nodeId) {
+      agent.beamProgress = 0;
     }
+  }
 
-    private spawnAgent(data: GraphData) {
-        // Logic: Find a 'person' node to be the source
-        let people = data.nodes.filter(n => n.type === 'person' && !(n as any)._isHidden);
+  setRandomTargets(nodes: NodeData[]) {
+    const taskNodes = nodes.filter(n => n.type === 'task');
+    if (taskNodes.length === 0) return;
+    
+    this.agents.forEach(agent => {
+      if (Math.random() > 0.3) {
+        const randomTask = taskNodes[Math.floor(Math.random() * taskNodes.length)];
+        this.setAgentTarget(agent.id, randomTask.id);
+      } else {
+        this.setAgentTarget(agent.id, null);
+      }
+    });
+  }
 
-        // Fallback if no people: use any visible node
-        if (people.length === 0) people = data.nodes.filter(n => !(n as any)._isHidden);
+  clearAllTargets() {
+    this.agents.forEach(agent => {
+      this.setAgentTarget(agent.id, null);
+    });
+  }
 
-        if (people.length === 0) return;
+  setOrbitCenter(x: number, y: number) {
+    this.agents.forEach(agent => {
+      agent.orbitCenterX = x;
+      agent.orbitCenterY = y;
+    });
+  }
 
-        const source = people[Math.floor(Math.random() * people.length)];
+  showLabels(visible: boolean) {
+    this.agentSprites.forEach(sprite => {
+      const label = sprite.getChildByName('label') as PIXI.Text;
+      if (label) {
+        gsap.to(label, { alpha: visible ? 1 : 0, duration: 0.3 });
+      }
+    });
+  }
 
-        // Find a target: Prefer tasks/projects in the same group
-        let potentialTargets = data.nodes.filter(n =>
-            n.id !== source.id &&
-            (n.type === 'task' || n.type === 'project' || n.type === 'blocker') &&
-            !(n as any)._isHidden
-        );
-
-        // Filter by group if possible to encourage "local" work
-        const groupTargets = potentialTargets.filter(t => t.groupId === source.groupId);
-        if (groupTargets.length > 0) {
-            potentialTargets = groupTargets;
-        }
-
-        if (potentialTargets.length === 0) return;
-        const target = potentialTargets[Math.floor(Math.random() * potentialTargets.length)];
-
-        this.agents.push({
-            id: `agent-${this.poolIndex++}`,
-            x: source.x,
-            y: source.y,
-            sourceId: source.id,
-            targetId: target.id,
-            color: (COLORS as any)[target.type] || COLORS.text,
-            state: 'moving',
-            life: 100,
-            history: []
-        });
-    }
+  destroy() {
+    this.agentSprites.forEach(sprite => {
+      gsap.killTweensOf(sprite);
+      sprite.destroy({ children: false });
+    });
+    this.agentSprites.clear();
+    this.agents = [];
+    this.container.destroy({ children: true });
+  }
 }

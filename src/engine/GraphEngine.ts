@@ -1,7 +1,7 @@
 
 import * as PIXI from 'pixi.js';
 import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef, CardScaleConfig, CameraConfig } from '../types';
-import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII } from '../utils/constants';
+import { CARD_DIMENSIONS, NODE_HIT_RADII } from '../utils/constants';
 import { useGraphStore } from '../store/graphStore';
 import { useFilterStore } from '../store/filterStore';
 
@@ -12,6 +12,7 @@ import { CameraSystem } from './systems/CameraSystem';
 import { InputSystem } from './systems/InputSystem';
 import { RenderSystem } from './systems/RenderSystem';
 import { BackgroundSystem } from './systems/BackgroundSystem';
+import { AgentSystem } from './systems/AgentSystem';
 import { FilterEngine } from './FilterEngine';
 import { FilterState } from '../types/filter';
 
@@ -28,6 +29,7 @@ export class GraphEngine {
     cameraSystem: CameraSystem;
     inputSystem: InputSystem;
     renderSystem: RenderSystem;
+    agentSystem: AgentSystem;
     filterEngine: FilterEngine;
 
     // Data & Config
@@ -67,6 +69,7 @@ export class GraphEngine {
         this.backgroundSystem = new BackgroundSystem(this.app);
         this.cameraSystem = new CameraSystem(this.app, this.worldContainer);
         this.renderSystem = new RenderSystem(this.app, this.worldContainer, this.overlayContainer);
+        this.agentSystem = new AgentSystem(this.app);
         this.filterEngine = new FilterEngine();
 
         this.renderSystem.updateCardScale(state.cardScale);
@@ -144,6 +147,9 @@ export class GraphEngine {
         this.backgroundSystem.init(this.app.screen.width, this.app.screen.height);
         this.app.stage.addChildAt(this.backgroundSystem.container, 0);
 
+        // Add agent system container between background and world
+        this.worldContainer.addChildAt(this.agentSystem.container, 0);
+
         // Ensure overlay is always on top
         this.app.stage.addChild(this.overlayContainer);
 
@@ -181,7 +187,10 @@ export class GraphEngine {
             const worldTransform = this.cameraSystem.getWorldTransform();
             this.backgroundSystem.update(-worldTransform.x / worldTransform.scale, -worldTransform.y / worldTransform.scale, worldTransform.scale);
 
-            // 3. Render
+            // 3. Update Agents (floating fleet)
+            this.agentSystem.update(this.app.ticker.FPS > 0 ? 60 / this.app.ticker.FPS : 1, this.graphData.nodes);
+
+            // 4. Render
             this.renderSystem.syncSprites(this.graphData.nodes);
             this.renderSystem.render(
                 this.graphData,
@@ -492,6 +501,9 @@ export class GraphEngine {
             this.unsubscribeFilterStore();
         }
         this.isDestroyed = true;
+        if (this.agentSystem) {
+            this.agentSystem.destroy();
+        }
         if (this.isInitialized) {
             this.app.destroy(true, { children: true });
         }
