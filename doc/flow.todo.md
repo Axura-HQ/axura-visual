@@ -22,9 +22,11 @@ single tap/click at focused node on full card detail(react/pixi) LOD, should ope
 
 add amazing holographic legends
 
-===
+=== DOING
 
-lets make the project as bun monorepo in packages/ and apps/web as the consumer .
+lets make the project as bun monorepo --filter in packages/ with @ schema and apps/web as the consumer . the vision is to let any graph db like neo4j, falkordb etc having amazing graph visual ... so consumer is only the example of how to use the everything in super simple e2e type safe config based. the name is axura-visual.
+
+again the apps/web is sole example of how devs can use the sdk in the most super granular programmatic API and customizations.
 
 === DONE
 
