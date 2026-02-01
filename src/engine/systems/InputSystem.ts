@@ -1,10 +1,10 @@
 import * as PIXI from 'pixi.js';
-import { CameraSystem } from './CameraSystem';
-import { ZOOM_LEVELS, DEFAULT_CAMERA_CONFIG } from '../../utils/constants';
+import { DEFAULT_CAMERA_CONFIG } from '../../utils/constants';
 import { useGraphStore } from '../../store/graphStore';
 import { CameraConfig } from '../../types';
 import { SignalBus } from '../core/SignalBus';
 import { BaseSystem } from '../core/System';
+import { EVENTS } from '../core/events';
 
 export interface HitTestCallback {
     (x: number, y: number): string | number | null;
@@ -14,9 +14,15 @@ export interface HitTestAgentCallback {
     (x: number, y: number): string | null;
 }
 
+export interface ViewportState {
+    x: number;
+    y: number;
+    zoom: number;
+}
+
 export class InputSystem extends BaseSystem {
     private app: PIXI.Application;
-    private camera: CameraSystem;
+    private getViewport: () => ViewportState;
     private hitTestNode: HitTestCallback;
     private hitTestAgent: HitTestAgentCallback | null = null;
 
@@ -61,10 +67,10 @@ export class InputSystem extends BaseSystem {
     private pressedKeys = new Set<string>();
     private toggleActive = false;  // For keytoggle mode
 
-    constructor(app: PIXI.Application, camera: CameraSystem, bus: SignalBus, hitTestNode: HitTestCallback, hitTestAgent?: HitTestAgentCallback) {
+    constructor(app: PIXI.Application, bus: SignalBus, hitTestNode: HitTestCallback, getViewport: () => ViewportState, hitTestAgent?: HitTestAgentCallback) {
         super(bus);
         this.app = app;
-        this.camera = camera;
+        this.getViewport = getViewport;
         this.hitTestNode = hitTestNode;
         this.hitTestAgent = hitTestAgent || null;
     }
@@ -87,7 +93,7 @@ export class InputSystem extends BaseSystem {
             const y = e.clientY - rect.top;
             const factor = 1 + (this.config.zoomSensitivity || 0.15);
             const delta = e.deltaY > 0 ? (1 / factor) : factor;
-            this.camera.setZoom(this.camera.currentZoom * delta, x, y);
+            this.bus.emit(EVENTS.CAMERA.ZOOM_SCALE, delta, x, y);
         }, { passive: false });
         
         canvas.addEventListener('pointerdown', (e) => {
@@ -210,16 +216,15 @@ export class InputSystem extends BaseSystem {
 
         if (this.activePointers.size === 0) return;
         this.isDragging = true;
-        this.camera.trackNode(null); // Stop tracking on interact
+        this.bus.emit(EVENTS.CAMERA.STOP_TRACKING);
         this.app.canvas.style.cursor = 'grabbing';
-        // this.camera.velocity = { x: 0, y: 0 }; // Velocity removed in favor of GSAP
         this.dragVelocity = { x: 0, y: 0 };
         this.lastCentroid = this.getCentroid();
         
         if (this.activePointers.size === 2) {
             const points = Array.from(this.activePointers.values());
             this.pinchStartDist = Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y);
-            this.pinchStartZoom = this.camera.currentZoom; 
+            this.pinchStartZoom = this.getViewport().zoom;
         }
     }
 
@@ -235,22 +240,13 @@ export class InputSystem extends BaseSystem {
                 const scale = dist / this.pinchStartDist;
                 const newZoom = Math.max(0.1, Math.min(5, this.pinchStartZoom * scale));
                 
-                const t = this.camera.getWorldTransform();
-                const worldX = (currentCentroid.x - t.x) / t.scale;
-                const worldY = (currentCentroid.y - t.y) / t.scale;
-                
-                this.camera.setZoom(newZoom, currentCentroid.x, currentCentroid.y);
-                // Force immediate update for smooth pinch
-                this.camera.currentZoom = newZoom;
-                this.camera.worldContainer.scale.set(newZoom);
-                this.camera.worldContainer.x = currentCentroid.x - worldX * newZoom;
-                this.camera.worldContainer.y = currentCentroid.y - worldY * newZoom;
+                // Emit direct zoom set for smooth pinch
+                this.bus.emit(EVENTS.CAMERA.ZOOM_SET, newZoom, currentCentroid.x, currentCentroid.y, true);
             }
         } else {
             const dx = currentCentroid.x - this.lastCentroid.x;
             const dy = currentCentroid.y - this.lastCentroid.y;
-            this.camera.worldContainer.x += dx;
-            this.camera.worldContainer.y += dy;
+            this.bus.emit(EVENTS.CAMERA.PAN, dx, dy);
             this.dragVelocity = { x: dx, y: dy };
             this.lastDragTime = Date.now();
         }
@@ -264,10 +260,9 @@ export class InputSystem extends BaseSystem {
             
             // Apply momentum if the fling was recent (within 50ms)
             if (this.config.panMomentum && Date.now() - this.lastDragTime < 50) {
-                this.camera.throwMomentum(
+                this.bus.emit(EVENTS.CAMERA.MOMENTUM,
                     this.dragVelocity.x,
-                    this.dragVelocity.y,
-                    this.config.panFriction
+                    this.dragVelocity.y
                 );
             }
         } else {
@@ -370,28 +365,7 @@ export class InputSystem extends BaseSystem {
     }
 
     zoomStep(x: number, y: number, dir: 1 | -1) {
-        const levels = Object.values(ZOOM_LEVELS).sort((a, b) => a.min - b.min);
-        const currentDef = this.camera.getCurrentZoomLevelDef();
-        const idx = levels.findIndex(l => l.name === currentDef.name);
-        
-        let targetZoom = this.camera.currentZoom;
-        
-        if (dir === 1) {
-            if (idx < levels.length - 1) {
-                const next = levels[idx + 1];
-                targetZoom = (next.min + next.max) / 2;
-            } else {
-                targetZoom = this.camera.currentZoom * 1.5;
-            }
-        } else {
-            if (idx > 0) {
-                const prev = levels[idx - 1];
-                targetZoom = (prev.min + prev.max) / 2;
-            } else {
-                targetZoom = this.camera.currentZoom * 0.7;
-            }
-        }
-        this.camera.setZoom(targetZoom, x, y);
+        this.bus.emit(EVENTS.CAMERA.ZOOM_STEP, x, y, dir);
     }
 
     getCentroid() {

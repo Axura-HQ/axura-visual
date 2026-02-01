@@ -80,7 +80,7 @@ export class GraphEngine {
         this.physicsSystem = new PhysicsSystem();
         this.backgroundSystem = new BackgroundSystem(this.app);
         this.parallaxSystem = new ParallaxSystem(this.bus);
-        this.cameraSystem = new CameraSystem(this.app, this.worldContainer);
+        this.cameraSystem = new CameraSystem(this.app, this.worldContainer, this.bus);
         this.renderSystem = new RenderSystem(this.app, this.worldContainer, this.overlayContainer, this.bus, this.parallaxSystem);
         this.agentSystem = new AgentSystem(this.app, this.bus);
         this.filterEngine = new FilterEngine();
@@ -97,9 +97,9 @@ export class GraphEngine {
         // Input system needs access to hit testing which is now visual
         this.inputSystem = new InputSystem(
             this.app,
-            this.cameraSystem,
             this.bus,
             this.hitTestNode.bind(this),
+            () => ({ x: this.worldContainer.x, y: this.worldContainer.y, zoom: this.cameraSystem.currentZoom }),
             this.hitTestAgent.bind(this)
         );
         this.inputSystem.updateConfig(this.cameraConfig);

@@ -3,8 +3,11 @@ import gsap from 'gsap';
 import { ZoomLevelDef, NodeData, EdgeData } from '../../types';
 import { ZOOM_LEVELS } from '../../utils/constants';
 import { useGraphStore } from '../../store/graphStore';
+import { EVENTS } from '../core/events';
+import { BaseSystem } from '../core/System';
+import { SignalBus } from '../core/SignalBus';
 
-export class CameraSystem {
+export class CameraSystem extends BaseSystem {
     public worldContainer: PIXI.Container;
     private app: PIXI.Application;
 
@@ -22,9 +25,43 @@ export class CameraSystem {
     private getNodePos: ((id: string | number) => {x: number, y: number} | undefined) | null = null;
     private getAllNodes: (() => NodeData[]) | null = null;
 
-    constructor(app: PIXI.Application, worldContainer: PIXI.Container) {
+    constructor(app: PIXI.Application, worldContainer: PIXI.Container, bus: SignalBus) {
+        super(bus);
         this.app = app;
         this.worldContainer = worldContainer;
+        this.bindEvents();
+    }
+
+    private bindEvents() {
+        this.bus.on(EVENTS.CAMERA.PAN, (dx: number, dy: number) => {
+            this.worldContainer.x += dx;
+            this.worldContainer.y += dy;
+        });
+
+        this.bus.on(EVENTS.CAMERA.ZOOM_SET, (zoom: number, x: number, y: number, immediate: boolean) => {
+            if (immediate) {
+                this.setZoomImmediate(zoom, x, y);
+            } else {
+                this.setZoom(zoom, x, y);
+            }
+        });
+
+        this.bus.on(EVENTS.CAMERA.ZOOM_SCALE, (factor: number, x: number, y: number) => {
+            this.setZoom(this.currentZoom * factor, x, y);
+        });
+
+        this.bus.on(EVENTS.CAMERA.ZOOM_STEP, (x: number, y: number, dir: 1 | -1) => {
+            this.handleZoomStep(x, y, dir);
+        });
+
+        this.bus.on(EVENTS.CAMERA.MOMENTUM, (vx: number, vy: number) => {
+            const friction = useGraphStore.getState().cameraConfig?.panFriction || 0.92;
+            this.throwMomentum(vx, vy, friction);
+        });
+
+        this.bus.on(EVENTS.CAMERA.STOP_TRACKING, () => {
+            this.stopTracking();
+        });
     }
 
     init() {
@@ -54,12 +91,53 @@ export class CameraSystem {
             duration: 0.6,
             ease: "power2.out",
             onUpdate: () => {
-                this.worldContainer.scale.set(this.currentZoom);
-                this.worldContainer.x = centerX - worldPointX * this.currentZoom;
-                this.worldContainer.y = centerY - worldPointY * this.currentZoom;
+                this.updateWorldTransform(centerX, centerY, worldPointX, worldPointY);
                 this.syncZoomLevel();
             }
         });
+    }
+
+    // Optimized for direct manipulation (pinch)
+    setZoomImmediate(zoom: number, centerX: number, centerY: number) {
+        const newZoom = Math.max(0.1, Math.min(5, zoom));
+        // Calculate pivot based on current transform
+        const worldPointX = (centerX - this.worldContainer.x) / this.currentZoom;
+        const worldPointY = (centerY - this.worldContainer.y) / this.currentZoom;
+        
+        this.currentZoom = newZoom;
+        this.updateWorldTransform(centerX, centerY, worldPointX, worldPointY);
+        this.syncZoomLevel();
+    }
+
+    private updateWorldTransform(centerX: number, centerY: number, worldPointX: number, worldPointY: number) {
+        this.worldContainer.scale.set(this.currentZoom);
+        this.worldContainer.x = centerX - worldPointX * this.currentZoom;
+        this.worldContainer.y = centerY - worldPointY * this.currentZoom;
+    }
+
+    private handleZoomStep(x: number, y: number, dir: 1 | -1) {
+        const levels = Object.values(ZOOM_LEVELS).sort((a, b) => a.min - b.min);
+        const currentDef = this.getCurrentZoomLevelDef();
+        const idx = levels.findIndex(l => l.name === currentDef.name);
+        
+        let targetZoom = this.currentZoom;
+        
+        if (dir === 1) {
+            if (idx < levels.length - 1) {
+                const next = levels[idx + 1];
+                targetZoom = (next.min + next.max) / 2;
+            } else {
+                targetZoom = this.currentZoom * 1.5;
+            }
+        } else {
+            if (idx > 0) {
+                const prev = levels[idx - 1];
+                targetZoom = (prev.min + prev.max) / 2;
+            } else {
+                targetZoom = this.currentZoom * 0.7;
+            }
+        }
+        this.setZoom(targetZoom, x, y);
     }
 
     zoomIn() { this.setZoom(this.currentZoom * 1.5); }
