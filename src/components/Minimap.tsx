@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useCallback } from 'react';
 import { useGraphStore } from '../store/graphStore';
+import { getColorHex } from '../utils/helpers';
 
 const CONFIG = {
     RESOLUTION: 600, // High internal resolution for crisp rendering
@@ -88,16 +89,9 @@ export const Minimap: React.FC = () => {
                 ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
                 ctx.arc(x, y, CONFIG.NODE_SIZE * 3, 0, Math.PI * 2);
             } else {
-                // Use node color from engine, fallback to grey
-                // Convert number (hex) to string if needed
-                let color = '#64748b';
-                if (n.color !== undefined && n.color !== null) {
-                    if (typeof n.color === 'number') {
-                        color = `#${n.color.toString(16).padStart(6, '0')}`;
-                    } else if (typeof n.color === 'string') {
-                        color = n.color;
-                    }
-                }
+                // Use node type color (same as canvas cluster level)
+                const colorHex = getColorHex(n.type);
+                const color = `#${colorHex.toString(16).padStart(6, '0')}`;
                 ctx.fillStyle = color;
                 ctx.arc(x, y, CONFIG.NODE_SIZE, 0, Math.PI * 2);
             }
