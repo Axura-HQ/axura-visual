@@ -1,3 +1,9 @@
+===
+
+on first initialization load ex: ctrl + R or ctrl + shift R ... everyhting got lag and blank screen then components load laggingly very drop fps. any ideas?
+
+=== DONE
+
 should be no any types or unknown types at all in codebase
 
 ===

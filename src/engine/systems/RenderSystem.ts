@@ -148,6 +148,10 @@ export class RenderSystem {
         return guide;
     }
 
+    private pendingNodes: { node: NodeData; index: number }[] = [];
+    private isBatchProcessing = false;
+    private batchSize = 10; // Process 10 nodes per frame
+
     setData(data: GraphData, onHover: (id: string | number | null) => void) {
         this.nodesContainer.removeChildren();
         this.focusedNodesContainer.removeChildren();
@@ -158,11 +162,28 @@ export class RenderSystem {
         this.selectedNodeSprite = null;
         this.hoveredNodeSprite = null;
 
-        data.nodes.forEach((node, index) => {
-            const sprite = this.createNodeSprite(node, index, onHover);
+        // Store nodes for batch processing instead of creating all at once
+        this.pendingNodes = data.nodes.map((node, index) => ({ node, index }));
+        this.isBatchProcessing = true;
+        this.onHover = onHover;
+    }
+
+    private onHover: ((id: string | number | null) => void) | null = null;
+
+    processBatch(): boolean {
+        if (!this.isBatchProcessing || this.pendingNodes.length === 0) {
+            this.isBatchProcessing = false;
+            return false;
+        }
+
+        const batch = this.pendingNodes.splice(0, this.batchSize);
+        batch.forEach(({ node, index }) => {
+            const sprite = this.createNodeSprite(node, index, this.onHover!);
             this.nodeSprites.push(sprite);
             this.nodesContainer.addChild(sprite);
         });
+
+        return this.pendingNodes.length > 0;
     }
 
     createNodeSprite(node: NodeData, index: number, onHover: (id: string | number | null) => void): NodeSprite {

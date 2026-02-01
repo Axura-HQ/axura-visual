@@ -130,8 +130,9 @@ export class GraphEngine {
             background: 0x000000,
             resizeTo: this.container,
             antialias: true,
-            resolution: Math.max(window.devicePixelRatio, 2),
+            resolution: window.devicePixelRatio, // Don't force higher resolution
             autoDensity: true,
+            powerPreference: 'high-performance',
         });
 
         if (this.isDestroyed) {
@@ -170,6 +171,9 @@ export class GraphEngine {
         this.inputSystem.bindEvents();
         useGraphStore.getState().setZoomLevel(0.5);
 
+        // Process initial batch of nodes
+        this.renderSystem.processBatch();
+
         window.addEventListener('resize', () => {
             if (this.isInitialized) {
                 this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
@@ -179,6 +183,9 @@ export class GraphEngine {
 
         this.app.ticker.add(() => {
             if (this.isDestroyed) return;
+
+            // Process batch node creation if pending
+            this.renderSystem.processBatch();
 
             this.stepPhysics();
 
@@ -194,7 +201,9 @@ export class GraphEngine {
             this.backgroundSystem.update(-worldTransform.x / worldTransform.scale, -worldTransform.y / worldTransform.scale, worldTransform.scale);
 
             // 3. Update Agents (floating fleet)
-            this.agentSystem.update(this.app.ticker.FPS > 0 ? 60 / this.app.ticker.FPS : 1, this.graphData.nodes);
+            // Use deltaMS for smoother animation regardless of FPS
+            const delta = this.app.ticker.deltaMS / 16.67; // Normalize to ~60fps
+            this.agentSystem.update(delta, this.graphData.nodes);
 
             // 4. Render
             this.renderSystem.syncSprites(this.graphData.nodes);
