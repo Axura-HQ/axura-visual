@@ -57,6 +57,7 @@ export class InputSystem {
 
     // Keyboard State
     private pressedKeys = new Set<string>();
+    private toggleActive = false;  // For keytoggle mode
 
     constructor(app: PIXI.Application, camera: CameraSystem, hitTestNode: HitTestCallback, hitTestAgent?: HitTestAgentCallback) {
         this.app = app;
@@ -162,7 +163,24 @@ export class InputSystem {
 
         // Keyboard events for modifiers
         window.addEventListener('keydown', (e) => {
-            this.pressedKeys.add(e.key);
+            const key = e.key;
+            const prevSize = this.pressedKeys.size;
+            this.pressedKeys.add(key);
+            
+            // Handle keytoggle mode - toggle on key press (not hold)
+            const conf = this.config.panning;
+            if (conf.activeMode === 'keytoggle' && conf.enabled) {
+                const activationKey = conf.activationKey === 'Meta' ? 'Meta' :
+                                      conf.activationKey === 'Control' ? 'Control' :
+                                      conf.activationKey === 'Shift' ? 'Shift' :
+                                      conf.activationKey === 'Alt' ? 'Alt' :
+                                      conf.activationKey === 'Space' ? ' ' : 'Control';
+                
+                if (key === activationKey && prevSize === this.pressedKeys.size - 1) {
+                    // Key was just pressed (not already held)
+                    this.toggleActive = !this.toggleActive;
+                }
+            }
         });
         window.addEventListener('keyup', (e) => {
             this.pressedKeys.delete(e.key);
@@ -170,6 +188,7 @@ export class InputSystem {
         // Clear keys on blur to avoid stuck keys
         window.addEventListener('blur', () => {
             this.pressedKeys.clear();
+            this.toggleActive = false;
         });
     }
 
@@ -386,21 +405,39 @@ export class InputSystem {
             return { x: 0, y: 0 };
         }
 
-        // Check mode (Always vs Keypress)
-        if (conf.activeMode === 'keypress') {
-             const key = conf.activationKey || 'Control';
-             if (!this.pressedKeys.has(key)) {
-                 // Decelerate if in cursor mode with momentum
-                 if (conf.mode === 'cursor') {
-                     this.cursorPanVelocity.x *= 0.8;
-                     this.cursorPanVelocity.y *= 0.8;
-                     if (Math.abs(this.cursorPanVelocity.x) < 0.1 && Math.abs(this.cursorPanVelocity.y) < 0.1) {
-                         return { x: 0, y: 0 };
-                     }
-                     return { ...this.cursorPanVelocity };
-                 }
-                 return { x: 0, y: 0 };
-             }
+        // Check activation mode
+        const isKeyActive = this.pressedKeys.has(conf.activationKey || 'Control') ||
+                          (conf.activationKey === 'Space' && this.pressedKeys.has(' ')) ||
+                          (conf.activationKey === 'Meta' && (this.pressedKeys.has('Meta') || this.pressedKeys.has('OS')));
+        
+        if (conf.activeMode === 'keyhold') {
+            // Keyhold: must hold key to pan
+            if (!isKeyActive) {
+                // Decelerate if in cursor mode with momentum
+                if (conf.mode === 'cursor') {
+                    this.cursorPanVelocity.x *= (1 - (conf.smoothing || 0.08));
+                    this.cursorPanVelocity.y *= (1 - (conf.smoothing || 0.08));
+                    if (Math.abs(this.cursorPanVelocity.x) < 0.1 && Math.abs(this.cursorPanVelocity.y) < 0.1) {
+                        return { x: 0, y: 0 };
+                    }
+                    return { ...this.cursorPanVelocity };
+                }
+                return { x: 0, y: 0 };
+            }
+        } else if (conf.activeMode === 'keytoggle') {
+            // Keytoggle: press key once to toggle on/off
+            if (!this.toggleActive) {
+                // Decelerate if in cursor mode with momentum
+                if (conf.mode === 'cursor') {
+                    this.cursorPanVelocity.x *= (1 - (conf.smoothing || 0.08));
+                    this.cursorPanVelocity.y *= (1 - (conf.smoothing || 0.08));
+                    if (Math.abs(this.cursorPanVelocity.x) < 0.1 && Math.abs(this.cursorPanVelocity.y) < 0.1) {
+                        return { x: 0, y: 0 };
+                    }
+                    return { ...this.cursorPanVelocity };
+                }
+                return { x: 0, y: 0 };
+            }
         }
 
         // Disable if dragging camera or if mouse is not over canvas
@@ -428,17 +465,44 @@ export class InputSystem {
 
             if (normDist > conf.deadzone) {
                 // Re-map 0..1 from deadzone edge to screen edge
-                // This creates the "highest zone as small area movement" effect because we curve the start
                 const activeT = (normDist - conf.deadzone) / (1.0 - conf.deadzone);
                 
-                // Power curve: Small movements = very slow precision. Large movements = fast.
-                const intensity = Math.pow(activeT, 2.5); // 2.5 power for fine control near center
+                // Apply response curve
+                let intensity: number;
+                const curve = conf.speedCurve || 2.5;
+                const response = conf.cursorResponse || 'exponential';
                 
-                const speed = conf.speed * intensity;
+                switch (response) {
+                    case 'linear':
+                        intensity = activeT;
+                        break;
+                    case 'sigmoid':
+                        // S-curve for smooth acceleration/deceleration
+                        intensity = 1 / (1 + Math.exp(-6 * (activeT - 0.5)));
+                        break;
+                    case 'exponential':
+                    default:
+                        // Power curve: Small movements = very slow precision. Large movements = fast.
+                        intensity = Math.pow(activeT, curve);
+                        break;
+                }
+                
+                // Interpolate between min and max speed
+                const minSpeed = conf.minSpeed || 1;
+                const maxSpeed = conf.speed;
+                const speed = minSpeed + (maxSpeed - minSpeed) * intensity;
+                
+                // Calculate direction
+                let dirX = dx / dist;
+                let dirY = dy / dist;
+                
+                // Apply inversion if enabled
+                if (conf.invertX) dirX = -dirX;
+                if (conf.invertY) dirY = -dirY;
                 
                 // Opposite direction: Negate the offset to pull the world toward the cursor
-                targetVx = -(dx / dist) * speed;
-                targetVy = -(dy / dist) * speed;
+                targetVx = -dirX * speed;
+                targetVy = -dirY * speed;
             }
             
             // Apply Momentum (Smoothing)
@@ -451,8 +515,11 @@ export class InputSystem {
 
         // --- EDGE MODE (Classic) ---
         const margin = conf.zoneSize;
+        const minSpeed = conf.minSpeed || 1;
         const maxSpeed = conf.speed;
-        const power = 2; 
+        const power = conf.edgePower || 2;
+        const invertX = conf.invertX || false;
+        const invertY = conf.invertY || false;
         const ease = (t: number) => Math.pow(t, power);
 
         let vx = 0;
@@ -461,19 +528,23 @@ export class InputSystem {
         // X axis
         if (this.lastMouseX < margin) {
             const t = (margin - this.lastMouseX) / margin;
-            vx = maxSpeed * ease(t);
+            const speed = minSpeed + (maxSpeed - minSpeed) * ease(t);
+            vx = speed * (invertX ? -1 : 1);
         } else if (this.lastMouseX > width - margin) {
             const t = (this.lastMouseX - (width - margin)) / margin;
-            vx = -maxSpeed * ease(t);
+            const speed = minSpeed + (maxSpeed - minSpeed) * ease(t);
+            vx = -speed * (invertX ? -1 : 1);
         }
 
         // Y axis
         if (this.lastMouseY < margin) {
             const t = (margin - this.lastMouseY) / margin;
-            vy = maxSpeed * ease(t);
+            const speed = minSpeed + (maxSpeed - minSpeed) * ease(t);
+            vy = speed * (invertY ? -1 : 1);
         } else if (this.lastMouseY > height - margin) {
             const t = (this.lastMouseY - (height - margin)) / margin;
-            vy = -maxSpeed * ease(t);
+            const speed = minSpeed + (maxSpeed - minSpeed) * ease(t);
+            vy = -speed * (invertY ? -1 : 1);
         }
 
         // No momentum state for edge panning (usually preferred snappy)

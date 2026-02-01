@@ -85,12 +85,22 @@ export interface CameraConfig {
   panning: {
     enabled: boolean;
     mode: 'edge' | 'cursor'; // 'edge' = Classic RTS, 'cursor' = Joystick/Touchpad feel
-    activeMode: 'always' | 'keypress';
-    activationKey: 'Control' | 'Shift' | 'Alt';
+    activeMode: 'always' | 'keyhold' | 'keytoggle'; // 'always' = always on, 'keyhold' = hold key to pan, 'keytoggle' = press to toggle
+    activationKey: 'Control' | 'Shift' | 'Alt' | 'Space' | 'Meta';
     speed: number;        // Max speed
     zoneSize: number;     // Pixel distance for Edge mode
     deadzone: number;     // 0.0-1.0% radius for Cursor mode
     smoothing: number;    // 0.0-1.0, Lower = more momentum/slide
+    // Granular speed control
+    minSpeed: number;     // Minimum speed (for fine control at edge of deadzone)
+    speedCurve: number;   // 1.0 = linear, 2.0+ = exponential curve for precision
+    // Edge mode specific
+    edgePower: number;    // Easing power for edge panning (1.0 = linear, 2.0+ = ease-in)
+    // Cursor mode specific
+    cursorResponse: 'linear' | 'exponential' | 'sigmoid'; // Response curve type
+    // Invert directions
+    invertX: boolean;
+    invertY: boolean;
   };
 }
 

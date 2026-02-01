@@ -56,12 +56,18 @@ export const DEFAULT_CAMERA_CONFIG: import('../types').CameraConfig = {
   panFriction: 0.88,
   panning: {
     enabled: true,
-    mode: 'cursor',       // Defaulting to the requested "Cursor/Touchpad" feel
-    activeMode: 'always',
-    activationKey: 'Control',
-    speed: 12,
-    zoneSize: 100,
-    deadzone: 0.15,       // 15% center deadzone
-    smoothing: 0.08       // Low value = high momentum/smoothness
+    mode: 'cursor',           // Defaulting to the requested "Cursor/Touchpad" feel
+    activeMode: 'always',     // 'always', 'keyhold', 'keytoggle'
+    activationKey: 'Control', // 'Control', 'Shift', 'Alt', 'Space', 'Meta'
+    speed: 12,                // Maximum pan speed
+    minSpeed: 1,              // Minimum pan speed (for fine control)
+    zoneSize: 100,            // Pixel distance for Edge mode
+    deadzone: 0.15,           // 15% center deadzone for cursor mode
+    smoothing: 0.08,          // Low value = high momentum/smoothness (0.01 - 0.5)
+    speedCurve: 2.5,          // Exponential curve for precision control (1.0 - 5.0)
+    edgePower: 2,             // Easing power for edge panning (1.0 - 4.0)
+    cursorResponse: 'exponential', // Response curve: 'linear', 'exponential', 'sigmoid'
+    invertX: false,
+    invertY: false
   }
 };
