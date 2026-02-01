@@ -90,8 +90,8 @@ export class FilterEngine {
         return { visibleNodes: matchedNodes, visibleEdges };
     }
 
-    private evaluateFilter(item: any, filter: PropertyFilter): boolean {
-        const value = item[filter.property];
+    private evaluateFilter(item: NodeData, filter: PropertyFilter): boolean {
+        const value = item[filter.property as keyof NodeData];
         const filterVal = filter.value;
 
         switch (filter.operator) {
@@ -108,9 +108,9 @@ export class FilterEngine {
                 return Number(value) >= min && Number(value) <= max;
             }
             case 'in':
-                return Array.isArray(filterVal) && (filterVal as Array<any>).includes(value);
+                return Array.isArray(filterVal) && (filterVal as (string | number)[]).includes(value as string | number);
             case 'notIn':
-                return Array.isArray(filterVal) && !(filterVal as Array<any>).includes(value);
+                return Array.isArray(filterVal) && !(filterVal as (string | number)[]).includes(value as string | number);
             default: return true;
         }
     }

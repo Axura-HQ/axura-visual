@@ -82,7 +82,7 @@ export const CameraPanel: React.FC<Props> = ({ cameraConfig, setCameraConfig }) 
                                 {ACTIVE_MODES.map(mode => (
                                     <button
                                         key={mode.value}
-                                        onClick={() => updatePanning({ activeMode: mode.value as any })}
+                                        onClick={() => updatePanning({ activeMode: mode.value as CameraConfig['panning']['activeMode'] })}
                                         className={`px-2 py-1.5 rounded text-[9px] transition-all ${
                                             cameraConfig.panning.activeMode === mode.value 
                                                 ? 'bg-graph-purple text-white font-medium' 
@@ -104,7 +104,7 @@ export const CameraPanel: React.FC<Props> = ({ cameraConfig, setCameraConfig }) 
                                     {ACTIVATION_KEYS.map(key => (
                                         <button
                                             key={key.value}
-                                            onClick={() => updatePanning({ activationKey: key.value as any })}
+                                            onClick={() => updatePanning({ activationKey: key.value as CameraConfig['panning']['activationKey'] })}
                                             className={`flex-1 py-1.5 rounded text-[10px] font-mono transition-all ${
                                                 cameraConfig.panning.activationKey === key.value 
                                                     ? 'bg-graph-amber text-black font-bold' 
@@ -154,7 +154,7 @@ export const CameraPanel: React.FC<Props> = ({ cameraConfig, setCameraConfig }) 
                                         {CURSOR_RESPONSES.map(resp => (
                                             <button
                                                 key={resp.value}
-                                                onClick={() => updatePanning({ cursorResponse: resp.value as any })}
+                                                onClick={() => updatePanning({ cursorResponse: resp.value as CameraConfig['panning']['cursorResponse'] })}
                                                 className={`flex-1 text-[9px] py-1 rounded transition-all ${
                                                     cameraConfig.panning.cursorResponse === resp.value 
                                                         ? 'bg-graph-teal text-black font-bold' 

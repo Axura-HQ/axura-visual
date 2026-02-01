@@ -1,6 +1,6 @@
 import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
-import { ZoomLevelDef } from '../../types';
+import { ZoomLevelDef, NodeData, EdgeData } from '../../types';
 import { ZOOM_LEVELS } from '../../utils/constants';
 import { useGraphStore } from '../../store/graphStore';
 
@@ -12,7 +12,7 @@ export class CameraSystem {
     lastLevelName = '';
 
     trackingNodeId: string | number | null = null;
-    trackingBounds: { nodeIds: (string | number)[], edges: any[] } | null = null;
+    trackingBounds: { nodeIds: (string | number)[], edges: EdgeData[] } | null = null;
 
     // Store the zoom level before focusing for restoration on defocus
     private preFocusZoom: number | null = null;
@@ -20,7 +20,7 @@ export class CameraSystem {
     // GSAP Ticker reference for tracking
     private tickListener: ((time: number, deltaTime: number, frame: number) => void) | null = null;
     private getNodePos: ((id: string | number) => {x: number, y: number} | undefined) | null = null;
-    private getAllNodes: (() => any[]) | null = null;
+    private getAllNodes: (() => NodeData[]) | null = null;
 
     constructor(app: PIXI.Application, worldContainer: PIXI.Container) {
         this.app = app;
@@ -90,7 +90,7 @@ export class CameraSystem {
         });
     }
 
-    fitToFocusedNode(nodeId: string | number, nodes: any[], edges: any[]) {
+    fitToFocusedNode(nodeId: string | number, nodes: NodeData[], edges: EdgeData[]) {
         // Find the focused node
         const focusedNode = nodes.find(n => n.id === nodeId);
         if (!focusedNode) return;
@@ -213,7 +213,7 @@ export class CameraSystem {
         this.getNodePos = fn;
     }
 
-    registerAllNodesGetter(fn: () => any[]) {
+    registerAllNodesGetter(fn: () => NodeData[]) {
         this.getAllNodes = fn;
     }
 

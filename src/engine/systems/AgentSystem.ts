@@ -175,7 +175,7 @@ export class AgentSystem {
         isSelected: false
       };
 
-      (agent as any).entranceEdgePosition = edgePos;
+      agent.entranceEdgePosition = edgePos;
       this.agents.push(agent);
       this.agentSprites.set(agent.id, this.renderer.createVisual(agent));
       this.container.addChild(this.agentSprites.get(agent.id)!);
@@ -208,8 +208,8 @@ export class AgentSystem {
   private exitAgent(agent: AgentData) {
       agent.isExiting = true;
       agent.exitProgress = 0;
-      (agent as any).exitStartPosition = { x: agent.x, y: agent.y };
-      (agent as any).exitEdgePosition = this.logic.getEdgePosition(agent.exitEdge);
+      agent.exitStartPosition = { x: agent.x, y: agent.y };
+      agent.exitEdgePosition = this.logic.getEdgePosition(agent.exitEdge);
       // Clear idle state
       agent.idleStartTime = undefined;
       agent.lastTargetNodeId = undefined;
@@ -239,14 +239,14 @@ export class AgentSystem {
           agent.idleStartTime = undefined;
           // Clear trail to prevent artifacts when starting approach
           agent.trail = [];
-          (agent as any).approachStartPosition = null;
-          (agent as any).hasReachedApproach = false;
+          agent.approachStartPosition = null;
+          agent.hasReachedApproach = false;
       } else {
           agent.isApproaching = false;
           agent.isBeaming = false;
           agent.beamProgress = 0;
           agent.beamIntensity = 0;
-          (agent as any).approachStartPosition = null;
+          agent.approachStartPosition = null;
       }
   }
 

@@ -1,12 +1,36 @@
 import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
-import { GraphData, NodeData, RenderMode, CardScaleConfig } from '../../types';
+import { GraphData, NodeData, EdgeData, RenderMode, CardScaleConfig } from '../../types';
 import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII } from '../../utils/constants';
 import { lerpColor, getTypeIcon } from '../../utils/helpers';
 import { GroupSystem } from './GroupSystem';
 import { CameraSystem } from './CameraSystem';
 import { createPixiMiniCard } from '../visuals/PixiMiniCard';
 import { createPixiFullCard } from '../visuals/PixiFullCard';
+
+// Extended type definitions for PIXI.Container with custom properties
+interface NodeSprite extends PIXI.Container {
+    nodeData: NodeData;
+    nodeIndex: number;
+    isHiding?: boolean;
+}
+
+interface GuideSprite extends PIXI.Container {
+    targetId?: string | number;
+    targetIndex?: number;
+    sourceIndex?: number;
+}
+
+interface GroupVisual {
+    x: number;
+    y: number;
+    radius: number;
+    scale: number;
+    isExiting: boolean;
+    _color?: number;
+    _label?: string;
+    _count?: number;
+}
 
 export class RenderSystem {
     // Containers & Graphics
@@ -25,28 +49,22 @@ export class RenderSystem {
     groupLabels: PIXI.Container;
 
     // Visual State
-    nodeSprites: PIXI.Container[] = [];
+    nodeSprites: NodeSprite[] = [];
     groupTextMap: Map<string, PIXI.Text> = new Map();
     renderMode: RenderMode = 'react';
     cardScale: CardScaleConfig = { mini: 1.0, full: 1.0 };
 
     // Selection State (Synced from Engine/Store)
-    private selectedNodeSprite: PIXI.Container | null = null;
-    private hoveredNodeSprite: PIXI.Container | null = null;
+    private selectedNodeSprite: NodeSprite | null = null;
+    private hoveredNodeSprite: NodeSprite | null = null;
     private connectedNodes: Set<number> = new Set();
 
     // Group Visuals Cache (GSAP managed)
-    private groupVisuals: Map<string, { 
-        x: number, 
-        y: number, 
-        radius: number,
-        scale: number, // 0 to 1 multiplier for entrance/exit
-        isExiting: boolean
-    }> = new Map();
+    private groupVisuals: Map<string, GroupVisual> = new Map();
 
     // Guide/Navigation State
-    private activeGuides: PIXI.Container[] = [];
-    private guidePool: PIXI.Container[] = [];
+    private activeGuides: GuideSprite[] = [];
+    private guidePool: GuideSprite[] = [];
     private onNavigate: ((targetId: string | number) => void) | null = null;
 
     // Caching for Optimization
@@ -94,10 +112,10 @@ export class RenderSystem {
         this.onNavigate = handler;
     }
 
-    private getGuideFromPool(): PIXI.Container {
+    private getGuideFromPool(): GuideSprite {
         let guide = this.guidePool.pop();
         if (!guide) {
-            guide = new PIXI.Container();
+            guide = new PIXI.Container() as GuideSprite;
             guide.eventMode = 'static';
             guide.cursor = 'pointer';
 
@@ -119,7 +137,7 @@ export class RenderSystem {
             // Use pointertap for reliable click detection
             guide.on('pointertap', (e) => {
                 e.stopPropagation();
-                const targetId = (guide as any).targetId;
+                const targetId = guide!.targetId;
                 if (this.onNavigate && targetId !== undefined) {
                     this.onNavigate(targetId);
                 }
@@ -147,8 +165,8 @@ export class RenderSystem {
         });
     }
 
-    createNodeSprite(node: NodeData, index: number, onHover: (id: string | number | null) => void) {
-        const container = new PIXI.Container();
+    createNodeSprite(node: NodeData, index: number, onHover: (id: string | number | null) => void): NodeSprite {
+        const container = new PIXI.Container() as NodeSprite;
         container.x = node.x;
         container.y = node.y;
         container.eventMode = 'static';
@@ -157,8 +175,8 @@ export class RenderSystem {
         // Start invisible/small for entrance animation
         container.scale.set(0);
 
-        (container as any).nodeData = node;
-        (container as any).nodeIndex = index;
+        container.nodeData = node;
+        container.nodeIndex = index;
 
         // Level 1: Heat dot
         const heatDot = new PIXI.Graphics();
@@ -171,9 +189,9 @@ export class RenderSystem {
         // Level 2: Glow dot
         const glowDot = new PIXI.Graphics();
         glowDot.circle(0, 0, 16);
-        glowDot.fill({ color: (COLORS as any)[node.type], alpha: 0.6 });
+        glowDot.fill({ color: (COLORS as Record<string, number>)[node.type], alpha: 0.6 });
         glowDot.circle(0, 0, 12);
-        glowDot.fill({ color: (COLORS as any)[node.type], alpha: 0.9 });
+        glowDot.fill({ color: (COLORS as Record<string, number>)[node.type], alpha: 0.9 });
         glowDot.label = 'glowDot';
         glowDot.visible = false;
         container.addChild(glowDot);
@@ -182,7 +200,7 @@ export class RenderSystem {
         const badge = new PIXI.Container();
         const badgeGfx = new PIXI.Graphics();
         const badgeRadius = 24;
-        const badgeColor = (COLORS as any)[node.type];
+        const badgeColor = (COLORS as Record<string, number>)[node.type];
 
         // Background Circle
         badgeGfx.circle(0, 0, badgeRadius);
@@ -258,9 +276,9 @@ export class RenderSystem {
         return container;
     }
 
-    animateHover(container: PIXI.Container, isHovered: boolean) {
+    animateHover(container: NodeSprite, isHovered: boolean) {
         // Don't animate hidden/hiding nodes
-        if ((container as any).isHiding) return;
+        if (container.isHiding) return;
         if (container.scale.x < 0.01) return;
 
         gsap.to(container.scale, {
@@ -297,25 +315,25 @@ export class RenderSystem {
             const sprite = this.nodeSprites[i];
             if (!sprite) return;
 
-            const shouldBeVisible = !(node as any)._isHidden;
-            
+            const shouldBeVisible = !node._isHidden;
+
             if (shouldBeVisible) {
-                if (!sprite.visible || (sprite as any).isHiding) {
+                if (!sprite.visible || sprite.isHiding) {
                     sprite.visible = true;
-                    (sprite as any).isHiding = false;
+                    sprite.isHiding = false;
                     sprite.eventMode = 'static';
                     gsap.to(sprite.scale, { x: 1, y: 1, duration: 0.4, ease: "back.out(1.7)", overwrite: 'auto' });
                 }
             } else {
-                if (sprite.visible && !(sprite as any).isHiding) {
-                    (sprite as any).isHiding = true;
+                if (sprite.visible && !sprite.isHiding) {
+                    sprite.isHiding = true;
                     sprite.eventMode = 'none'; // Disable interactions immediately
-                    gsap.to(sprite.scale, { 
-                        x: 0, y: 0, 
-                        duration: 0.3, 
-                        ease: "power2.in", 
+                    gsap.to(sprite.scale, {
+                        x: 0, y: 0,
+                        duration: 0.3,
+                        ease: "power2.in",
                         overwrite: 'auto',
-                        onComplete: () => { if ((sprite as any).isHiding) sprite.visible = false; } 
+                        onComplete: () => { if (sprite.isHiding) sprite.visible = false; }
                     });
                 }
             }
@@ -335,7 +353,7 @@ export class RenderSystem {
         if (this.lastCameraSystem) this.updateDetailLevel(this.lastCameraSystem, true);
     }
 
-    updateSelectionState(selectedId: string | number | null, hoveredId: string | number | null, nodes: NodeData[], edges: any[]) {
+    updateSelectionState(selectedId: string | number | null, hoveredId: string | number | null, nodes: NodeData[], edges: EdgeData[]) {
         this.connectedNodes.clear();
 
         // Return old guides to pool
@@ -378,12 +396,12 @@ export class RenderSystem {
                     if (targetIndex !== -1) {
                         const targetNode = nodes[targetIndex];
                         // Don't show guides to hidden nodes
-                        if ((targetNode as any)._isHidden) return;
+                        if (targetNode._isHidden) return;
 
                         const guide = this.getGuideFromPool();
-                        (guide as any).targetIndex = targetIndex;
-                        (guide as any).targetId = targetNode.id;
-                        (guide as any).sourceIndex = index;
+                        guide.targetIndex = targetIndex;
+                        guide.targetId = targetNode.id;
+                        guide.sourceIndex = index;
 
                         this.guidesContainer.addChild(guide);
                         this.activeGuides.push(guide);
@@ -440,12 +458,12 @@ export class RenderSystem {
 
     resetNodeVisuals() {
         this.nodeSprites.forEach(sprite => {
-            if (!sprite.visible || (sprite as any).isHiding) return;
-            
+            if (!sprite.visible || sprite.isHiding) return;
+
             // Pop effect: Scale to 0 then back to 1
             gsap.killTweensOf(sprite.scale);
             sprite.scale.set(0);
-            
+
             gsap.to(sprite.scale, {
                 x: 1, y: 1,
                 duration: 0.5,
@@ -493,9 +511,9 @@ export class RenderSystem {
             }
 
             // Persist color/label data on visual for exit phase
-            (visual as any)._color = group.color;
-            (visual as any)._label = group.label;
-            (visual as any)._count = group.nodes.length;
+            visual._color = group.color;
+            visual._label = group.label;
+            visual._count = group.nodes.length;
 
             gsap.to(visual, {
                 x: group.x,
@@ -530,9 +548,9 @@ export class RenderSystem {
         this.groupVisuals.forEach((visual, id) => {
             if (visual.scale < 0.01) return;
 
-            const color = (visual as any)._color || COLORS.project;
-            const labelText = (visual as any)._label || id;
-            const count = (visual as any)._count || 0;
+            const color = visual._color || COLORS.project;
+            const labelText = visual._label || id;
+            const count = visual._count || 0;
 
             const r = visual.radius * visual.scale;
             const alphaScale = visual.scale;
@@ -585,11 +603,11 @@ export class RenderSystem {
             const source = data.nodes[edge.source];
             const target = data.nodes[edge.target];
 
-            if ((source as any)._isHidden || (target as any)._isHidden) return;
+            if (source._isHidden || target._isHidden) return;
 
             const isHighlighted =
-                (this.selectedNodeSprite && ((this.selectedNodeSprite as any).nodeIndex === edge.source || (this.selectedNodeSprite as any).nodeIndex === edge.target)) ||
-                (this.hoveredNodeSprite && ((this.hoveredNodeSprite as any).nodeIndex === edge.source || (this.hoveredNodeSprite as any).nodeIndex === edge.target));
+                (this.selectedNodeSprite && (this.selectedNodeSprite.nodeIndex === edge.source || this.selectedNodeSprite.nodeIndex === edge.target)) ||
+                (this.hoveredNodeSprite && (this.hoveredNodeSprite.nodeIndex === edge.source || this.hoveredNodeSprite.nodeIndex === edge.target));
 
             const targetGraphics = (isHighlighted && isFocusMode) ? this.focusedEdgesGraphics : this.edgesGraphics;
 
@@ -609,8 +627,8 @@ export class RenderSystem {
         const offsetDist = 90; // Increased distance from center
 
         this.activeGuides.forEach(guide => {
-            const source = nodes[(guide as any).sourceIndex];
-            const target = nodes[(guide as any).targetIndex];
+            const source = nodes[guide.sourceIndex!];
+            const target = nodes[guide.targetIndex!];
 
             if (!source || !target) return;
 

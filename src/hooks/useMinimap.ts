@@ -70,7 +70,7 @@ export const useMinimap = (expanded: boolean) => {
                 const cy = node.y * scale + offsetY;
                 if (cx < -5 || cx > width + 5 || cy < -5 || cy > height + 5) return;
                 
-                const colorHex = (COLORS as any)[node.type];
+                const colorHex = COLORS[node.type as keyof typeof COLORS] as number;
                 const colorString = `#${colorHex.toString(16).padStart(6, '0')}`;
                 ctx.beginPath();
                 ctx.arc(cx, cy, expanded ? 3 : 2, 0, Math.PI * 2);

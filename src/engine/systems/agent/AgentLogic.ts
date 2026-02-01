@@ -89,7 +89,7 @@ export class AgentLogic {
         const targetX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius;
         const targetY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
 
-        const edgePos = (agent as any).entranceEdgePosition || { x: agent.x, y: agent.y };
+        const edgePos = agent.entranceEdgePosition || { x: agent.x, y: agent.y };
 
         // Add some curve to the entrance path for more fleet-like movement
         const midOffsetX = Math.sin(progress * Math.PI) * 50 * Math.cos(agent.orbitAngle);
@@ -114,7 +114,7 @@ export class AgentLogic {
 
         if (progress >= 1) {
             agent.isEntering = false;
-            (agent as any).entranceEdgePosition = null;
+            agent.entranceEdgePosition = null;
         }
     }
 
@@ -125,8 +125,8 @@ export class AgentLogic {
         // Easing for more fluid movement - ease in cubic
         const easedProgress = progress * progress * progress;
 
-        const edgePos = (agent as any).exitEdgePosition || this.getEdgePosition(agent.exitEdge);
-        const startPos = (agent as any).exitStartPosition || { x: agent.x, y: agent.y };
+        const edgePos = agent.exitEdgePosition || this.getEdgePosition(agent.exitEdge);
+        const startPos = agent.exitStartPosition || { x: agent.x, y: agent.y };
 
         // Add some curve to the exit path for more fleet-like movement
         const midOffsetX = Math.sin(progress * Math.PI) * 40 * Math.cos(agent.orbitAngle + Math.PI);
@@ -154,9 +154,9 @@ export class AgentLogic {
             agent.exitProgress = 0;
             agent.isEntering = true;
             agent.entranceProgress = 0;
-            agent.entranceEdge = ['top', 'bottom', 'left', 'right'][Math.floor(Math.random() * 4)] as any;
-            (agent as any).exitStartPosition = null;
-            (agent as any).exitEdgePosition = null;
+            agent.entranceEdge = ['top', 'bottom', 'left', 'right'][Math.floor(Math.random() * 4)] as 'top' | 'bottom' | 'left' | 'right';
+            agent.exitStartPosition = null;
+            agent.exitEdgePosition = null;
         }
     }
 
@@ -172,14 +172,14 @@ export class AgentLogic {
         const approachX = targetNode.x + Math.cos(approachAngle) * this.config.beamApproachDistance;
         const approachY = targetNode.y + Math.sin(approachAngle) * this.config.beamApproachDistance * 0.6;
 
-        (agent as any).approachPosition = { x: approachX, y: approachY };
+        agent.approachPosition = { x: approachX, y: approachY };
 
         // Initialize approach start position on first frame to prevent jump
-        if (!(agent as any).approachStartPosition) {
-            (agent as any).approachStartPosition = { x: agent.x, y: agent.y };
+        if (!agent.approachStartPosition) {
+            agent.approachStartPosition = { x: agent.x, y: agent.y };
         }
 
-        const startPos = (agent as any).approachStartPosition;
+        const startPos = agent.approachStartPosition;
 
         agent.x = startPos.x + (approachX - startPos.x) * easedProgress;
         agent.y = startPos.y + (approachY - startPos.y) * easedProgress;
@@ -191,8 +191,8 @@ export class AgentLogic {
 
         if (progress >= 1) {
             agent.isApproaching = false;
-            (agent as any).hasReachedApproach = true;
-            (agent as any).approachStartPosition = null;
+            agent.hasReachedApproach = true;
+            agent.approachStartPosition = null;
         }
     }
 

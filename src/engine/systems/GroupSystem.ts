@@ -40,7 +40,7 @@ export class GroupSystem {
         sortedKeys.forEach(k => tempGroups.set(k, []));
 
         data.nodes.forEach(node => {
-            if ((node as any)._isHidden) return;
+            if (node._isHidden) return;
 
             const val = node[groupingField];
             if (val === undefined || val === null || val === '' || String(val) === 'undefined') return;
@@ -63,7 +63,7 @@ export class GroupSystem {
                 const def = data.groups.find(g => g.id === key);
                 if (def) color = def.color;
             } else if (groupingField === 'type') {
-                color = (COLORS as any)[key] || COLORS.task;
+                color = (COLORS as Record<string, number>)[key] || COLORS.task;
             } else {
                 color = getHashColor(key);
             }

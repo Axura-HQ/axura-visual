@@ -52,7 +52,7 @@ export class InputSystem {
     private lastTapTime = 0;
     private lastTapPos = { x: 0, y: 0 };
     private tapCount = 0;
-    private tapTimer: any = null;
+    private tapTimer: NodeJS.Timeout | null = null;
     private shouldIgnoreNextTap = false;
 
     // Keyboard State

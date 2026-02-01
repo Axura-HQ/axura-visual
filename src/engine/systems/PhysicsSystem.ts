@@ -21,7 +21,7 @@ export class PhysicsSystem {
                 const n1 = data.nodes[edge.source];
                 const n2 = data.nodes[edge.target];
                 if (!n1 || !n2) continue;
-                if ((n1 as any)._isHidden || (n2 as any)._isHidden) continue;
+                if (n1._isHidden || n2._isHidden) continue;
 
                 const v1 = n1[groupingField];
                 const v2 = n2[groupingField];
@@ -56,11 +56,11 @@ export class PhysicsSystem {
             const speedSq = (node.vx || 0) ** 2 + (node.vy || 0) ** 2;
 
             // Sleep check or Filter check
-            if ((node as any).isSleeping || (node as any)._isHidden) return;
+            if (node.isSleeping || node._isHidden) return;
 
             // Aggressive sleep threshold
             if (speedSq < 0.002 && speedSq > 0) {
-                (node as any).isSleeping = true;
+                node.isSleeping = true;
                 node.vx = 0;
                 node.vy = 0;
                 return;
@@ -200,7 +200,7 @@ export class PhysicsSystem {
 
             for (let i = 0; i < nodes.length; i++) {
                 const node = nodes[i];
-                if ((node as any).isSleeping || (node as any)._isHidden) continue;
+                if (node.isSleeping || node._isHidden) continue;
 
                 const key = `${Math.floor(node.x / gridSize)},${Math.floor(node.y / gridSize)}`;
                 if (!grid.has(key)) grid.set(key, []);
@@ -211,7 +211,7 @@ export class PhysicsSystem {
 
             for (let i = 0; i < nodes.length; i++) {
                 const n1 = nodes[i];
-                if ((n1 as any).isSleeping || (n1 as any)._isHidden) continue;
+                if (n1.isSleeping || n1._isHidden) continue;
 
                 const gx = Math.floor(n1.x / gridSize);
                 const gy = Math.floor(n1.y / gridSize);

@@ -89,7 +89,16 @@ export const Minimap: React.FC = () => {
                 ctx.arc(x, y, CONFIG.NODE_SIZE * 3, 0, Math.PI * 2);
             } else {
                 // Use node color from engine, fallback to grey
-                ctx.fillStyle = n.color || '#64748b';
+                // Convert number (hex) to string if needed
+                let color = '#64748b';
+                if (n.color !== undefined && n.color !== null) {
+                    if (typeof n.color === 'number') {
+                        color = `#${n.color.toString(16).padStart(6, '0')}`;
+                    } else if (typeof n.color === 'string') {
+                        color = n.color;
+                    }
+                }
+                ctx.fillStyle = color;
                 ctx.arc(x, y, CONFIG.NODE_SIZE, 0, Math.PI * 2);
             }
             ctx.fill();

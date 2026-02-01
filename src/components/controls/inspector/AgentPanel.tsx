@@ -213,9 +213,9 @@ export const AgentPanel: React.FC<Props> = ({
                     >
                         <div className="mb-2">
                             <span className="text-[10px] text-gray-400 block mb-1">Formation Type</span>
-                            <select 
+                            <select
                                 value={agentConfig.formationType}
-                                onChange={(e) => setAgentConfig({ formationType: e.target.value as any })}
+                                onChange={(e) => setAgentConfig({ formationType: e.target.value as AgentConfig['formationType'] })}
                                 className="w-full bg-black/30 border border-white/10 rounded px-2 py-1 text-[10px] text-white"
                             >
                                 <option value="swarm">Swarm</option>

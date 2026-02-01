@@ -15,7 +15,9 @@ export interface NodeData {
   assignees: number;
   heat: number;
   groupId?: string;
-  [key: string]: any;
+  _isHidden?: boolean;
+  isSleeping?: boolean;
+  [key: string]: string | number | boolean | object | null | undefined;
 }
 
 export interface EdgeData {
@@ -35,7 +37,7 @@ export interface GroupData {
   name: string;
   color: number; // Hex color
   stats?: GroupStats;
-  [key: string]: any;
+  [key: string]: string | number | boolean | object | null | undefined;
 }
 
 export interface GraphData {

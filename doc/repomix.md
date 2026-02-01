@@ -3,292 +3,379 @@
 src/
   components/
     controls/
+      inspector/
+        AgentPanel.tsx
+        CameraPanel.tsx
       FilterPanel.tsx
       GraphInspector.tsx
-    SearchBar.tsx
-    WorkforceGraph.tsx
   engine/
     systems/
-      AgentSystem.ts
-      BackgroundSystem.ts
+      agent/
+        AgentLogic.ts
+        AgentRenderer.ts
       CameraSystem.ts
+      GroupSystem.ts
       InputSystem.ts
       PhysicsSystem.ts
       RenderSystem.ts
     FilterEngine.ts
     GraphEngine.ts
-  store/
-    filterStore.ts
-    graphStore.ts
   types/
+    agent.ts
     filter.ts
   utils/
-    constants.ts
     helpers.ts
   types.ts
+biome.json
 ```
 
 # Files
 
-## File: src/engine/systems/BackgroundSystem.ts
-```typescript
-import * as PIXI from 'pixi.js';
-import { NEBULA_COLORS } from '../../utils/constants';
-import { BackgroundConfig } from '../../types';
+## File: biome.json
+```json
+{
+    "$schema": "https://biomejs.dev/schemas/1.9.4/schema.json",
+    "vcs": {
+        "enabled": false,
+        "clientKind": "git",
+        "useIgnoreFile": false
+    },
+    "files": {
+        "ignoreUnknown": false,
+        "ignore": ["dist", "node_modules", ".relay", "relay.config.json", "repomix.config.json"]
+    },
+    "formatter": {
+        "enabled": false
+    },
+    "organizeImports": {
+        "enabled": false
+    },
+    "linter": {
+        "enabled": true,
+        "rules": {
+            "recommended": false,
+            "style": {
+                "useImportType": "off",
+                "useNumberNamespace": "off",
+                "useSingleVarDeclarator": "off",
+                "useNodejsImportProtocol": "off",
+                "useTemplate": "off",
+                "useSelfClosingElements": "off"
+            },
+            "a11y": {
+                "useButtonType": "off",
+                "useKeyWithClickEvents": "off",
+                "noLabelWithoutControl": "off"
+            },
+            "complexity": {
+                "useOptionalChain": "off",
+                "noForEach": "off",
+                "noUselessConstructor": "off"
+            },
+            "suspicious": {
+                "noExplicitAny": "error",
+                "noArrayIndexKey": "off",
+                "noDoubleEquals": "off",
+                "noExtraNonNullAssertion": "off"
+            },
+            "correctness": {
+                "useExhaustiveDependencies": "off"
+            }
+        }
+    }
+}
+```
 
-interface Layer {
-    sprite: PIXI.TilingSprite;
-    speed: number;
-    scaleBase: number;
-    alphaBase: number;
-    mode: 'nebula' | 'stars' | 'dust';
+## File: src/components/controls/inspector/CameraPanel.tsx
+```typescript
+import React from 'react';
+import { Move, Keyboard, Zap, Settings2, FlipHorizontal, FlipVertical } from 'lucide-react';
+import { PhysicsSlider } from '../PhysicsSlider';
+import { CameraConfig } from '../../../types';
+
+interface Props {
+    cameraConfig: CameraConfig;
+    setCameraConfig: (config: Partial<CameraConfig> | ((prev: CameraConfig) => Partial<CameraConfig>)) => void;
 }
 
-export class BackgroundSystem {
-    container: PIXI.Container;
-    app: PIXI.Application;
+const ACTIVATION_KEYS = [
+    { value: 'Control', label: 'Ctrl', icon: '⌃' },
+    { value: 'Shift', label: 'Shift', icon: '⇧' },
+    { value: 'Alt', label: 'Alt', icon: '⌥' },
+    { value: 'Space', label: 'Space', icon: '␣' },
+    { value: 'Meta', label: 'Cmd/Win', icon: '⌘' },
+] as const;
 
-    private layers: Layer[] = [];
-    private generatedTextures: PIXI.Texture[] = [];
+const ACTIVE_MODES = [
+    { value: 'always', label: 'Always On', desc: 'Panning always active' },
+    { value: 'keyhold', label: 'Hold Key', desc: 'Hold key to pan' },
+    { value: 'keytoggle', label: 'Toggle Key', desc: 'Press key to toggle' },
+] as const;
 
-    // Config State
-    private config: BackgroundConfig = {
-        enabled: true,
-        speed: 1.0,
-        opacity: 1.0,
-        nebulaDensity: 0.5
+const CURSOR_RESPONSES = [
+    { value: 'linear', label: 'Linear' },
+    { value: 'exponential', label: 'Exponential' },
+    { value: 'sigmoid', label: 'Sigmoid' },
+] as const;
+
+export const CameraPanel: React.FC<Props> = ({ cameraConfig, setCameraConfig }) => {
+    const updatePanning = (updates: Partial<CameraConfig['panning']>) => {
+        setCameraConfig(prev => ({ panning: { ...prev.panning, ...updates } }));
     };
 
-    constructor(app: PIXI.Application) {
-        this.app = app;
-        this.container = new PIXI.Container();
-        this.container.eventMode = 'none';
-    }
+    return (
+        <div className="space-y-4">
+            {/* Header */}
+            <div className="flex justify-between items-center">
+                <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">RTS Camera</label>
+            </div>
 
-    init(width: number, height: number) {
-        this.createLayers(width, height);
-    }
+            {/* Main Panning Toggle */}
+            <div className="bg-black/20 p-3 rounded-xl border border-white/5 space-y-3">
+                <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-medium text-white flex items-center gap-2">
+                        <Move size={12} className="text-graph-amber" /> Auto Panning
+                    </span>
+                    <div 
+                        className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${cameraConfig.panning.enabled ? 'bg-graph-amber' : 'bg-gray-700'}`} 
+                        onClick={() => updatePanning({ enabled: !cameraConfig.panning.enabled })}
+                    >
+                        <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${cameraConfig.panning.enabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                    </div>
+                </div>
 
-    resize(width: number, height: number) {
-        this.layers.forEach(l => {
-            l.sprite.width = width;
-            l.sprite.height = height;
-        });
-    }
+                {cameraConfig.panning.enabled && (
+                    <>
+                        {/* Mode Selection: Edge vs Cursor */}
+                        <div className="flex bg-black/40 p-1 rounded-lg">
+                            <button 
+                                onClick={() => updatePanning({ mode: 'edge' })} 
+                                className={`flex-1 text-[9px] py-1.5 rounded transition-all ${cameraConfig.panning.mode === 'edge' ? 'bg-graph-teal text-black font-bold' : 'text-gray-400 hover:text-white'}`}
+                            >
+                                EDGE
+                            </button>
+                            <button 
+                                onClick={() => updatePanning({ mode: 'cursor' })} 
+                                className={`flex-1 text-[9px] py-1.5 rounded transition-all ${cameraConfig.panning.mode === 'cursor' ? 'bg-graph-teal text-black font-bold' : 'text-gray-400 hover:text-white'}`}
+                            >
+                                CURSOR
+                            </button>
+                        </div>
 
-    updateConfig(config: BackgroundConfig) {
-        this.config = config;
-        this.container.visible = config.enabled;
+                        {/* Active Mode Selection */}
+                        <div className="space-y-2 pt-2 border-t border-white/5">
+                            <div className="flex items-center gap-2 text-[10px] text-gray-400">
+                                <Keyboard size={10} />
+                                <span>Activation Mode</span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1">
+                                {ACTIVE_MODES.map(mode => (
+                                    <button
+                                        key={mode.value}
+                                        onClick={() => updatePanning({ activeMode: mode.value as any })}
+                                        className={`px-2 py-1.5 rounded text-[9px] transition-all ${
+                                            cameraConfig.panning.activeMode === mode.value 
+                                                ? 'bg-graph-purple text-white font-medium' 
+                                                : 'bg-black/30 text-gray-500 hover:text-gray-300'
+                                        }`}
+                                        title={mode.desc}
+                                    >
+                                        {mode.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
 
-        // Immediate visual updates
-        this.layers.forEach(layer => {
-            if (layer.mode === 'nebula') {
-                // Density affects alpha of nebula layers mainly
-                // We map density 0-1 to a multiplier for the base alpha
-                const densityMult = 0.5 + (config.nebulaDensity * 1.0);
-                layer.sprite.alpha = layer.alphaBase * config.opacity * densityMult;
-            } else {
-                layer.sprite.alpha = layer.alphaBase * config.opacity;
-            }
-        });
-    }
+                        {/* Activation Key Selection (only for keyhold/keytoggle) */}
+                        {(cameraConfig.panning.activeMode === 'keyhold' || cameraConfig.panning.activeMode === 'keytoggle') && (
+                            <div className="space-y-2">
+                                <div className="text-[10px] text-gray-400">Activation Key</div>
+                                <div className="flex gap-1">
+                                    {ACTIVATION_KEYS.map(key => (
+                                        <button
+                                            key={key.value}
+                                            onClick={() => updatePanning({ activationKey: key.value as any })}
+                                            className={`flex-1 py-1.5 rounded text-[10px] font-mono transition-all ${
+                                                cameraConfig.panning.activationKey === key.value 
+                                                    ? 'bg-graph-amber text-black font-bold' 
+                                                    : 'bg-black/30 text-gray-400 hover:bg-black/50'
+                                            }`}
+                                        >
+                                            {key.icon}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
 
-    /**
-     * Creates a soft radial gradient texture (a "puff") to be used as a stamp.
-     */
-    private createBrushTexture(radius: number, color: number): PIXI.Texture {
-        const canvas = document.createElement('canvas');
-        const size = radius * 2;
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return PIXI.Texture.EMPTY;
+                        {/* Mode-specific settings */}
+                        {cameraConfig.panning.mode === 'edge' ? (
+                            <div className="space-y-3 pt-2 border-t border-white/5">
+                                <PhysicsSlider 
+                                    label="Edge Zone Size" 
+                                    value={cameraConfig.panning.zoneSize} 
+                                    min={10} 
+                                    max={200} 
+                                    step={5} 
+                                    onChange={(v) => updatePanning({ zoneSize: v })} 
+                                />
+                                <PhysicsSlider 
+                                    label="Edge Power (Easing)" 
+                                    value={cameraConfig.panning.edgePower} 
+                                    min={1} 
+                                    max={4} 
+                                    step={0.1} 
+                                    onChange={(v) => updatePanning({ edgePower: v })} 
+                                />
+                            </div>
+                        ) : (
+                            <div className="space-y-3 pt-2 border-t border-white/5">
+                                <PhysicsSlider 
+                                    label="Deadzone Radius" 
+                                    value={cameraConfig.panning.deadzone} 
+                                    min={0} 
+                                    max={0.5} 
+                                    step={0.01} 
+                                    onChange={(v) => updatePanning({ deadzone: v })} 
+                                />
+                                <div className="space-y-2">
+                                    <div className="text-[10px] text-gray-400">Response Curve</div>
+                                    <div className="flex bg-black/40 p-1 rounded-lg">
+                                        {CURSOR_RESPONSES.map(resp => (
+                                            <button
+                                                key={resp.value}
+                                                onClick={() => updatePanning({ cursorResponse: resp.value as any })}
+                                                className={`flex-1 text-[9px] py-1 rounded transition-all ${
+                                                    cameraConfig.panning.cursorResponse === resp.value 
+                                                        ? 'bg-graph-teal text-black font-bold' 
+                                                        : 'text-gray-400 hover:text-white'
+                                                }`}
+                                            >
+                                                {resp.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
 
-        const cx = radius;
-        const cy = radius;
-        const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+                        {/* Speed Settings */}
+                        <div className="space-y-3 pt-2 border-t border-white/5">
+                            <div className="flex items-center gap-2 text-[10px] text-gray-400">
+                                <Zap size={10} />
+                                <span>Speed Control</span>
+                            </div>
+                            <PhysicsSlider 
+                                label="Max Speed" 
+                                value={cameraConfig.panning.speed} 
+                                min={1} 
+                                max={100} 
+                                step={1} 
+                                onChange={(v) => updatePanning({ speed: v })} 
+                            />
+                            <PhysicsSlider 
+                                label="Min Speed" 
+                                value={cameraConfig.panning.minSpeed} 
+                                min={0.1} 
+                                max={10} 
+                                step={0.1} 
+                                onChange={(v) => updatePanning({ minSpeed: v })} 
+                            />
+                            <PhysicsSlider 
+                                label="Speed Curve (Exponent)" 
+                                value={cameraConfig.panning.speedCurve} 
+                                min={1} 
+                                max={5} 
+                                step={0.1} 
+                                onChange={(v) => updatePanning({ speedCurve: v })} 
+                            />
+                        </div>
 
-        // Convert hex color to string
-        const r = (color >> 16) & 0xFF;
-        const g = (color >> 8) & 0xFF;
-        const b = color & 0xFF;
+                        {/* Smoothing */}
+                        <div className="space-y-3 pt-2 border-t border-white/5">
+                            <div className="flex items-center gap-2 text-[10px] text-gray-400">
+                                <Settings2 size={10} />
+                                <span>Smoothing & Momentum</span>
+                            </div>
+                            <PhysicsSlider 
+                                label="Smoothing (Low = More Slide)" 
+                                value={cameraConfig.panning.smoothing} 
+                                min={0.01} 
+                                max={0.5} 
+                                step={0.01} 
+                                onChange={(v) => updatePanning({ smoothing: v })} 
+                            />
+                        </div>
 
-        grad.addColorStop(0, `rgba(${r},${g},${b}, 1)`);
-        grad.addColorStop(0.4, `rgba(${r},${g},${b}, 0.5)`);
-        grad.addColorStop(1, `rgba(${r},${g},${b}, 0)`);
+                        {/* Invert Directions */}
+                        <div className="space-y-2 pt-2 border-t border-white/5">
+                            <div className="text-[10px] text-gray-400">Invert Directions</div>
+                            <div className="flex gap-2">
+                                <button
+                                    onClick={() => updatePanning({ invertX: !cameraConfig.panning.invertX })}
+                                    className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded text-[10px] transition-all ${
+                                        cameraConfig.panning.invertX 
+                                            ? 'bg-graph-amber text-black font-medium' 
+                                            : 'bg-black/30 text-gray-400 hover:text-white'
+                                    }`}
+                                >
+                                    <FlipHorizontal size={10} />
+                                    X-Axis
+                                </button>
+                                <button
+                                    onClick={() => updatePanning({ invertY: !cameraConfig.panning.invertY })}
+                                    className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded text-[10px] transition-all ${
+                                        cameraConfig.panning.invertY 
+                                            ? 'bg-graph-amber text-black font-medium' 
+                                            : 'bg-black/30 text-gray-400 hover:text-white'
+                                    }`}
+                                >
+                                    <FlipVertical size={10} />
+                                    Y-Axis
+                                </button>
+                            </div>
+                        </div>
+                    </>
+                )}
+            </div>
 
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, size, size);
+            {/* Zoom Settings */}
+            <PhysicsSlider 
+                label="Zoom Sensitivity" 
+                value={cameraConfig.zoomSensitivity} 
+                min={0.05} 
+                max={0.5} 
+                step={0.01} 
+                onChange={(v) => setCameraConfig({ zoomSensitivity: v })} 
+            />
 
-        return PIXI.Texture.from(canvas);
-    }
-
-    /**
-     * Generates a seamless cloud texture by stamping soft brushes randomly.
-     */
-    private createCloudTexture(color: number, count: number, scaleRange: [number, number]): PIXI.Texture {
-        const renderSize = 1024;
-        // Create a brush for this cloud set
-        const brushTex = this.createBrushTexture(128, color); // Base radius 128
-
-        const tempContainer = new PIXI.Container();
-
-        // We need to draw multiple times to handle wrapping manually for seamless tiling
-        const wrapDraw = (x: number, y: number, scale: number, alpha: number) => {
-            const sprite = new PIXI.Sprite(brushTex);
-            sprite.anchor.set(0.5);
-            sprite.x = x;
-            sprite.y = y;
-            sprite.scale.set(scale);
-            sprite.alpha = alpha;
-            sprite.blendMode = 'add'; // Additive blending for gas effect
-            tempContainer.addChild(sprite);
-        };
-
-        for (let i = 0; i < count; i++) {
-            const x = Math.random() * renderSize;
-            const y = Math.random() * renderSize;
-            const scale = scaleRange[0] + Math.random() * (scaleRange[1] - scaleRange[0]);
-            const alpha = 0.05 + Math.random() * 0.1;
-
-            // Draw center
-            wrapDraw(x, y, scale, alpha);
-
-            // Check wrapping
-            const r = 128 * scale; // Approx visual radius
-            if (x < r) wrapDraw(x + renderSize, y, scale, alpha);
-            if (x > renderSize - r) wrapDraw(x - renderSize, y, scale, alpha);
-            if (y < r) wrapDraw(x, y + renderSize, scale, alpha);
-            if (y > renderSize - r) wrapDraw(x, y - renderSize, scale, alpha);
-
-            // Corners
-            if (x < r && y < r) wrapDraw(x + renderSize, y + renderSize, scale, alpha);
-            if (x > renderSize - r && y > renderSize - r) wrapDraw(x - renderSize, y - renderSize, scale, alpha);
-            if (x < r && y > renderSize - r) wrapDraw(x + renderSize, y - renderSize, scale, alpha);
-            if (x > renderSize - r && y < r) wrapDraw(x - renderSize, y + renderSize, scale, alpha);
-        }
-
-        const texture = this.app.renderer.generateTexture({
-            target: tempContainer,
-            resolution: 0.5, // Lower resolution for soft blurry clouds is fine and performs better
-            frame: new PIXI.Rectangle(0, 0, renderSize, renderSize)
-        });
-
-        // Cleanup
-        brushTex.destroy(true);
-        tempContainer.destroy({ children: true });
-
-        this.generatedTextures.push(texture);
-        return texture;
-    }
-
-    private createLayers(w: number, h: number) {
-        // Background Fill
-        const bg = new PIXI.Graphics();
-        bg.rect(0, 0, w, h);
-        bg.fill(NEBULA_COLORS.void);
-        this.container.addChild(bg);
-
-        this.app.renderer.on('resize', () => {
-            bg.clear();
-            bg.rect(0, 0, this.app.screen.width, this.app.screen.height);
-            bg.fill(NEBULA_COLORS.void);
-        });
-
-        // 1. Deep Primary Nebula (Indigo/Blue)
-        // Large, slow moving, forms the "body"
-        this.addLayer(this.createCloudTexture(NEBULA_COLORS.nebulaPrimary, 40, [1.5, 3.0]), {
-            speed: 0.05, scaleBase: 2.0, alphaBase: 0.5, mode: 'nebula'
-        }, w, h);
-
-        // 2. Secondary Highlights (Teal/Green)
-        // Smaller details, slightly faster
-        this.addLayer(this.createCloudTexture(NEBULA_COLORS.nebulaSecondary, 60, [1.0, 2.0]), {
-            speed: 0.08, scaleBase: 1.5, alphaBase: 0.4, mode: 'nebula'
-        }, w, h);
-
-        // 3. Dust / Noise (Subtle grit)
-        // Uses simple noise for texture
-        const dustGfx = new PIXI.Graphics();
-        dustGfx.rect(0, 0, 512, 512).fill({ alpha: 0 });
-        for (let i = 0; i < 300; i++) {
-            dustGfx.circle(Math.random() * 512, Math.random() * 512, Math.random()).fill({ color: 0xffffff, alpha: 0.1 });
-        }
-        const dustTex = this.app.renderer.generateTexture({ target: dustGfx });
-        this.generatedTextures.push(dustTex);
-
-        this.addLayer(dustTex, {
-            speed: 0.15, scaleBase: 1.0, alphaBase: 0.3, mode: 'dust'
-        }, w, h);
-
-        // 4. Stars
-        const starGfx = new PIXI.Graphics();
-        starGfx.rect(0, 0, 1024, 1024).fill({ alpha: 0 });
-        for (let i = 0; i < 150; i++) {
-            const r = Math.random();
-            const alpha = Math.random() * 0.8 + 0.2;
-            starGfx.circle(Math.random() * 1024, Math.random() * 1024, r * 1.5).fill({ color: 0xffffff, alpha });
-        }
-        const starTex = this.app.renderer.generateTexture({ target: starGfx });
-        this.generatedTextures.push(starTex);
-
-        this.addLayer(starTex, {
-            speed: 0.02, scaleBase: 1.0, alphaBase: 0.9, mode: 'stars'
-        }, w, h);
-    }
-
-    private addLayer(texture: PIXI.Texture, config: Omit<Layer, 'sprite'>, w: number, h: number) {
-        const sprite = new PIXI.TilingSprite({ texture, width: w, height: h });
-        sprite.tileScale.set(config.scaleBase);
-
-        if (config.mode === 'nebula') {
-            sprite.blendMode = 'add'; // Additive blending for that glowing look
-        }
-
-        sprite.alpha = config.alphaBase; // Initial alpha
-        this.container.addChild(sprite);
-        this.layers.push({ ...config, sprite });
-    }
-
-    update(worldX: number, worldY: number, zoom: number) {
-        if (!this.config.enabled) return;
-
-        const globalSpeed = this.config.speed;
-
-        this.layers.forEach(layer => {
-            // Parallax movement
-            const speed = layer.speed * globalSpeed;
-            layer.sprite.tilePosition.x = -(worldX * speed);
-            layer.sprite.tilePosition.y = -(worldY * speed);
-
-            // Depth Zoom effect:
-            // As we zoom in, the layers should scale up slightly to feel like we are moving "into" them.
-            // But we limit it so it doesn't get too blurry.
-            // Pivot around 0.5 zoom
-            const depthFactor = (zoom - 0.5) * (layer.speed * 0.8);
-            layer.sprite.tileScale.set(layer.scaleBase * (1 + depthFactor));
-
-            // Dynamic Alpha based on zoom (fade out stars when zoomed in too much to focus on data)
-            let targetAlpha = layer.alphaBase * this.config.opacity;
-
-            if (layer.mode === 'nebula') {
-                targetAlpha *= (0.5 + this.config.nebulaDensity);
-            }
-
-            // Fade out background layers when very deep to avoid visual noise behind cards
-            if (zoom > 2.0) {
-                targetAlpha *= Math.max(0.2, 1 - (zoom - 2.0) * 0.5);
-            }
-
-            layer.sprite.alpha = targetAlpha;
-        });
-    }
-
-    destroy() {
-        this.generatedTextures.forEach(t => t.destroy(true));
-        this.container.destroy({ children: true });
-    }
-}
+            {/* Drag Panning Settings */}
+            <div className="bg-black/20 p-3 rounded-xl border border-white/5 space-y-3">
+                <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-medium text-white flex items-center gap-2">
+                        <Move size={12} className="text-graph-teal" /> Drag Momentum
+                    </span>
+                    <div 
+                        className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${cameraConfig.panMomentum ? 'bg-graph-teal' : 'bg-gray-700'}`} 
+                        onClick={() => setCameraConfig({ panMomentum: !cameraConfig.panMomentum })}
+                    >
+                        <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${cameraConfig.panMomentum ? 'translate-x-4' : 'translate-x-0'}`} />
+                    </div>
+                </div>
+                {cameraConfig.panMomentum && (
+                    <PhysicsSlider 
+                        label="Friction (High = Stop Faster)" 
+                        value={cameraConfig.panFriction} 
+                        min={0.5} 
+                        max={0.99} 
+                        step={0.01} 
+                        onChange={(v) => setCameraConfig({ panFriction: v })} 
+                    />
+                )}
+            </div>
+        </div>
+    );
+};
 ```
 
 ## File: src/types/filter.ts
@@ -342,6 +429,268 @@ export interface FilterState {
     visibleCount: number;
     totalCount: number;
 }
+```
+
+## File: src/components/controls/inspector/AgentPanel.tsx
+```typescript
+import React, { useState } from 'react';
+import { 
+    Bot, Target, ZapOff, LogOut, LogOut as LogOutAll, 
+    ChevronDown, ChevronRight, Settings2, Move, Eye, 
+    Zap, Orbit, Clock, Users, MousePointer, Hexagon
+} from 'lucide-react';
+import { PhysicsSlider } from '../PhysicsSlider';
+import { AgentConfig } from '../../../types';
+
+interface Props {
+    agentConfig: AgentConfig;
+    setAgentConfig: (c: Partial<AgentConfig>) => void;
+    assignRandomTargets: () => void;
+    clearAllTargets: () => void;
+    exitRandomAgents: (count?: number) => void;
+    exitAllAgents: () => void;
+}
+
+type SectionKey = 'movement' | 'visual' | 'avoidance' | 'beaming' | 'warp' | 'idle' | 'types' | 'formation' | 'interaction';
+
+interface SectionProps {
+    title: string;
+    icon: React.ReactNode;
+    isOpen: boolean;
+    onToggle: () => void;
+    children: React.ReactNode;
+}
+
+const CollapsibleSection: React.FC<SectionProps> = ({ title, icon, isOpen, onToggle, children }) => (
+    <div className="border border-white/5 rounded-lg overflow-hidden">
+        <button 
+            onClick={onToggle}
+            className="w-full flex items-center justify-between p-2 bg-white/5 hover:bg-white/10 transition-colors"
+        >
+            <div className="flex items-center gap-2">
+                {icon}
+                <span className="text-[10px] font-medium text-gray-300 uppercase tracking-wider">{title}</span>
+            </div>
+            {isOpen ? <ChevronDown size={12} className="text-gray-500" /> : <ChevronRight size={12} className="text-gray-500" />}
+        </button>
+        {isOpen && (
+            <div className="p-3 space-y-3 bg-black/20">
+                {children}
+            </div>
+        )}
+    </div>
+);
+
+export const AgentPanel: React.FC<Props> = ({ 
+    agentConfig, 
+    setAgentConfig, 
+    assignRandomTargets, 
+    clearAllTargets, 
+    exitRandomAgents, 
+    exitAllAgents 
+}) => {
+    const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>({
+        movement: true,
+        visual: false,
+        avoidance: false,
+        beaming: false,
+        warp: false,
+        idle: false,
+        types: false,
+        formation: false,
+        interaction: false
+    });
+
+    const toggleSection = (key: SectionKey) => {
+        setOpenSections(prev => ({ ...prev, [key]: !prev[key] }));
+    };
+
+    return (
+        <div className="bg-black/20 p-3 rounded-xl border border-white/5 space-y-3 max-h-[70vh] overflow-y-auto">
+            {/* Header */}
+            <div className="flex items-center justify-between mb-1">
+                <span className="text-[11px] font-medium text-white flex items-center gap-2">
+                    <Bot size={12} className="text-purple-400" /> Agent Fleet
+                </span>
+                <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${agentConfig.enabled ? 'bg-purple-600' : 'bg-gray-700'}`} onClick={() => setAgentConfig({ enabled: !agentConfig.enabled })}>
+                    <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${agentConfig.enabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                </div>
+            </div>
+
+            {agentConfig.enabled && (
+                <>
+                    {/* Basic Controls */}
+                    <div className="space-y-2 pb-2 border-b border-white/10">
+                        <PhysicsSlider label="Count" value={agentConfig.count} min={0} max={50} step={1} onChange={(v) => setAgentConfig({ count: v })} />
+                    </div>
+
+                    {/* Movement Section */}
+                    <CollapsibleSection 
+                        title="Movement" 
+                        icon={<Move size={12} className="text-blue-400" />}
+                        isOpen={openSections.movement}
+                        onToggle={() => toggleSection('movement')}
+                    >
+                        <PhysicsSlider label="Speed" value={agentConfig.speed} min={0.1} max={5.0} step={0.1} onChange={(v) => setAgentConfig({ speed: v })} />
+                        <PhysicsSlider label="Acceleration" value={agentConfig.acceleration} min={0.1} max={2.0} step={0.05} onChange={(v) => setAgentConfig({ acceleration: v })} />
+                        <PhysicsSlider label="Deceleration" value={agentConfig.deceleration} min={0.1} max={2.0} step={0.05} onChange={(v) => setAgentConfig({ deceleration: v })} />
+                        <PhysicsSlider label="Turn Speed" value={agentConfig.turnSpeed} min={0.01} max={0.5} step={0.01} onChange={(v) => setAgentConfig({ turnSpeed: v })} />
+                        <PhysicsSlider label="Orbit Speed" value={agentConfig.orbitSpeed} min={0.1} max={3.0} step={0.1} onChange={(v) => setAgentConfig({ orbitSpeed: v })} />
+                        <PhysicsSlider label="Orbit Radius" value={agentConfig.orbitRadius} min={0.5} max={3.0} step={0.1} onChange={(v) => setAgentConfig({ orbitRadius: v })} />
+                        <PhysicsSlider label="Orbit Tilt" value={agentConfig.orbitTilt} min={0} max={1} step={0.05} onChange={(v) => setAgentConfig({ orbitTilt: v })} />
+                        <PhysicsSlider label="Orbit Variation" value={agentConfig.orbitVariation} min={0} max={0.5} step={0.05} onChange={(v) => setAgentConfig({ orbitVariation: v })} />
+                    </CollapsibleSection>
+
+                    {/* Visual Section */}
+                    <CollapsibleSection 
+                        title="Visual" 
+                        icon={<Eye size={12} className="text-green-400" />}
+                        isOpen={openSections.visual}
+                        onToggle={() => toggleSection('visual')}
+                    >
+                        <PhysicsSlider label="Size" value={agentConfig.size} min={0.5} max={3.0} step={0.1} onChange={(v) => setAgentConfig({ size: v })} />
+                        <PhysicsSlider label="Size Variation" value={agentConfig.sizeVariation} min={0} max={0.5} step={0.05} onChange={(v) => setAgentConfig({ sizeVariation: v })} />
+                        <PhysicsSlider label="Glow Intensity" value={agentConfig.glowIntensity} min={0.1} max={3.0} step={0.1} onChange={(v) => setAgentConfig({ glowIntensity: v })} />
+                        <PhysicsSlider label="Glow Size" value={agentConfig.glowSize} min={0.5} max={2.0} step={0.1} onChange={(v) => setAgentConfig({ glowSize: v })} />
+                        <PhysicsSlider label="Trail Length" value={agentConfig.trailLength} min={0} max={20} step={1} onChange={(v) => setAgentConfig({ trailLength: v })} />
+                        <PhysicsSlider label="Trail Width" value={agentConfig.trailWidth} min={0.5} max={3.0} step={0.1} onChange={(v) => setAgentConfig({ trailWidth: v })} />
+                        <PhysicsSlider label="Trail Fade" value={agentConfig.trailFade} min={0.5} max={0.99} step={0.01} onChange={(v) => setAgentConfig({ trailFade: v })} />
+                        <PhysicsSlider label="Pulse Speed" value={agentConfig.pulseSpeed} min={0.1} max={3.0} step={0.1} onChange={(v) => setAgentConfig({ pulseSpeed: v })} />
+                    </CollapsibleSection>
+
+                    {/* Avoidance Section */}
+                    <CollapsibleSection 
+                        title="Collision Avoidance" 
+                        icon={<Settings2 size={12} className="text-orange-400" />}
+                        isOpen={openSections.avoidance}
+                        onToggle={() => toggleSection('avoidance')}
+                    >
+                        <PhysicsSlider label="Avoidance Radius" value={agentConfig.avoidanceRadius} min={50} max={300} step={10} onChange={(v) => setAgentConfig({ avoidanceRadius: v })} />
+                        <PhysicsSlider label="Avoidance Strength" value={agentConfig.avoidanceStrength} min={0} max={3.0} step={0.1} onChange={(v) => setAgentConfig({ avoidanceStrength: v })} />
+                        <PhysicsSlider label="Avoidance Smoothing" value={agentConfig.avoidanceSmoothing} min={0.5} max={0.99} step={0.01} onChange={(v) => setAgentConfig({ avoidanceSmoothing: v })} />
+                        <PhysicsSlider label="Separation Weight" value={agentConfig.separationWeight} min={0} max={3.0} step={0.1} onChange={(v) => setAgentConfig({ separationWeight: v })} />
+                        <PhysicsSlider label="Alignment Weight" value={agentConfig.alignmentWeight} min={0} max={2.0} step={0.1} onChange={(v) => setAgentConfig({ alignmentWeight: v })} />
+                        <PhysicsSlider label="Cohesion Weight" value={agentConfig.cohesionWeight} min={0} max={2.0} step={0.1} onChange={(v) => setAgentConfig({ cohesionWeight: v })} />
+                    </CollapsibleSection>
+
+                    {/* Laser Beaming Section */}
+                    <CollapsibleSection 
+                        title="Laser Beaming" 
+                        icon={<Zap size={12} className="text-yellow-400" />}
+                        isOpen={openSections.beaming}
+                        onToggle={() => toggleSection('beaming')}
+                    >
+                        <div className="flex items-center justify-between mb-2">
+                            <span className="text-[10px] text-gray-400">Enable Beams</span>
+                            <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${agentConfig.beamEnabled ? 'bg-purple-600' : 'bg-gray-700'}`} onClick={() => setAgentConfig({ beamEnabled: !agentConfig.beamEnabled })}>
+                                <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${agentConfig.beamEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
+                            </div>
+                        </div>
+                        <PhysicsSlider label="Beam Intensity" value={agentConfig.beamIntensity} min={0.1} max={3.0} step={0.1} onChange={(v) => setAgentConfig({ beamIntensity: v })} />
+                        <PhysicsSlider label="Beam Width" value={agentConfig.beamWidth} min={0.2} max={3.0} step={0.1} onChange={(v) => setAgentConfig({ beamWidth: v })} />
+                        <PhysicsSlider label="Beam Range" value={agentConfig.beamRange} min={50} max={300} step={10} onChange={(v) => setAgentConfig({ beamRange: v })} />
+                        <PhysicsSlider label="Beam Pulse Speed" value={agentConfig.beamPulseSpeed} min={0.1} max={3.0} step={0.1} onChange={(v) => setAgentConfig({ beamPulseSpeed: v })} />
+                        <PhysicsSlider label="Beam Color Shift" value={agentConfig.beamColorShift} min={0} max={1} step={0.05} onChange={(v) => setAgentConfig({ beamColorShift: v })} />
+                        <PhysicsSlider label="Approach Speed" value={agentConfig.approachSpeed} min={0.5} max={5.0} step={0.1} onChange={(v) => setAgentConfig({ approachSpeed: v })} />
+                        <PhysicsSlider label="Approach Curve" value={agentConfig.approachCurve} min={0} max={1} step={0.05} onChange={(v) => setAgentConfig({ approachCurve: v })} />
+                        <PhysicsSlider label="Hover Speed" value={agentConfig.hoverSpeed} min={0.1} max={2.0} step={0.1} onChange={(v) => setAgentConfig({ hoverSpeed: v })} />
+                        <PhysicsSlider label="Hover Radius" value={agentConfig.hoverRadius} min={30} max={150} step={5} onChange={(v) => setAgentConfig({ hoverRadius: v })} />
+                        <PhysicsSlider label="Hover Jitter" value={agentConfig.hoverJitter} min={0} max={1} step={0.05} onChange={(v) => setAgentConfig({ hoverJitter: v })} />
+                    </CollapsibleSection>
+
+                    {/* Warp Section */}
+                    <CollapsibleSection 
+                        title="Entrance/Exit (Warp)" 
+                        icon={<Orbit size={12} className="text-cyan-400" />}
+                        isOpen={openSections.warp}
+                        onToggle={() => toggleSection('warp')}
+                    >
+                        <PhysicsSlider label="Warp Speed" value={agentConfig.warpSpeed} min={0.5} max={3.0} step={0.1} onChange={(v) => setAgentConfig({ warpSpeed: v })} />
+                        <PhysicsSlider label="Warp Curve" value={agentConfig.warpCurve} min={0} max={1} step={0.05} onChange={(v) => setAgentConfig({ warpCurve: v })} />
+                        <PhysicsSlider label="Entrance Spread" value={agentConfig.entranceSpread} min={50} max={500} step={10} onChange={(v) => setAgentConfig({ entranceSpread: v })} />
+                        <PhysicsSlider label="Exit Spread" value={agentConfig.exitSpread} min={50} max={500} step={10} onChange={(v) => setAgentConfig({ exitSpread: v })} />
+                        <PhysicsSlider label="Comet Trail Length" value={agentConfig.cometTrailLength} min={5} max={50} step={1} onChange={(v) => setAgentConfig({ cometTrailLength: v })} />
+                        <PhysicsSlider label="Comet Glow Intensity" value={agentConfig.cometGlowIntensity} min={0.5} max={5.0} step={0.1} onChange={(v) => setAgentConfig({ cometGlowIntensity: v })} />
+                    </CollapsibleSection>
+
+                    {/* Idle Section */}
+                    <CollapsibleSection 
+                        title="Idle Behavior" 
+                        icon={<Clock size={12} className="text-pink-400" />}
+                        isOpen={openSections.idle}
+                        onToggle={() => toggleSection('idle')}
+                    >
+                        <PhysicsSlider label="Idle Timeout (sec)" value={agentConfig.idleTimeout} min={0} max={600} step={10} onChange={(v) => setAgentConfig({ idleTimeout: v })} />
+                        <div className="text-[9px] text-gray-500">0 = disabled (no auto-exit)</div>
+                        <PhysicsSlider label="Idle Orbit Speed" value={agentConfig.idleOrbitSpeed} min={0.1} max={2.0} step={0.1} onChange={(v) => setAgentConfig({ idleOrbitSpeed: v })} />
+                        <PhysicsSlider label="Idle Orbit Radius" value={agentConfig.idleOrbitRadius} min={50} max={200} step={5} onChange={(v) => setAgentConfig({ idleOrbitRadius: v })} />
+                        <PhysicsSlider label="Idle Wander" value={agentConfig.idleWander} min={0} max={1} step={0.05} onChange={(v) => setAgentConfig({ idleWander: v })} />
+                    </CollapsibleSection>
+
+                    {/* Agent Types Section */}
+                    <CollapsibleSection 
+                        title="Agent Types" 
+                        icon={<Users size={12} className="text-indigo-400" />}
+                        isOpen={openSections.types}
+                        onToggle={() => toggleSection('types')}
+                    >
+                        <PhysicsSlider label="Human Ratio" value={agentConfig.humanRatio} min={0} max={1} step={0.05} onChange={(v) => setAgentConfig({ humanRatio: v })} />
+                        <PhysicsSlider label="Human Speed Bonus" value={agentConfig.humanSpeedBonus} min={0.5} max={2.0} step={0.1} onChange={(v) => setAgentConfig({ humanSpeedBonus: v })} />
+                        <PhysicsSlider label="AI Speed Bonus" value={agentConfig.aiSpeedBonus} min={0.5} max={2.0} step={0.1} onChange={(v) => setAgentConfig({ aiSpeedBonus: v })} />
+                    </CollapsibleSection>
+
+                    {/* Formation Section */}
+                    <CollapsibleSection 
+                        title="Formation" 
+                        icon={<Hexagon size={12} className="text-teal-400" />}
+                        isOpen={openSections.formation}
+                        onToggle={() => toggleSection('formation')}
+                    >
+                        <div className="mb-2">
+                            <span className="text-[10px] text-gray-400 block mb-1">Formation Type</span>
+                            <select 
+                                value={agentConfig.formationType}
+                                onChange={(e) => setAgentConfig({ formationType: e.target.value as any })}
+                                className="w-full bg-black/30 border border-white/10 rounded px-2 py-1 text-[10px] text-white"
+                            >
+                                <option value="swarm">Swarm</option>
+                                <option value="v">V Formation</option>
+                                <option value="line">Line</option>
+                                <option value="circle">Circle</option>
+                                <option value="random">Random</option>
+                            </select>
+                        </div>
+                        <PhysicsSlider label="Formation Tightness" value={agentConfig.formationTightness} min={0.1} max={1} step={0.05} onChange={(v) => setAgentConfig({ formationTightness: v })} />
+                        <PhysicsSlider label="Formation Speed" value={agentConfig.formationSpeed} min={0.1} max={2.0} step={0.1} onChange={(v) => setAgentConfig({ formationSpeed: v })} />
+                    </CollapsibleSection>
+
+                    {/* Interaction Section */}
+                    <CollapsibleSection 
+                        title="Interaction" 
+                        icon={<MousePointer size={12} className="text-red-400" />}
+                        isOpen={openSections.interaction}
+                        onToggle={() => toggleSection('interaction')}
+                    >
+                        <PhysicsSlider label="Hover Scale" value={agentConfig.hoverScale} min={1} max={2} step={0.1} onChange={(v) => setAgentConfig({ hoverScale: v })} />
+                        <PhysicsSlider label="Selected Scale" value={agentConfig.selectedScale} min={1} max={2.5} step={0.1} onChange={(v) => setAgentConfig({ selectedScale: v })} />
+                        <PhysicsSlider label="Hit Radius" value={agentConfig.hitRadius} min={10} max={50} step={2} onChange={(v) => setAgentConfig({ hitRadius: v })} />
+                    </CollapsibleSection>
+
+                    {/* Demo Controls */}
+                    <div className="pt-3 border-t border-white/10 space-y-2">
+                        <div className="text-[10px] uppercase font-bold text-gray-500 tracking-widest mb-2">Demo Controls</div>
+                        <div className="grid grid-cols-2 gap-2">
+                            <button onClick={assignRandomTargets} className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-purple-600/20 border border-purple-500/30 text-purple-300 hover:bg-purple-600/30 text-[10px] font-medium"><Target size={11} /> Assign Targets</button>
+                            <button onClick={clearAllTargets} className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-red-600/20 border border-red-500/30 text-red-300 hover:bg-red-600/30 text-[10px] font-medium"><ZapOff size={11} /> Clear Beams</button>
+                            <button onClick={() => exitRandomAgents(3)} className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-amber-600/20 border border-amber-500/30 text-amber-300 hover:bg-amber-600/30 text-[10px] font-medium"><LogOut size={11} /> Exit 3</button>
+                            <button onClick={exitAllAgents} className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-orange-600/20 border border-orange-500/30 text-orange-300 hover:bg-orange-600/30 text-[10px] font-medium"><LogOutAll size={11} /> Exit All</button>
+                        </div>
+                    </div>
+                </>
+            )}
+        </div>
+    );
+};
 ```
 
 ## File: src/components/controls/FilterPanel.tsx
@@ -552,260 +901,6 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ isOpen, onClose }) => 
 };
 ```
 
-## File: src/components/SearchBar.tsx
-```typescript
-import React, { useState, useEffect, useRef } from 'react';
-import { Search, X, CornerDownLeft, Command } from 'lucide-react';
-import { useGraphStore } from '../store/graphStore';
-import { searchNodes, getTypeIcon, getColorString } from '../utils/helpers';
-import { NodeData } from '../types';
-
-export const SearchBar: React.FC = () => {
-    const [query, setQuery] = useState('');
-    const [isOpen, setIsOpen] = useState(false);
-    const [activeIndex, setActiveIndex] = useState(-1);
-    const [results, setResults] = useState<NodeData[]>([]);
-    
-    const inputRef = useRef<HTMLInputElement>(null);
-    const containerRef = useRef<HTMLDivElement>(null);
-
-    // Store Actions
-    const nodes = useGraphStore(state => state.data.nodes);
-    const setSelectedNode = useGraphStore(state => state.setSelectedNode);
-    const fitToFocusedNode = useGraphStore(state => state.fitToFocusedNode);
-
-    // Search Logic
-    useEffect(() => {
-        if (!query) {
-            setResults([]);
-            setIsOpen(false);
-            return;
-        }
-        const matches = searchNodes(nodes, query);
-        setResults(matches);
-        setIsOpen(matches.length > 0);
-        setActiveIndex(-1); // Reset selection on new query
-    }, [query, nodes]);
-
-    // Keyboard Shortcuts
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            // Command/Ctrl + K to focus
-            if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-                e.preventDefault();
-                inputRef.current?.focus();
-            }
-
-            if (!isOpen) return;
-
-            if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                setActiveIndex(prev => (prev < results.length - 1 ? prev + 1 : 0));
-            } else if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                setActiveIndex(prev => (prev > 0 ? prev - 1 : results.length - 1));
-            } else if (e.key === 'Enter') {
-                e.preventDefault();
-                if (activeIndex >= 0 && results[activeIndex]) {
-                    handleSelect(results[activeIndex]);
-                } else if (results.length > 0) {
-                    handleSelect(results[0]);
-                }
-            } else if (e.key === 'Escape') {
-                setIsOpen(false);
-                inputRef.current?.blur();
-            }
-        };
-
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [isOpen, results, activeIndex]);
-
-    // Click Outside
-    useEffect(() => {
-        const handleClickOutside = (event: MouseEvent) => {
-            if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-                setIsOpen(false);
-            }
-        };
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, []);
-
-    const handleSelect = (node: NodeData) => {
-        setSelectedNode(node.id);
-        
-        // Small delay to allow store update before flying
-        setTimeout(() => fitToFocusedNode(), 10);
-        
-        setQuery(''); 
-        setIsOpen(false);
-        inputRef.current?.blur();
-    };
-
-    const isExpanded = isOpen || query.length > 0;
-
-    return (
-        <div 
-            ref={containerRef}
-            className={`fixed z-50 transition-all duration-300 ease-out font-sans pointer-events-auto
-                /* Mobile: Top center with margin, preventing overlap with top-right elements */
-                top-4 left-4 right-16
-                /* Desktop: Top Left specific width */
-                md:top-6 md:left-6 md:right-auto
-                ${isExpanded ? 'md:w-96' : 'md:w-12 hover:md:w-96 focus-within:md:w-96'}
-            `}
-        >
-            {/* Input Container */}
-            <div className={`
-                relative flex items-center bg-[#1c1f26]/90 backdrop-blur-xl border border-white/10 
-                rounded-2xl shadow-2xl transition-all duration-200 group overflow-hidden
-                ${isOpen ? 'rounded-b-none border-b-0 bg-[#1c1f26]' : 'hover:bg-[#1c1f26]'}
-            `}>
-                <div className="w-12 flex justify-center items-center text-gray-400 group-focus-within:text-graph-teal transition-colors shrink-0">
-                    <Search size={20} />
-                </div>
-                
-                <input
-                    ref={inputRef}
-                    type="text"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    onFocus={() => query && setResults.length > 0 && setIsOpen(true)}
-                    placeholder="Search..."
-                    className="w-full bg-transparent text-white px-3 py-3.5 outline-none placeholder-gray-500 font-sans"
-                    autoComplete="off"
-                    autoCorrect="off"
-                    spellCheck="false"
-                />
-
-                <div className="pr-3 flex items-center gap-2 shrink-0">
-                    {query ? (
-                        <button 
-                            onClick={() => { setQuery(''); inputRef.current?.focus(); }}
-                            className="p-1 hover:bg-white/10 rounded-full text-gray-400 hover:text-white transition-colors"
-                        >
-                            <X size={16} />
-                        </button>
-                    ) : (
-                        <div className="hidden md:flex items-center gap-1 px-2 py-1 rounded bg-white/5 border border-white/5 text-[10px] text-gray-500 font-mono select-none pointer-events-none">
-                            <Command size={10} />
-                            <span>K</span>
-                        </div>
-                    )}
-                </div>
-            </div>
-
-            {/* Dropdown Results */}
-            {isOpen && (
-                <div className="absolute top-full left-0 w-full bg-[#1c1f26]/95 backdrop-blur-xl border border-t-0 border-white/10 rounded-b-2xl shadow-xl overflow-hidden animate-slide-down">
-                    <div className="max-h-[60vh] overflow-y-auto custom-scrollbar py-1">
-                        {results.length > 0 ? (
-                            <>
-                                <div className="px-4 py-2 text-[10px] uppercase tracking-wider text-gray-500 font-semibold select-none">
-                                    Best Matches
-                                </div>
-                                {results.map((node, index) => {
-                                    const isActive = index === activeIndex;
-                                    const color = getColorString(node.type);
-                                    
-                                    return (
-                                        <button
-                                            key={node.id}
-                                            onClick={() => handleSelect(node)}
-                                            onMouseEnter={() => setActiveIndex(index)}
-                                            className={`
-                                                w-full px-4 py-3 flex items-center gap-3 text-left transition-all duration-150
-                                                ${isActive ? 'bg-white/10' : 'hover:bg-white/5'}
-                                            `}
-                                        >
-                                            {/* Node Icon / Avatar */}
-                                            <div 
-                                                className="w-8 h-8 rounded-full flex items-center justify-center text-sm shadow-lg shrink-0 transition-transform duration-200"
-                                                style={{ 
-                                                    backgroundColor: `${color}30`, 
-                                                    color: color, 
-                                                    border: `1px solid ${color}60`,
-                                                    transform: isActive ? 'scale(1.1)' : 'scale(1)'
-                                                }}
-                                            >
-                                                {getTypeIcon(node.type)}
-                                            </div>
-
-                                            {/* Text Info */}
-                                            <div className="flex-1 min-w-0">
-                                                <div className="text-sm text-gray-200 font-medium truncate">
-                                                    {highlightMatch(node.name, query)}
-                                                </div>
-                                                <div className="flex items-center gap-2 mt-0.5">
-                                                    <span className={`w-1.5 h-1.5 rounded-full ${getStatusColor(node.status)}`}></span>
-                                                    <span className="text-[10px] text-gray-500 uppercase tracking-wide truncate">
-                                                        {node.type} • {node.status}
-                                                    </span>
-                                                </div>
-                                            </div>
-
-                                            {/* Enter hint */}
-                                            {isActive && (
-                                                <div className="text-gray-500 hidden sm:block">
-                                                    <CornerDownLeft size={14} />
-                                                </div>
-                                            )}
-                                        </button>
-                                    );
-                                })}
-                            </>
-                        ) : (
-                            <div className="p-8 text-center text-gray-500">
-                                <p className="text-sm">No results found for "{query}"</p>
-                            </div>
-                        )}
-                    </div>
-                    
-                    {/* Footer / Legend */}
-                    <div className="px-4 py-2 bg-black/20 border-t border-white/5 flex items-center justify-between text-[10px] text-gray-500">
-                         <span>Navigate <span className="font-mono text-gray-400">↑↓</span></span>
-                         <span>Select <span className="font-mono text-gray-400">↵</span></span>
-                    </div>
-                </div>
-            )}
-        </div>
-    );
-};
-
-// Helper to escape regex special characters
-const escapeRegExp = (string: string) => {
-    return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); 
-};
-
-// Helper to highlight text
-const highlightMatch = (text: string, query: string) => {
-    if (!query) return text;
-    const escapedQuery = escapeRegExp(query);
-    const parts = text.split(new RegExp(`(${escapedQuery})`, 'gi'));
-    return (
-        <span>
-            {parts.map((part, i) => 
-                part.toLowerCase() === query.toLowerCase() ? (
-                    <span key={i} className="text-white font-bold underline decoration-graph-teal decoration-2 underline-offset-2">{part}</span>
-                ) : (
-                    <span key={i}>{part}</span>
-                )
-            )}
-        </span>
-    );
-};
-
-const getStatusColor = (status: string) => {
-    switch (status) {
-        case 'active': return 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]';
-        case 'blocked': return 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)]';
-        case 'completed': return 'bg-blue-500';
-        default: return 'bg-gray-500';
-    }
-};
-```
-
 ## File: src/engine/FilterEngine.ts
 ```typescript
 import { GraphData, NodeData } from '../types';
@@ -985,125 +1080,697 @@ export class FilterEngine {
 }
 ```
 
-## File: src/store/filterStore.ts
+## File: src/engine/systems/agent/AgentLogic.ts
 ```typescript
-import { create } from 'zustand';
-import { FilterState, PropertyFilter } from '../types/filter';
+import { AgentData } from '../../../types/agent';
+import { NodeData } from '../../../types';
 
-interface FilterStoreActions {
-    // Filter Management
-    addNodeFilter: (filter: Omit<PropertyFilter, 'id' | 'enabled'>) => string; // Returns new ID
-    removeNodeFilter: (id: string) => void;
-    toggleNodeFilter: (id: string) => void;
-    updateNodeFilter: (id: string, updates: Partial<PropertyFilter>) => void;
-
-    addEdgeFilter: (filter: Omit<PropertyFilter, 'id' | 'enabled'>) => string;
-    removeEdgeFilter: (id: string) => void;
-    toggleEdgeFilter: (id: string) => void; // Fixed: was toggleNodeFilter in comment reference
-
-    // Depth Management
-    setRelationshipDepth: (depth: number) => void;
-    setDepthOrigin: (nodeId: string | number | null) => void;
-
-    // Global Logic
-    setComposition: (composition: 'AND' | 'OR') => void;
-
-    // Presets
-    loadPreset: (presetId: string) => void;
-    savePreset: (name: string) => void;
-
-    // Reset
-    resetFilters: () => void;
-
-    // Counts (set by engine)
-    setVisibleCount: (visible: number, total: number) => void;
+export interface AgentLogicConfig {
+    humanRatio: number;
+    orbitSpeedBase: number;
+    floatSpeedBase: number;
+    speedMultiplier: number;
+    orbitRadiusMultiplier: number;
+    worldBounds: { width: number; height: number };
+    nodeAvoidanceRadius: number;
+    avoidanceStrength: number;
+    entranceDuration: number;
+    exitDuration: number;
+    edgeMargin: number;
+    beamApproachDistance: number;
+    beamApproachDuration: number;
+    hoverDistance: number;
+    hoverOrbitSpeed: number;
+    trailLength: number;
+    warpTrailLength: number; // Longer trails for entrance/exit comet effect
+    beamEnabled: boolean;
+    beamIntensity: number;
+    beamPulseSpeed: number;
 }
 
-type FilterStore = FilterState & FilterStoreActions;
+export class AgentLogic {
+    constructor(private config: AgentLogicConfig) {}
 
-const generateId = () => Math.random().toString(36).substring(2, 9);
+    updateConfig(config: AgentLogicConfig) {
+        this.config = config;
+    }
 
-// Generic Reducers
-const addItem = <T>(list: T[], item: Omit<T, 'id' | 'enabled'>): { list: T[], id: string } => {
-    const id = generateId();
-    return { list: [...list, { ...item, id, enabled: true } as unknown as T], id };
-};
-const removeItem = <T extends { id: string }>(list: T[], id: string) => list.filter(i => i.id !== id);
-const toggleItem = <T extends { id: string, enabled: boolean }>(list: T[], id: string) => list.map(i => i.id === id ? { ...i, enabled: !i.enabled } : i);
-const updateItem = <T extends { id: string }>(list: T[], id: string, u: Partial<T>) => list.map(i => i.id === id ? { ...i, ...u } : i);
-
-export const useFilterStore = create<FilterStore>((set, get) => ({
-    // Initial State
-    nodeFilters: [],
-    edgeFilters: [],
-    relationshipDepth: -1, 
-    depthOrigin: null,
-    composition: 'AND',
-    presets: [],
-    visibleCount: 0,
-    totalCount: 0,
-
-    // Node Filters Actions
-    addNodeFilter: (f) => {
-        const { list, id } = addItem(get().nodeFilters, f);
-        set({ nodeFilters: list });
-        return id;
-    },
-    removeNodeFilter: (id) => set(s => ({ nodeFilters: removeItem(s.nodeFilters, id) })),
-    toggleNodeFilter: (id) => set(s => ({ nodeFilters: toggleItem(s.nodeFilters, id) })),
-    updateNodeFilter: (id, u) => set(s => ({ nodeFilters: updateItem(s.nodeFilters, id, u) })),
-
-    // Edge Filters Actions
-    addEdgeFilter: (f) => {
-        const { list, id } = addItem(get().edgeFilters, f);
-        set({ edgeFilters: list });
-        return id;
-    },
-    removeEdgeFilter: (id) => set(s => ({ edgeFilters: removeItem(s.edgeFilters, id) })),
-    toggleEdgeFilter: (id) => set(s => ({ edgeFilters: toggleItem(s.edgeFilters, id) })),
-
-    // Depth
-    setRelationshipDepth: (depth) => set({ relationshipDepth: depth }),
-    setDepthOrigin: (nodeId) => set({ depthOrigin: nodeId }),
-
-    // Logic
-    setComposition: (composition) => set({ composition }),
-
-    // Presets
-    loadPreset: (presetId) => {
-        const preset = get().presets.find(p => p.id === presetId);
-        if (preset) {
-            set({
-                nodeFilters: [...preset.filters], // Clone to avoid ref issues
-                relationshipDepth: preset.relationshipDepth,
-                composition: preset.composition
-            });
+    getEdgePosition(edge: 'top' | 'bottom' | 'left' | 'right'): { x: number; y: number } {
+        const margin = this.config.edgeMargin;
+        const spread = this.config.worldBounds.width * 0.8;
+        const offset = (Math.random() - 0.5) * spread;
+        
+        switch (edge) {
+            case 'top': return { x: offset, y: -this.config.worldBounds.height / 2 - margin };
+            case 'bottom': return { x: offset, y: this.config.worldBounds.height / 2 + margin };
+            case 'left': return { x: -this.config.worldBounds.width / 2 - margin, y: offset };
+            case 'right': return { x: this.config.worldBounds.width / 2 + margin, y: offset };
         }
-    },
+    }
 
-    savePreset: (name) => {
-        const { nodeFilters, edgeFilters, relationshipDepth, composition } = get();
-        const newPreset = {
-            id: generateId(),
-            name,
-            filters: [...nodeFilters, ...edgeFilters],
-            relationshipDepth,
-            composition
-        };
-        set((state) => ({
-            presets: [...state.presets, newPreset]
+    update(agent: AgentData, delta: number, time: number, nodes: NodeData[]) {
+        // Entrance
+        if (agent.isEntering) {
+            this.handleEntrance(agent, delta);
+            return;
+        }
+
+        // Exit
+        if (agent.isExiting) {
+            this.handleExit(agent, delta);
+            return;
+        }
+
+        // Approach
+        if (agent.isApproaching && agent.targetNodeId) {
+            this.handleApproach(agent, delta, nodes);
+            return;
+        }
+
+        // Hover & Beam
+        if (agent.isBeaming && agent.targetNodeId && !agent.isApproaching) {
+            this.handleHover(agent, delta, time, nodes);
+            return;
+        }
+
+        // Idle near last target (after beaming ends but no new target assigned)
+        if (agent.lastTargetNodeId && !agent.targetNodeId) {
+            this.handleIdle(agent, delta, time, nodes);
+            return;
+        }
+
+        // Standard Orbit
+        this.handleOrbit(agent, delta, time, nodes);
+    }
+
+    private handleEntrance(agent: AgentData, delta: number) {
+        agent.entranceProgress += delta * 16.67;
+        const progress = Math.min(1, agent.entranceProgress / this.config.entranceDuration);
+
+        // Easing for more fluid movement - ease out cubic
+        const easedProgress = 1 - Math.pow(1 - progress, 3);
+
+        const targetX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius;
+        const targetY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
+
+        const edgePos = (agent as any).entranceEdgePosition || { x: agent.x, y: agent.y };
+
+        // Add some curve to the entrance path for more fleet-like movement
+        const midOffsetX = Math.sin(progress * Math.PI) * 50 * Math.cos(agent.orbitAngle);
+        const midOffsetY = Math.sin(progress * Math.PI) * 30 * Math.sin(agent.orbitAngle);
+
+        const dx = targetX - edgePos.x;
+        const dy = targetY - edgePos.y;
+
+        agent.x = edgePos.x + dx * easedProgress + midOffsetX;
+        agent.y = edgePos.y + dy * easedProgress + midOffsetY;
+
+        // Fleet formation rotation - face movement direction
+        const moveAngle = Math.atan2(dy, dx);
+        agent.rotation = moveAngle + Math.PI / 2;
+
+        // Add velocity for trail effect
+        agent.vx = (dx / this.config.entranceDuration) * 16.67;
+        agent.vy = (dy / this.config.entranceDuration) * 16.67;
+
+        // Update trail for comet effect during entrance
+        this.updateTrail(agent);
+
+        if (progress >= 1) {
+            agent.isEntering = false;
+            (agent as any).entranceEdgePosition = null;
+        }
+    }
+
+    private handleExit(agent: AgentData, delta: number) {
+        agent.exitProgress += delta * 16.67;
+        const progress = Math.min(1, agent.exitProgress / this.config.exitDuration);
+
+        // Easing for more fluid movement - ease in cubic
+        const easedProgress = progress * progress * progress;
+
+        const edgePos = (agent as any).exitEdgePosition || this.getEdgePosition(agent.exitEdge);
+        const startPos = (agent as any).exitStartPosition || { x: agent.x, y: agent.y };
+
+        // Add some curve to the exit path for more fleet-like movement
+        const midOffsetX = Math.sin(progress * Math.PI) * 40 * Math.cos(agent.orbitAngle + Math.PI);
+        const midOffsetY = Math.sin(progress * Math.PI) * 25 * Math.sin(agent.orbitAngle + Math.PI);
+
+        const dx = edgePos.x - startPos.x;
+        const dy = edgePos.y - startPos.y;
+
+        agent.x = startPos.x + dx * easedProgress + midOffsetX;
+        agent.y = startPos.y + dy * easedProgress + midOffsetY;
+
+        // Fleet formation rotation - face movement direction
+        const moveAngle = Math.atan2(dy, dx);
+        agent.rotation = moveAngle + Math.PI / 2;
+
+        // Add velocity for trail effect
+        agent.vx = (dx / this.config.exitDuration) * 16.67;
+        agent.vy = (dy / this.config.exitDuration) * 16.67;
+
+        // Update trail for comet effect during exit
+        this.updateTrail(agent);
+
+        if (progress >= 1) {
+            agent.isExiting = false;
+            agent.exitProgress = 0;
+            agent.isEntering = true;
+            agent.entranceProgress = 0;
+            agent.entranceEdge = ['top', 'bottom', 'left', 'right'][Math.floor(Math.random() * 4)] as any;
+            (agent as any).exitStartPosition = null;
+            (agent as any).exitEdgePosition = null;
+        }
+    }
+
+    private handleApproach(agent: AgentData, delta: number, nodes: NodeData[]) {
+        const targetNode = nodes.find(n => n.id === agent.targetNodeId);
+        if (!targetNode) return;
+
+        agent.approachProgress += delta * 16.67;
+        const progress = Math.min(1, agent.approachProgress / this.config.beamApproachDuration);
+        const easedProgress = 1 - Math.pow(1 - progress, 3);
+
+        const approachAngle = (parseInt(agent.id.split('-')[1]) || 0) * 0.8;
+        const approachX = targetNode.x + Math.cos(approachAngle) * this.config.beamApproachDistance;
+        const approachY = targetNode.y + Math.sin(approachAngle) * this.config.beamApproachDistance * 0.6;
+
+        (agent as any).approachPosition = { x: approachX, y: approachY };
+
+        // Initialize approach start position on first frame to prevent jump
+        if (!(agent as any).approachStartPosition) {
+            (agent as any).approachStartPosition = { x: agent.x, y: agent.y };
+        }
+
+        const startPos = (agent as any).approachStartPosition;
+
+        agent.x = startPos.x + (approachX - startPos.x) * easedProgress;
+        agent.y = startPos.y + (approachY - startPos.y) * easedProgress;
+
+        // Clear trail during approach to prevent line artifacts from position jumps
+        agent.trail = [];
+
+        if (progress >= 0.7) agent.isBeaming = true;
+
+        if (progress >= 1) {
+            agent.isApproaching = false;
+            (agent as any).hasReachedApproach = true;
+            (agent as any).approachStartPosition = null;
+        }
+    }
+
+    private handleHover(agent: AgentData, delta: number, time: number, nodes: NodeData[]) {
+        const targetNode = nodes.find(n => n.id === agent.targetNodeId);
+        if (targetNode && this.config.beamEnabled) {
+            const hoverAngle = time * this.config.hoverOrbitSpeed + (parseInt(agent.id.split('-')[1]) || 0);
+            const hoverX = targetNode.x + Math.cos(hoverAngle) * this.config.hoverDistance;
+            const hoverY = targetNode.y + Math.sin(hoverAngle) * this.config.hoverDistance * 0.6;
+            
+            const dx = hoverX - agent.x;
+            const dy = hoverY - agent.y;
+            agent.vx = dx * 0.05;
+            agent.vy = dy * 0.05;
+            
+            agent.x += agent.vx * delta;
+            agent.y += agent.vy * delta;
+            
+            const faceAngle = Math.atan2(targetNode.y - agent.y, targetNode.x - agent.x);
+            agent.rotation = faceAngle;
+            
+            this.updateTrail(agent);
+            
+            agent.beamProgress = Math.min(1, agent.beamProgress + 0.02 * delta);
+            agent.beamIntensity = Math.min(this.config.beamIntensity, agent.beamIntensity + 0.03 * delta);
+            agent.beamPulsePhase += this.config.beamPulseSpeed * delta;
+        }
+    }
+
+    private handleOrbit(agent: AgentData, delta: number, time: number, nodes: NodeData[]) {
+        agent.orbitAngle += agent.orbitSpeed * this.config.speedMultiplier * delta;
+        
+        const floatY = Math.sin(time * agent.floatSpeed * this.config.speedMultiplier + agent.floatOffset) * 15;
+        const floatX = Math.cos(time * agent.floatSpeed * 0.7 * this.config.speedMultiplier + agent.floatOffset) * 8;
+        
+        const currentOrbitRadius = agent.orbitRadius * this.config.orbitRadiusMultiplier;
+        let targetX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * currentOrbitRadius + floatX;
+        let targetY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * currentOrbitRadius * 0.6 + floatY;
+        
+        const avoidance = this.calculateNodeAvoidance(agent, nodes);
+        targetX += avoidance.x;
+        targetY += avoidance.y;
+        
+        const dx = targetX - agent.x;
+        const dy = targetY - agent.y;
+        agent.vx = dx * 0.05;
+        agent.vy = dy * 0.05;
+        
+        agent.x += agent.vx * delta;
+        agent.y += agent.vy * delta;
+        
+        agent.rotation += agent.rotationSpeed * delta;
+        agent.pulsePhase += 0.05 * delta;
+        agent.energy = 0.7 + Math.sin(time * 0.001 + agent.pulsePhase) * 0.2;
+
+        this.updateTrail(agent);
+        this.fadeBeam(agent, delta);
+    }
+
+    private handleIdle(agent: AgentData, delta: number, time: number, nodes: NodeData[]) {
+        const lastTargetNode = nodes.find(n => n.id === agent.lastTargetNodeId);
+
+        if (lastTargetNode) {
+            // Orbit around the last target node position
+            const idleAngle = time * this.config.hoverOrbitSpeed * 0.5 + (parseInt(agent.id.split('-')[1]) || 0);
+            const idleX = lastTargetNode.x + Math.cos(idleAngle) * this.config.hoverDistance * 1.5;
+            const idleY = lastTargetNode.y + Math.sin(idleAngle) * this.config.hoverDistance * 0.9;
+
+            const dx = idleX - agent.x;
+            const dy = idleY - agent.y;
+            agent.vx = dx * 0.03;
+            agent.vy = dy * 0.03;
+
+            agent.x += agent.vx * delta;
+            agent.y += agent.vy * delta;
+
+            agent.rotation += agent.rotationSpeed * delta;
+            agent.pulsePhase += 0.05 * delta;
+            agent.energy = 0.5 + Math.sin(time * 0.001 + agent.pulsePhase) * 0.15;
+
+            this.updateTrail(agent);
+            this.fadeBeam(agent, delta);
+        } else {
+            // Fallback to standard orbit if last target no longer exists
+            this.handleOrbit(agent, delta, time, nodes);
+        }
+    }
+
+    private updateTrail(agent: AgentData) {
+        agent.trail.unshift({ x: agent.x, y: agent.y, alpha: 1 });
+
+        // Use longer trail length during warp (entrance/exit) for comet effect
+        const isWarping = agent.isEntering || agent.isExiting;
+        const maxTrailLength = isWarping ? this.config.warpTrailLength : this.config.trailLength;
+
+        while (agent.trail.length > maxTrailLength) {
+            agent.trail.pop();
+        }
+
+        agent.trail.forEach((t, i) => {
+            t.alpha = 1 - (i / agent.trail.length);
+        });
+    }
+
+    private fadeBeam(agent: AgentData, delta: number) {
+         agent.beamProgress = Math.max(0, agent.beamProgress - 0.05 * delta);
+         agent.beamIntensity = Math.max(0, agent.beamIntensity - 0.05 * delta);
+         if (agent.beamProgress <= 0) {
+             agent.isBeaming = false;
+         }
+    }
+
+    private calculateNodeAvoidance(agent: AgentData, nodes: NodeData[]): { x: number; y: number } {
+        let avoidanceX = 0;
+        let avoidanceY = 0;
+        const radius = this.config.nodeAvoidanceRadius;
+        
+        for (const node of nodes) {
+            const dx = agent.x - node.x;
+            const dy = agent.y - node.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            
+            if (dist < radius && dist > 0) {
+                const force = Math.pow(1 - dist / radius, 2) * this.config.avoidanceStrength * 250;
+                avoidanceX += (dx / dist) * force;
+                avoidanceY += (dy / dist) * force;
+            }
+        }
+        return { x: avoidanceX, y: avoidanceY };
+    }
+}
+```
+
+## File: src/types/agent.ts
+```typescript
+export interface AgentData {
+  id: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  type: 'human' | 'ai';
+  name: string;
+  energy: number;
+  targetNodeId?: string | number | null;
+  isBeaming: boolean;
+  beamProgress: number;
+  color: number;
+  size: number;
+  pulsePhase: number;
+  rotation: number;
+  rotationSpeed: number;
+  orbitCenterX: number;
+  orbitCenterY: number;
+  orbitRadius: number;
+  orbitAngle: number;
+  orbitSpeed: number;
+  floatOffset: number;
+  floatSpeed: number;
+  trail: { x: number; y: number; alpha: number }[];
+  // Edge entrance/exit
+  isEntering: boolean;
+  isExiting: boolean;
+  entranceProgress: number;
+  exitProgress: number;
+  entranceEdge: 'top' | 'bottom' | 'left' | 'right';
+  exitEdge: 'top' | 'bottom' | 'left' | 'right';
+  // Collision avoidance
+  avoidanceVector: { x: number; y: number };
+  avoidanceStrength: number;
+  // Target approach behavior
+  isApproaching: boolean;
+  approachProgress: number;
+  approachOffset: { x: number; y: number };
+  // Beam effects
+  beamIntensity: number;
+  beamPulsePhase: number;
+  // Idle behavior after beaming
+  lastTargetNodeId?: string | number | null;
+  idleStartTime?: number;
+  // Interaction state
+  isHovered: boolean;
+  isSelected: boolean;
+}
+```
+
+## File: src/engine/systems/agent/AgentRenderer.ts
+```typescript
+import * as PIXI from 'pixi.js';
+import { AgentData } from '../../../types/agent';
+import { NodeData } from '../../../types';
+
+export interface AgentRendererConfig {
+    colors: {
+        human: number;
+        ai: number;
+        beamHuman: number;
+        beamAI: number;
+        beamCore: number;
+        impactGlow: number;
+    };
+    sizeMultiplier: number;
+    entranceDuration: number;
+    exitDuration: number;
+    beamEnabled: boolean;
+    beamWidthBase: number;
+    beamCoreWidth: number;
+    impactRippleCount: number;
+    impactRippleSpeed: number;
+}
+
+export class AgentRenderer {
+    // Pools
+    private haloPool: PIXI.Graphics[] = [];
+    private bodyPool: PIXI.Graphics[] = [];
+    private corePool: PIXI.Graphics[] = [];
+    private ringPool: PIXI.Graphics[] = [];
+    private labelPool: PIXI.Text[] = [];
+
+    constructor(private config: AgentRendererConfig) {}
+
+    updateConfig(config: AgentRendererConfig) {
+        this.config = config;
+    }
+
+    createVisual(agent: AgentData): PIXI.Container {
+        const container = new PIXI.Container();
+        container.x = agent.x;
+        container.y = agent.y;
+        container.zIndex = 1000;
+
+        const halo = this.getFromPool(this.haloPool, () => new PIXI.Graphics());
+        this.drawHalo(halo, agent);
+        halo.name = 'halo';
+        container.addChild(halo);
+
+        const body = this.getFromPool(this.bodyPool, () => new PIXI.Graphics());
+        this.drawBody(body, agent);
+        body.name = 'body';
+        container.addChild(body);
+
+        const core = this.getFromPool(this.corePool, () => new PIXI.Graphics());
+        this.drawCore(core, agent);
+        core.name = 'core';
+        container.addChild(core);
+
+        const ring = this.getFromPool(this.ringPool, () => new PIXI.Graphics());
+        this.drawRing(ring, agent);
+        ring.name = 'ring';
+        container.addChild(ring);
+
+        const label = this.getFromPool(this.labelPool, () => new PIXI.Text({
+            text: agent.name,
+            style: {
+                fontFamily: 'Inter, system-ui, sans-serif',
+                fontSize: 10,
+                fill: agent.color,
+                align: 'center'
+            }
         }));
-    },
+        label.anchor.set(0.5, 0);
+        label.y = agent.size + 8;
+        label.alpha = 0;
+        label.name = 'label';
+        container.addChild(label);
 
-    resetFilters: () => set({
-        nodeFilters: [],
-        edgeFilters: [],
-        relationshipDepth: -1,
-        depthOrigin: null
-    }),
+        container.scale.set(0);
+        container.alpha = 0;
+        return container;
+    }
 
-    setVisibleCount: (visible, total) => set({ visibleCount: visible, totalCount: total })
-}));
+    updateVisual(agent: AgentData, sprite: PIXI.Container, time: number) {
+        // Calculate base scale with hover/selection effects
+        let targetScale = (agent.isBeaming ? 1.2 : 1) * this.config.sizeMultiplier;
+        if (agent.isHovered) targetScale *= 1.3;
+        if (agent.isSelected) targetScale *= 1.5;
+
+        if (agent.isEntering) {
+            const progress = Math.min(1, agent.entranceProgress / this.config.entranceDuration);
+            sprite.alpha = Math.min(1, progress * 3);
+            sprite.scale.set(targetScale * Math.min(1, progress * 2));
+        } else if (agent.isExiting) {
+            const progress = Math.min(1, agent.exitProgress / this.config.exitDuration);
+            sprite.alpha = Math.max(0, 1 - progress * 1.5);
+            sprite.scale.set(targetScale * (1 - progress * 0.5));
+        } else {
+            sprite.scale.x += (targetScale - sprite.scale.x) * 0.1;
+            sprite.scale.y += (targetScale - sprite.scale.y) * 0.1;
+            sprite.alpha += (1 - sprite.alpha) * 0.1;
+            sprite.rotation += (agent.rotation - sprite.rotation) * 0.1;
+        }
+
+        sprite.x = agent.x;
+        sprite.y = agent.y;
+
+        const halo = sprite.getChildByName('halo') as PIXI.Graphics;
+        if (halo) {
+            // Enhanced halo for hover/selection
+            const baseHaloScale = 1 + Math.sin(agent.pulsePhase) * 0.1;
+            const hoverMultiplier = agent.isHovered ? 1.5 : 1;
+            const selectMultiplier = agent.isSelected ? 2 : 1;
+            halo.scale.set(baseHaloScale * hoverMultiplier * selectMultiplier);
+            halo.alpha = agent.energy * (agent.isHovered || agent.isSelected ? 0.8 : 0.5);
+            
+            // Change halo color for selection
+            if (agent.isSelected) {
+                halo.clear();
+                halo.circle(0, 0, agent.size * 3);
+                halo.fill({ color: 0xffd700, alpha: 0.3 }); // Gold glow for selected
+                const blur = new PIXI.BlurFilter();
+                blur.strength = 12;
+                halo.filters = [blur];
+            } else if (agent.isHovered) {
+                halo.clear();
+                halo.circle(0, 0, agent.size * 3);
+                halo.fill({ color: agent.color, alpha: 0.4 });
+                const blur = new PIXI.BlurFilter();
+                blur.strength = 10;
+                halo.filters = [blur];
+            }
+        }
+
+        const ring = sprite.getChildByName('ring') as PIXI.Graphics;
+        if (ring) {
+            ring.rotation = -time * 0.001;
+            // Make ring more visible on hover/selection
+            ring.alpha = agent.isHovered ? 0.8 : (agent.isSelected ? 1 : 0.4);
+        }
+
+        const core = sprite.getChildByName('core') as PIXI.Graphics;
+        if (core) {
+            core.alpha = 0.7 + agent.energy * 0.3;
+            // Brighten core on hover/selection
+            if (agent.isHovered || agent.isSelected) {
+                core.alpha = 1;
+            }
+        }
+
+        const label = sprite.getChildByName('label') as PIXI.Text;
+        if (label) {
+            // Show label on hover or selection
+            const targetLabelAlpha = (agent.isHovered || agent.isSelected) ? 1 : 0;
+            label.alpha += (targetLabelAlpha - label.alpha) * 0.2;
+        }
+    }
+
+    renderTrails(graphics: PIXI.Graphics, agents: AgentData[]) {
+        graphics.clear();
+        agents.forEach(agent => {
+            // Render trails for all states including entrance/exit for comet effect
+            // Skip only during approach phase to prevent artifacts
+            if (!agent.isApproaching && agent.trail.length >= 2) {
+                const isWarping = agent.isEntering || agent.isExiting;
+                const trailLength = agent.trail.length;
+
+                for (let i = 0; i < trailLength - 1; i++) {
+                    const t1 = agent.trail[i];
+                    const t2 = agent.trail[i + 1];
+                    graphics.moveTo(t1.x, t1.y);
+                    graphics.lineTo(t2.x, t2.y);
+
+                    // Comet effect: longer, more visible trails during warp
+                    const progress = i / trailLength;
+                    const baseWidth = isWarping ? 6 : 2;
+                    const baseAlpha = isWarping ? 0.6 : 0.3;
+                    const width = baseWidth * (1 - progress * 0.8);
+                    const alpha = baseAlpha * t1.alpha * (1 - progress * 0.5);
+
+                    graphics.stroke({
+                        color: agent.color,
+                        width: width,
+                        alpha: alpha
+                    });
+                }
+
+                // Add glow effect for comet tail during warp
+                if (isWarping && trailLength >= 3) {
+                    for (let i = 2; i < trailLength; i += 2) {
+                        const t = agent.trail[i];
+                        const progress = i / trailLength;
+                        const size = 4 * (1 - progress);
+                        graphics.circle(t.x, t.y, size);
+                        graphics.fill({ color: agent.color, alpha: 0.2 * (1 - progress) });
+                    }
+                }
+            }
+        });
+    }
+
+    renderBeams(graphics: PIXI.Graphics, agents: AgentData[], nodes: NodeData[], time: number) {
+        graphics.clear();
+        if (!this.config.beamEnabled) return;
+        
+        agents.forEach(agent => {
+            if (!agent.isBeaming || !agent.targetNodeId || agent.beamProgress <= 0) return;
+            const target = nodes.find(n => n.id === agent.targetNodeId);
+            if (!target) return;
+
+            const color = agent.type === 'human' ? this.config.colors.beamHuman : this.config.colors.beamAI;
+            const progress = agent.beamProgress;
+            const intensity = agent.beamIntensity;
+            const pulse = Math.sin(agent.beamPulsePhase) * 0.3 + 0.7;
+            
+            const endX = agent.x + (target.x - agent.x) * progress;
+            const endY = agent.y + (target.y - agent.y) * progress;
+            const dx = target.x - agent.x;
+            const dy = target.y - agent.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            // Glow
+            graphics.moveTo(agent.x, agent.y);
+            graphics.lineTo(endX, endY);
+            graphics.stroke({ color, width: this.config.beamWidthBase * 4 * intensity * pulse, alpha: 0.15 * intensity });
+            
+            // Core
+            graphics.moveTo(agent.x, agent.y);
+            graphics.lineTo(endX, endY);
+            graphics.stroke({ color: this.config.colors.beamCore, width: this.config.beamCoreWidth * intensity * pulse, alpha: intensity });
+
+            // Particles
+            const count = Math.floor(dist / 50);
+            for (let i = 0; i < count; i++) {
+                const t = (i / count + time * 0.002) % 1;
+                graphics.circle(agent.x + dx * t, agent.y + dy * t, (2 + Math.sin(time * 0.01 + i)) * intensity);
+                graphics.fill({ color: this.config.colors.beamCore, alpha: 0.6 * intensity });
+            }
+
+            // Impact
+            if (progress > 0.5) {
+                const ip = (progress - 0.5) * 2;
+                const size = 25 * ip * intensity * pulse;
+                graphics.circle(target.x, target.y, size * 1.5);
+                graphics.fill({ color, alpha: 0.2 * ip * intensity });
+                
+                // Ripples
+                for (let i = 0; i < this.config.impactRippleCount; i++) {
+                    const rp = (time * this.config.impactRippleSpeed + i / this.config.impactRippleCount) % 1;
+                    graphics.circle(target.x, target.y, size * (0.5 + rp * 1.5));
+                    graphics.stroke({ color, width: 2, alpha: (1 - rp) * 0.5 * ip * intensity });
+                }
+            }
+        });
+    }
+
+    private getFromPool<T>(pool: T[], factory: () => T): T {
+        return pool.length > 0 ? pool.pop()! : factory();
+    }
+
+    private drawHalo(g: PIXI.Graphics, agent: AgentData) {
+        g.clear();
+        g.circle(0, 0, agent.size * 3);
+        g.fill({ color: agent.color, alpha: 0.15 });
+        const blur = new PIXI.BlurFilter();
+        blur.strength = 8;
+        g.filters = [blur];
+    }
+
+    private drawBody(g: PIXI.Graphics, agent: AgentData) {
+        g.clear();
+        if (agent.type === 'human') {
+            g.moveTo(0, -agent.size);
+            g.lineTo(agent.size * 0.7, 0);
+            g.lineTo(0, agent.size);
+            g.lineTo(-agent.size * 0.7, 0);
+        } else {
+            for (let i = 0; i < 6; i++) {
+                const angle = (i / 6) * Math.PI * 2 - Math.PI / 2;
+                const x = Math.cos(angle) * agent.size;
+                const y = Math.sin(angle) * agent.size;
+                i === 0 ? g.moveTo(x, y) : g.lineTo(x, y);
+            }
+        }
+        g.closePath();
+        g.fill({ color: agent.color, alpha: 0.3 });
+        g.stroke({ color: agent.color, width: 2, alpha: 0.8 });
+    }
+
+    private drawCore(g: PIXI.Graphics, agent: AgentData) {
+        g.clear();
+        g.circle(0, 0, agent.size * 0.4);
+        g.fill({ color: 0xffffff, alpha: 0.9 });
+        g.circle(0, 0, agent.size * 0.25);
+        g.fill({ color: agent.color, alpha: 1 });
+    }
+
+    private drawRing(g: PIXI.Graphics, agent: AgentData) {
+        g.clear();
+        const r = agent.size * 1.5;
+        for (let i = 0; i < 8; i += 2) {
+            g.arc(0, 0, r, (i/8)*Math.PI*2, ((i+1)/8)*Math.PI*2);
+        }
+        g.stroke({ color: agent.color, width: 1, alpha: 0.4 });
+    }
+}
 ```
 
 ## File: src/utils/helpers.ts
@@ -1469,1088 +2136,179 @@ export class PhysicsSystem {
 }
 ```
 
-## File: src/engine/systems/AgentSystem.ts
+## File: src/engine/systems/GroupSystem.ts
 ```typescript
-import * as PIXI from 'pixi.js';
-import gsap from 'gsap';
-import { NodeData, AgentConfig } from '../../types';
+import { GraphData, NodeData, PhysicsConfig, GroupingField } from '../../types';
+import { COLORS } from '../../utils/constants';
+import { getHashColor } from '../../utils/helpers';
 
-export interface AgentData {
-  id: string;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  type: 'human' | 'ai';
-  name: string;
-  energy: number;
-  targetNodeId?: string | number | null;
-  isBeaming: boolean;
-  beamProgress: number;
-  color: number;
-  size: number;
-  pulsePhase: number;
-  rotation: number;
-  rotationSpeed: number;
-  orbitCenterX: number;
-  orbitCenterY: number;
-  orbitRadius: number;
-  orbitAngle: number;
-  orbitSpeed: number;
-  floatOffset: number;
-  floatSpeed: number;
-  trail: { x: number; y: number; alpha: number }[];
-  // Edge entrance/exit
-  isEntering: boolean;
-  isExiting: boolean;
-  entranceProgress: number;
-  exitProgress: number;
-  entranceEdge: 'top' | 'bottom' | 'left' | 'right';
-  exitEdge: 'top' | 'bottom' | 'left' | 'right';
-  // Collision avoidance
-  avoidanceVector: { x: number; y: number };
-  avoidanceStrength: number;
-  // Target approach behavior
-  isApproaching: boolean;
-  approachProgress: number;
-  approachOffset: { x: number; y: number };
-  // Beam effects
-  beamIntensity: number;
-  beamPulsePhase: number;
+export interface ComputedGroup {
+    id: string;
+    label: string;
+    color: number;
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    radius: number;
+    visible: boolean;
+    nodes: NodeData[];
 }
 
-export class AgentSystem {
-  app: PIXI.Application;
-  container: PIXI.Container;
-  agents: AgentData[] = [];
-  agentSprites: Map<string, PIXI.Container> = new Map();
-  beamGraphics: PIXI.Graphics;
-  trailGraphics: PIXI.Graphics;
-  
-  // Performance: Object pools
-  private haloPool: PIXI.Graphics[] = [];
-  private bodyPool: PIXI.Graphics[] = [];
-  private corePool: PIXI.Graphics[] = [];
-  private ringPool: PIXI.Graphics[] = [];
-  private labelPool: PIXI.Text[] = [];
-  
-  // Visual configuration
-  private config = {
-    // Base config, will be overridden by store config
-    humanRatio: 0.5,
-    colors: {
-      human: 0x38bdf8, // Cyan blue
-      ai: 0xa855f7,    // Purple
-      beamHuman: 0x7dd3fc,
-      beamAI: 0xd8b4fe,
-      beamCore: 0xffffff,
-      impactGlow: 0xffd700
-    },
-    glowIntensity: 1.5,
-    trailLength: 8,
-    orbitSpeedBase: 0.0003,
-    floatSpeedBase: 0.002,
-    speedMultiplier: 1.0,
-    sizeMultiplier: 1.0,
-    orbitRadiusMultiplier: 1.0,
-    worldBounds: { width: 2000, height: 2000 },
-    // Collision avoidance
-    nodeAvoidanceRadius: 120,
-    avoidanceStrength: 0.5,
-    // Edge entrance/exit
-    entranceDuration: 2000, // ms
-    exitDuration: 1500, // ms
-    edgeMargin: 100,
-    // Beam effects
-    beamEnabled: true,
-    beamIntensity: 1.0,
-    beamWidth: 1.0,
-    beamRange: 150,
-    beamApproachDistance: 80, // Distance from node to stop before beaming
-    beamApproachDuration: 1500, // ms
-    beamPulseSpeed: 0.008,
-    beamWidthBase: 4,
-    beamCoreWidth: 1.5,
-    impactRippleSpeed: 0.02,
-    impactRippleCount: 3,
-    // Hover behavior
-    hoverDistance: 60, // Distance to maintain while beaming
-    hoverOrbitSpeed: 0.001
-  };
+export class GroupSystem {
+    computedGroups: Map<string, ComputedGroup> = new Map();
+    visualGroupBounds: Map<string, { x: number, y: number, radius: number }> = new Map();
 
-  // Time tracking
-  private time = 0;
+    recomputeGroups(data: GraphData, groupingField: GroupingField, isGroupingEnabled: boolean, collisionRadius: number) {
+        this.computedGroups.clear();
+        this.visualGroupBounds.clear();
 
-  constructor(app: PIXI.Application, worldBounds?: { width: number; height: number }) {
-    this.app = app;
-    this.container = new PIXI.Container();
-    this.container.eventMode = 'none';
-    
-    if (worldBounds) {
-      this.config.worldBounds = worldBounds;
-    }
+        if (!isGroupingEnabled) return;
 
-    // Create graphics layers
-    this.trailGraphics = new PIXI.Graphics();
-    this.beamGraphics = new PIXI.Graphics();
-    
-    this.container.addChild(this.trailGraphics);
-    this.container.addChild(this.beamGraphics);
-
-    this.initializeAgents();
-  }
-
-  public updateConfig(newConfig: AgentConfig) {
-    // Update internal config derived from store
-    if (newConfig.speed !== undefined) {
-      this.config.speedMultiplier = newConfig.speed;
-    }
-    if (newConfig.size !== undefined) {
-      this.config.sizeMultiplier = newConfig.size;
-    }
-    if (newConfig.orbitRadius !== undefined) {
-      this.config.orbitRadiusMultiplier = newConfig.orbitRadius;
-    }
-    if (newConfig.avoidanceRadius !== undefined) {
-      this.config.nodeAvoidanceRadius = newConfig.avoidanceRadius;
-    }
-    if (newConfig.avoidanceStrength !== undefined) {
-      this.config.avoidanceStrength = newConfig.avoidanceStrength;
-    }
-    // Laser beaming controls
-    if (newConfig.beamEnabled !== undefined) {
-      this.config.beamEnabled = newConfig.beamEnabled;
-    }
-    if (newConfig.beamIntensity !== undefined) {
-      this.config.beamIntensity = newConfig.beamIntensity;
-    }
-    if (newConfig.beamWidth !== undefined) {
-      this.config.beamWidthBase = 4 * newConfig.beamWidth;
-    }
-    if (newConfig.beamRange !== undefined) {
-      this.config.beamRange = newConfig.beamRange;
-    }
-    // Agent behavior
-    if (newConfig.humanRatio !== undefined) {
-      this.config.humanRatio = newConfig.humanRatio;
-    }
-    if (newConfig.orbitSpeed !== undefined) {
-      this.config.orbitSpeedBase = 0.0003 * newConfig.orbitSpeed;
-    }
-    if (newConfig.trailLength !== undefined) {
-      this.config.trailLength = newConfig.trailLength;
-    }
-    // Entrance/Exit
-    if (newConfig.warpSpeed !== undefined) {
-      this.config.entranceDuration = 2000 / newConfig.warpSpeed;
-      this.config.exitDuration = 1500 / newConfig.warpSpeed;
-    }
-    // Positioning
-    if (newConfig.approachDistance !== undefined) {
-      this.config.beamApproachDistance = newConfig.approachDistance;
-    }
-    if (newConfig.hoverDistance !== undefined) {
-      this.config.hoverDistance = newConfig.hoverDistance;
-    }
-
-    // Handle count change
-    if (newConfig.count !== undefined && newConfig.count !== this.agents.length) {
-        this.reinitializeAgents(newConfig.count);
-    }
-    
-    // Force visual update when config changes
-    this.updateVisuals();
-  }
-
-  private reinitializeAgents(count: number) {
-      this.agents.forEach(agent => {
-          const sprite = this.agentSprites.get(agent.id);
-          if (sprite) {
-              gsap.killTweensOf(sprite);
-              sprite.destroy({ children: true });
-          }
-      });
-      this.agentSprites.clear();
-      this.agents = [];
-      this.initializeAgents(count);
-  }
-
-  private initializeAgents(count: number = 12) {
-    const centerX = 0;
-    const centerY = 0;
-    const edges: ('top' | 'bottom' | 'left' | 'right')[] = ['top', 'bottom', 'left', 'right'];
-
-    for (let i = 0; i < count; i++) {
-      const isHuman = i < count * this.config.humanRatio;
-      const angle = (i / count) * Math.PI * 2;
-      const radius = 300 + Math.random() * 400;
-      
-      // Determine entrance edge (distribute evenly)
-      const entranceEdge = edges[i % edges.length];
-      
-      // Calculate starting position at edge - store it to avoid recalculation
-      const edgePos = this.getEdgePosition(entranceEdge);
-      
-      const agent: AgentData = {
-        id: `agent-${i}`,
-        x: edgePos.x,
-        y: edgePos.y,
-        vx: 0,
-        vy: 0,
-        type: isHuman ? 'human' : 'ai',
-        name: isHuman ? `Operator ${i + 1}` : `AI Unit ${i + 1}`,
-        energy: 0.7 + Math.random() * 0.3,
-        targetNodeId: null,
-        isBeaming: false,
-        beamProgress: 0,
-        color: isHuman ? this.config.colors.human : this.config.colors.ai,
-        size: isHuman ? 12 : 10,
-        pulsePhase: Math.random() * Math.PI * 2,
-        rotation: Math.random() * Math.PI * 2,
-        rotationSpeed: (Math.random() - 0.5) * 0.02,
-        orbitCenterX: centerX,
-        orbitCenterY: centerY,
-        orbitRadius: radius,
-        orbitAngle: angle,
-        orbitSpeed: this.config.orbitSpeedBase * (0.5 + Math.random()),
-        floatOffset: Math.random() * Math.PI * 2,
-        floatSpeed: this.config.floatSpeedBase * (0.8 + Math.random() * 0.4),
-        trail: [],
-        // Edge entrance/exit
-        isEntering: true,
-        isExiting: false,
-        entranceProgress: 0,
-        exitProgress: 0,
-        entranceEdge,
-        exitEdge: 'right',
-        // Collision avoidance
-        avoidanceVector: { x: 0, y: 0 },
-        avoidanceStrength: 0,
-        // Target approach behavior
-        isApproaching: false,
-        approachProgress: 0,
-        approachOffset: { x: 0, y: 0 },
-        // Beam effects
-        beamIntensity: 0,
-        beamPulsePhase: Math.random() * Math.PI * 2
-      };
-
-      // Store the entrance edge position to avoid recalculation during animation
-      (agent as any).entranceEdgePosition = edgePos;
-
-      this.agents.push(agent);
-      this.createAgentVisual(agent);
-    }
-  }
-
-  private getEdgePosition(edge: 'top' | 'bottom' | 'left' | 'right'): { x: number; y: number } {
-    const margin = this.config.edgeMargin;
-    const spread = this.config.worldBounds.width * 0.8;
-    const offset = (Math.random() - 0.5) * spread;
-    
-    switch (edge) {
-      case 'top':
-        return { x: offset, y: -this.config.worldBounds.height / 2 - margin };
-      case 'bottom':
-        return { x: offset, y: this.config.worldBounds.height / 2 + margin };
-      case 'left':
-        return { x: -this.config.worldBounds.width / 2 - margin, y: offset };
-      case 'right':
-        return { x: this.config.worldBounds.width / 2 + margin, y: offset };
-    }
-  }
-
-  // Performance: Object pooling for graphics
-  private getFromPool<T>(pool: T[], factory: () => T): T {
-    return pool.length > 0 ? pool.pop()! : factory();
-  }
-
-  private createAgentVisual(agent: AgentData) {
-    const container = new PIXI.Container();
-    container.x = agent.x;
-    container.y = agent.y;
-    // Add high zIndex to ensure it stays on top if parent is sortable
-    container.zIndex = 1000;
-
-    // Outer glow (halo) - from pool
-    const halo = this.getFromPool(this.haloPool, () => new PIXI.Graphics());
-    this.drawHalo(halo, agent);
-    halo.name = 'halo';
-    container.addChild(halo);
-
-    // Core body - from pool
-    const body = this.getFromPool(this.bodyPool, () => new PIXI.Graphics());
-    this.drawBody(body, agent);
-    body.name = 'body';
-    container.addChild(body);
-
-    // Inner core glow - from pool
-    const core = this.getFromPool(this.corePool, () => new PIXI.Graphics());
-    this.drawCore(core, agent);
-    core.name = 'core';
-    container.addChild(core);
-
-    // Status ring (rotating) - from pool
-    const ring = this.getFromPool(this.ringPool, () => new PIXI.Graphics());
-    this.drawRing(ring, agent);
-    ring.name = 'ring';
-    container.addChild(ring);
-
-    // Warp distortion container - holds visual effects during warp
-    const warpContainer = new PIXI.Container();
-    warpContainer.name = 'warpContainer';
-    warpContainer.visible = false;
-    container.addChild(warpContainer);
-
-    // Label (only visible on hover/zoom) - from pool
-    const label = this.getFromPool(this.labelPool, () => new PIXI.Text({
-      text: agent.name,
-      style: {
-        fontFamily: 'Inter, system-ui, sans-serif',
-        fontSize: 10,
-        fill: agent.color,
-        align: 'center'
-      }
-    }));
-    label.anchor.set(0.5, 0);
-    label.y = agent.size + 8;
-    label.alpha = 0;
-    label.name = 'label';
-    container.addChild(label);
-
-    this.container.addChild(container);
-    this.agentSprites.set(agent.id, container);
-
-    // Warp drive entrance animation - starts invisible, scales up with distortion
-    container.scale.set(0);
-    container.alpha = 0;
-  }
-
-  private drawHalo(g: PIXI.Graphics, agent: AgentData) {
-    const haloSize = agent.size * 3;
-    const alpha = 0.15 * agent.energy;
-    
-    g.clear();
-    g.circle(0, 0, haloSize);
-    g.fill({ color: agent.color, alpha });
-    
-    // Add blur filter for glow effect
-    const blurFilter = new PIXI.BlurFilter();
-    blurFilter.strength = 8;
-    g.filters = [blurFilter];
-  }
-
-  private drawBody(g: PIXI.Graphics, agent: AgentData) {
-    g.clear();
-    
-    if (agent.type === 'human') {
-      // Human agents: Diamond shape
-      g.moveTo(0, -agent.size);
-      g.lineTo(agent.size * 0.7, 0);
-      g.lineTo(0, agent.size);
-      g.lineTo(-agent.size * 0.7, 0);
-      g.closePath();
-    } else {
-      // AI agents: Hexagon shape
-      for (let i = 0; i < 6; i++) {
-        const angle = (i / 6) * Math.PI * 2 - Math.PI / 2;
-        const x = Math.cos(angle) * agent.size;
-        const y = Math.sin(angle) * agent.size;
-        if (i === 0) g.moveTo(x, y);
-        else g.lineTo(x, y);
-      }
-      g.closePath();
-    }
-    
-    g.fill({ color: agent.color, alpha: 0.3 });
-    g.stroke({ color: agent.color, width: 2, alpha: 0.8 });
-  }
-
-  private drawCore(g: PIXI.Graphics, agent: AgentData) {
-    g.clear();
-    g.circle(0, 0, agent.size * 0.4);
-    g.fill({ color: 0xffffff, alpha: 0.9 });
-    
-    // Inner glow
-    g.circle(0, 0, agent.size * 0.25);
-    g.fill({ color: agent.color, alpha: 1 });
-  }
-
-  private drawRing(g: PIXI.Graphics, agent: AgentData) {
-    const ringRadius = agent.size * 1.5;
-    g.clear();
-    
-    // Dashed ring effect
-    const segments = 8;
-    for (let i = 0; i < segments; i += 2) {
-      const startAngle = (i / segments) * Math.PI * 2;
-      const endAngle = ((i + 1) / segments) * Math.PI * 2;
-      
-      g.arc(0, 0, ringRadius, startAngle, endAngle);
-    }
-    
-    g.stroke({ color: agent.color, width: 1, alpha: 0.4 });
-  }
-
-  update(delta: number, nodes: NodeData[]) {
-    this.time += delta;
-    
-    // Update agent positions and states
-    this.agents.forEach(agent => {
-      this.updateAgent(agent, delta, nodes);
-    });
-
-    // Update visuals
-    this.updateVisuals();
-    
-    // Render trails
-    this.renderTrails();
-    
-    // Render beams (if any)
-    this.renderBeams(nodes);
-  }
-
-  private updateAgent(agent: AgentData, delta: number, nodes: NodeData[]) {
-    // Handle entrance animation - simple smooth movement
-    if (agent.isEntering) {
-      agent.entranceProgress += delta * 16.67; // Convert to ms
-      const progress = Math.min(1, agent.entranceProgress / this.config.entranceDuration);
-      
-      // Calculate target orbital position
-      const targetX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius;
-      const targetY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
-      
-      // Get stored edge starting position (to avoid recalculation with random offset)
-      const edgePos = (agent as any).entranceEdgePosition || { x: agent.x, y: agent.y };
-      
-      // Calculate direction vector
-      const dx = targetX - edgePos.x;
-      const dy = targetY - edgePos.y;
-      
-      // Linear easing for smooth, constant speed movement
-      const easedProgress = progress;
-      
-      // Position with linear easing
-      agent.x = edgePos.x + dx * easedProgress;
-      agent.y = edgePos.y + dy * easedProgress;
-      
-      if (progress >= 1) {
-        agent.isEntering = false;
-        (agent as any).entranceEdgePosition = null;
-      }
-      return; // Skip normal movement during entrance
-    }
-    
-    // Handle exit animation - simple smooth movement
-    if (agent.isExiting) {
-      agent.exitProgress += delta * 16.67;
-      const progress = Math.min(1, agent.exitProgress / this.config.exitDuration);
-      
-      // Get stored exit edge position (to avoid recalculation with random offset)
-      const edgePos = (agent as any).exitEdgePosition || this.getEdgePosition(agent.exitEdge);
-      
-      // Get the stored starting position (actual current position when exit started)
-      const startPos = (agent as any).exitStartPosition || { x: agent.x, y: agent.y };
-      
-      // Calculate direction vector from start to edge
-      const dx = edgePos.x - startPos.x;
-      const dy = edgePos.y - startPos.y;
-      
-      // Linear easing for smooth, constant speed movement
-      const easedProgress = progress;
-      
-      // Position with linear easing
-      agent.x = startPos.x + dx * easedProgress;
-      agent.y = startPos.y + dy * easedProgress;
-      
-      if (progress >= 1) {
-        // Reset agent for re-entry
-        agent.isExiting = false;
-        agent.exitProgress = 0;
-        agent.isEntering = true;
-        agent.entranceProgress = 0;
-        agent.entranceEdge = ['top', 'bottom', 'left', 'right'][Math.floor(Math.random() * 4)] as any;
-        (agent as any).exitStartPosition = null;
-        (agent as any).exitEdgePosition = null;
-      }
-      return; // Skip normal movement during exit
-    }
-    
-    // Handle approach to target node - FIXED: agents now stay near nodes
-    if (agent.isApproaching && agent.targetNodeId) {
-      const targetNode = nodes.find(n => n.id === agent.targetNodeId);
-      if (targetNode) {
-        agent.approachProgress += delta * 16.67;
-        const progress = Math.min(1, agent.approachProgress / this.config.beamApproachDuration);
-        
-        // Easing function for smooth approach
-        const easedProgress = 1 - Math.pow(1 - progress, 3);
-        
-        // Calculate approach position (at beamApproachDistance from node)
-        // Use a consistent angle based on agent ID for deterministic positioning
-        const approachAngle = (parseInt(agent.id.split('-')[1]) || 0) * 0.8;
-        const approachX = targetNode.x + Math.cos(approachAngle) * this.config.beamApproachDistance;
-        const approachY = targetNode.y + Math.sin(approachAngle) * this.config.beamApproachDistance * 0.6;
-        
-        // Store the approach position for hovering
-        (agent as any).approachPosition = { x: approachX, y: approachY };
-        
-        // Interpolate from current position to approach position
-        const startX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius;
-        const startY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
-        
-        agent.x = startX + (approachX - startX) * easedProgress;
-        agent.y = startY + (approachY - startY) * easedProgress;
-        
-        // Start beaming when close enough
-        if (progress >= 0.7) {
-          agent.isBeaming = true;
-        }
-        
-        if (progress >= 1) {
-          agent.isApproaching = false;
-          // Store that we've reached the approach position
-          (agent as any).hasReachedApproach = true;
-        }
-      }
-      return; // Skip normal movement during approach
-    }
-    
-    // FIXED: Hover near target node while beaming - agents stay close!
-    if (agent.isBeaming && agent.targetNodeId && !agent.isApproaching) {
-      const targetNode = nodes.find(n => n.id === agent.targetNodeId);
-      if (targetNode && this.config.beamEnabled) {
-        // Calculate hover position - orbit around the node at hover distance
-        const hoverAngle = this.time * this.config.hoverOrbitSpeed + (parseInt(agent.id.split('-')[1]) || 0);
-        const hoverX = targetNode.x + Math.cos(hoverAngle) * this.config.hoverDistance;
-        const hoverY = targetNode.y + Math.sin(hoverAngle) * this.config.hoverDistance * 0.6;
-        
-        // Smoothly move to hover position
-        const dx = hoverX - agent.x;
-        const dy = hoverY - agent.y;
-        agent.vx = dx * 0.05;
-        agent.vy = dy * 0.05;
-        
-        agent.x += agent.vx * delta;
-        agent.y += agent.vy * delta;
-        
-        // Update rotation to face the node
-        const faceAngle = Math.atan2(targetNode.y - agent.y, targetNode.x - agent.x);
-        agent.rotation = faceAngle;
-        
-        // Update trail
-        agent.trail.unshift({ x: agent.x, y: agent.y, alpha: 1 });
-        if (agent.trail.length > this.config.trailLength) {
-          agent.trail.pop();
-        }
-        agent.trail.forEach((t, i) => {
-          t.alpha = 1 - (i / agent.trail.length);
+        // 1. Determine all potential groups from the full dataset (ignoring visibility)
+        // This ensures the macro-layout (circle slots) remains stable during filtering
+        const allKeys = new Set<string>();
+        data.nodes.forEach(node => {
+            const val = node[groupingField];
+            if (val === undefined || val === null || val === '' || String(val) === 'undefined') return;
+            allKeys.add(String(val));
         });
-        
-        // Update beam progress
-        agent.beamProgress = Math.min(1, agent.beamProgress + 0.02 * delta);
-        agent.beamIntensity = Math.min(this.config.beamIntensity, agent.beamIntensity + 0.03 * delta);
-        agent.beamPulsePhase += this.config.beamPulseSpeed * delta;
-        
-        return; // Skip normal orbital movement while beaming
-      }
+        const sortedKeys = Array.from(allKeys).sort();
+
+        // 2. Group *visible* nodes by the selected field
+        const tempGroups = new Map<string, NodeData[]>();
+        sortedKeys.forEach(k => tempGroups.set(k, []));
+
+        data.nodes.forEach(node => {
+            if ((node as any)._isHidden) return;
+
+            const val = node[groupingField];
+            if (val === undefined || val === null || val === '' || String(val) === 'undefined') return;
+            const key = String(val);
+            
+            tempGroups.get(key)?.push(node);
+        });
+
+        // 3. Calculate Group Centers based on the stable keys
+        const groupCount = sortedKeys.length;
+        // Increased layout radius to ensure non-overlapping groups with large cards
+        const layoutRadius = groupCount > 1 ? Math.max(600, groupCount * 300) : 0;
+
+        sortedKeys.forEach((key, i) => {
+            const nodes = tempGroups.get(key)!;
+
+            // Determine Color
+            let color = COLORS.project;
+            if (groupingField === 'groupId') {
+                const def = data.groups.find(g => g.id === key);
+                if (def) color = def.color;
+            } else if (groupingField === 'type') {
+                color = (COLORS as any)[key] || COLORS.task;
+            } else {
+                color = getHashColor(key);
+            }
+
+            // Calculate Group Position (Circular Layout)
+            const angle = (i / groupCount) * Math.PI * 2;
+            const cx = groupCount === 1 ? 0 : Math.cos(angle) * layoutRadius;
+            const cy = groupCount === 1 ? 0 : Math.sin(angle) * layoutRadius;
+
+            // Use current collision radius to determine group size
+            const nodeRadius = collisionRadius || 80;
+            // Keep a minimal radius for empty groups to maintain the force graph structure
+            // This prevents "collapse" of the slot
+            const requiredRadius = nodes.length > 0 
+                ? Math.max(250, Math.sqrt(nodes.length) * nodeRadius * 1.1) 
+                : 100;
+
+            this.computedGroups.set(key, {
+                id: key,
+                label: key,
+                color,
+                x: cx,
+                y: cy,
+                vx: 0,
+                vy: 0,
+                radius: requiredRadius,
+                visible: nodes.length > 0,
+                nodes
+            });
+        });
     }
-    
-    // Normal orbital movement
-    agent.orbitAngle += agent.orbitSpeed * this.config.speedMultiplier * delta;
-    
-    // Floating motion (vertical bob)
-    const floatY = Math.sin(this.time * agent.floatSpeed * this.config.speedMultiplier + agent.floatOffset) * 15;
-    const floatX = Math.cos(this.time * agent.floatSpeed * 0.7 * this.config.speedMultiplier + agent.floatOffset) * 8;
-    
-    // Calculate target position
-    const currentOrbitRadius = agent.orbitRadius * this.config.orbitRadiusMultiplier;
-    let targetX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * currentOrbitRadius + floatX;
-    let targetY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * currentOrbitRadius * 0.6 + floatY;
-    
-    // Collision avoidance with nodes
-    const avoidance = this.calculateNodeAvoidance(agent, nodes);
-    targetX += avoidance.x;
-    targetY += avoidance.y;
-    
-    // Smooth movement
-    const dx = targetX - agent.x;
-    const dy = targetY - agent.y;
-    agent.vx = dx * 0.05;
-    agent.vy = dy * 0.05;
-    
-    agent.x += agent.vx * delta;
-    agent.y += agent.vy * delta;
-    
-    // Update rotation
-    agent.rotation += agent.rotationSpeed * delta;
-    
-    // Update pulse
-    agent.pulsePhase += 0.05 * delta;
-    
-    // Energy fluctuation
-    agent.energy = 0.7 + Math.sin(this.time * 0.001 + agent.pulsePhase) * 0.2;
 
-    // Update trail
-    agent.trail.unshift({ x: agent.x, y: agent.y, alpha: 1 });
-    if (agent.trail.length > this.config.trailLength) {
-      agent.trail.pop();
-    }
-    agent.trail.forEach((t, i) => {
-      t.alpha = 1 - (i / agent.trail.length);
-    });
+    applyGroupForces(physicsConfig: PhysicsConfig) {
+        const groups = Array.from(this.computedGroups.values());
+        // Stronger center pull (0.005 base), scaled by gravity to allow warmup boost
+        const centerStrength = 0.005 * (physicsConfig.gravity || 1);
+        const spacingPadding = physicsConfig.groupDistance ?? 100;
 
-    // Update beam progress if beaming (only for non-hovering agents)
-    if (agent.isBeaming && agent.targetNodeId && !agent.isApproaching) {
-      // Already handled in the hover section above
-    } else if (agent.isBeaming && agent.targetNodeId && agent.isApproaching) {
-      // Still approaching - don't update beam yet
-      agent.beamProgress = Math.max(0, agent.beamProgress - 0.05 * delta);
-      agent.beamIntensity = Math.max(0, agent.beamIntensity - 0.05 * delta);
-    } else {
-      // Not beaming - fade out
-      agent.beamProgress = Math.max(0, agent.beamProgress - 0.05 * delta);
-      agent.beamIntensity = Math.max(0, agent.beamIntensity - 0.05 * delta);
-      if (agent.beamProgress <= 0) {
-        agent.isBeaming = false;
-      }
-    }
-  }
+        // 1. Apply Forces
+        groups.forEach(g1 => {
+            let fx = 0;
+            let fy = 0;
 
-  private calculateNodeAvoidance(agent: AgentData, nodes: NodeData[]): { x: number; y: number } {
-    let avoidanceX = 0;
-    let avoidanceY = 0;
-    const avoidanceRadius = this.config.nodeAvoidanceRadius;
-    
-    for (const node of nodes) {
-      const dx = agent.x - node.x;
-      const dy = agent.y - node.y;
-      const distance = Math.sqrt(dx * dx + dy * dy);
-      
-      // If agent is too close to a node, add avoidance force
-      if (distance < avoidanceRadius && distance > 0) {
-        // Strong exponential repulsion to ensure "never overlapping"
-        const force = Math.pow(1 - distance / avoidanceRadius, 2) * this.config.avoidanceStrength * 250;
-        avoidanceX += (dx / distance) * force;
-        avoidanceY += (dy / distance) * force;
-      }
-    }
-    
-    return { x: avoidanceX, y: avoidanceY };
-  }
+            // Solar Gravity (Attract to World Center 0,0)
+            fx -= g1.x * centerStrength;
+            fy -= g1.y * centerStrength;
 
-  private updateVisuals() {
-    this.agents.forEach(agent => {
-      const sprite = this.agentSprites.get(agent.id);
-      if (!sprite) return;
+            // Gentle Orbital Motion
+            const distFromCenter = Math.hypot(g1.x, g1.y);
+            if (distFromCenter > 50) {
+                const orbitSpeed = 0.0005 * (physicsConfig.gravity || 0.5) * (physicsConfig.orbitSpeed ?? 1);
+                fx += -g1.y * orbitSpeed;
+                fy += g1.x * orbitSpeed;
+            }
 
-      // Apply size multiplier
-      let currentScale = (agent.isBeaming ? 1.2 : 1) * this.config.sizeMultiplier;
+            const friction = physicsConfig.friction ?? 0.9;
+            g1.vx = (g1.vx * friction) + fx;
+            g1.vy = (g1.vy * friction) + fy;
 
-      // Simple fade in/out during entrance/exit - no warp distortion
-      if (agent.isEntering) {
-        const progress = Math.min(1, agent.entranceProgress / this.config.entranceDuration);
-        sprite.alpha = Math.min(1, progress * 3);
-        sprite.scale.set(currentScale * Math.min(1, progress * 2));
-        // Don't interpolate rotation during entrance - keep it stable
-      } else if (agent.isExiting) {
-        const progress = Math.min(1, agent.exitProgress / this.config.exitDuration);
-        sprite.alpha = Math.max(0, 1 - progress * 1.5);
-        sprite.scale.set(currentScale * (1 - progress * 0.5));
-        // Don't interpolate rotation during exit - keep it stable
-      } else {
-        // Normal state - smooth transition
-        const targetScale = currentScale;
-        sprite.scale.x += (targetScale - sprite.scale.x) * 0.1;
-        sprite.scale.y += (targetScale - sprite.scale.y) * 0.1;
-        sprite.alpha += (1 - sprite.alpha) * 0.1;
-        sprite.rotation += (agent.rotation - sprite.rotation) * 0.1;
-      }
+            g1.x += g1.vx;
+            g1.y += g1.vy;
+        });
 
-      // Position
-      sprite.x = agent.x;
-      sprite.y = agent.y;
+        // 2. Resolve Hard Collisions (Groups never overlap)
+        const iterations = 3;
+        for (let k = 0; k < iterations; k++) {
+            for (let i = 0; i < groups.length; i++) {
+                const g1 = groups[i];
+                for (let j = i + 1; j < groups.length; j++) {
+                    const g2 = groups[j];
 
-      // Update halo pulse - no warp expansion
-      const halo = sprite.getChildByName('halo') as PIXI.Graphics;
-      if (halo) {
-        const pulseScale = 1 + Math.sin(agent.pulsePhase) * 0.1;
-        halo.scale.set(pulseScale);
-        halo.alpha = agent.energy * 0.5;
-      }
+                    const dx = g1.x - g2.x;
+                    const dy = g1.y - g2.y;
+                    const distSq = dx * dx + dy * dy;
+                    const dist = Math.sqrt(distSq);
 
-      // Update ring rotation - normal speed only
-      const ring = sprite.getChildByName('ring') as PIXI.Graphics;
-      if (ring) {
-        ring.rotation = -this.time * 0.001;
-        ring.scale.set(1);
-      }
+                    const r1 = this.visualGroupBounds.get(g1.id)?.radius || g1.radius;
+                    const r2 = this.visualGroupBounds.get(g2.id)?.radius || g2.radius;
 
-      // Update core glow - normal brightness only
-      const core = sprite.getChildByName('core') as PIXI.Graphics;
-      if (core) {
-        const baseAlpha = 0.7 + agent.energy * 0.3;
-        core.alpha = baseAlpha;
-        core.scale.set(1);
-      }
+                    const minDist = r1 + r2 + spacingPadding;
 
-      // Update body glow
-      const body = sprite.getChildByName('body') as PIXI.Graphics;
-      if (body) {
-        body.alpha = 0.8;
-      }
-    });
-  }
+                    if (dist < minDist) {
+                        const penetration = minDist - dist;
+                        const nx = dist > 0 ? dx / dist : 1;
+                        const ny = dist > 0 ? dy / dist : 0;
 
-  private renderTrails() {
-    this.trailGraphics.clear();
-    
-    this.agents.forEach(agent => {
-      // Skip warp trail rendering - no more warp effects
-      // Only render normal trails when not entering/exiting
-      if (!agent.isEntering && !agent.isExiting && agent.trail.length >= 2) {
-        for (let i = 0; i < agent.trail.length - 1; i++) {
-          const t1 = agent.trail[i];
-          const t2 = agent.trail[i + 1];
-          const alpha = t1.alpha * 0.3;
-          
-          this.trailGraphics.moveTo(t1.x, t1.y);
-          this.trailGraphics.lineTo(t2.x, t2.y);
-          this.trailGraphics.stroke({ 
-            color: agent.color, 
-            width: 2 * (1 - i / agent.trail.length),
-            alpha 
-          });
+                        const moveFactor = 0.5 * 0.8;
+                        const tx = nx * penetration * moveFactor;
+                        const ty = ny * penetration * moveFactor;
+
+                        g1.x += tx;
+                        g1.y += ty;
+                        g2.x -= tx;
+                        g2.y -= ty;
+
+                        g1.vx *= 0.9;
+                        g1.vy *= 0.9;
+                        g2.vx *= 0.9;
+                        g2.vy *= 0.9;
+                    }
+                }
+            }
         }
-      }
-    });
-  }
-
-  private renderBeams(nodes: NodeData[]) {
-    this.beamGraphics.clear();
-    
-    // Skip if beaming is disabled
-    if (!this.config.beamEnabled) return;
-    
-    this.agents.forEach(agent => {
-      if (!agent.isBeaming || !agent.targetNodeId || agent.beamProgress <= 0) return;
-      
-      const targetNode = nodes.find(n => n.id === agent.targetNodeId);
-      if (!targetNode) return;
-      
-      const beamColor = agent.type === 'human' ? this.config.colors.beamHuman : this.config.colors.beamAI;
-      const progress = agent.beamProgress;
-      const intensity = agent.beamIntensity;
-      const pulse = Math.sin(agent.beamPulsePhase) * 0.3 + 0.7;
-      
-      // Calculate beam end point based on progress
-      const endX = agent.x + (targetNode.x - agent.x) * progress;
-      const endY = agent.y + (targetNode.y - agent.y) * progress;
-      
-      // Calculate beam direction
-      const dx = targetNode.x - agent.x;
-      const dy = targetNode.y - agent.y;
-      const distance = Math.sqrt(dx * dx + dy * dy);
-      
-      // Outer glow beam (wide, soft)
-      const glowWidth = this.config.beamWidthBase * 4 * intensity * pulse;
-      this.beamGraphics.moveTo(agent.x, agent.y);
-      this.beamGraphics.lineTo(endX, endY);
-      this.beamGraphics.stroke({
-        color: beamColor,
-        width: glowWidth,
-        alpha: 0.15 * intensity * pulse
-      });
-      
-      // Middle glow beam
-      const midWidth = this.config.beamWidthBase * 2 * intensity * pulse;
-      this.beamGraphics.moveTo(agent.x, agent.y);
-      this.beamGraphics.lineTo(endX, endY);
-      this.beamGraphics.stroke({
-        color: beamColor,
-        width: midWidth,
-        alpha: 0.4 * intensity * pulse
-      });
-      
-      // Main beam (bright, sharp)
-      const mainWidth = this.config.beamWidthBase * intensity * pulse;
-      this.beamGraphics.moveTo(agent.x, agent.y);
-      this.beamGraphics.lineTo(endX, endY);
-      this.beamGraphics.stroke({
-        color: beamColor,
-        width: mainWidth,
-        alpha: 0.8 * intensity * pulse
-      });
-      
-      // Core beam (white, very bright)
-      const coreWidth = this.config.beamCoreWidth * intensity * pulse;
-      this.beamGraphics.moveTo(agent.x, agent.y);
-      this.beamGraphics.lineTo(endX, endY);
-      this.beamGraphics.stroke({
-        color: this.config.colors.beamCore,
-        width: coreWidth,
-        alpha: intensity * pulse
-      });
-      
-      // Energy particles along the beam
-      const particleCount = Math.floor(distance / 50);
-      for (let i = 0; i < particleCount; i++) {
-        const t = (i / particleCount + this.time * 0.002) % 1;
-        const px = agent.x + dx * t;
-        const py = agent.y + dy * t;
-        const particleSize = 2 + Math.sin(this.time * 0.01 + i) * 1;
-        
-        this.beamGraphics.circle(px, py, particleSize * intensity);
-        this.beamGraphics.fill({ color: this.config.colors.beamCore, alpha: 0.6 * intensity * pulse });
-      }
-      
-      // Impact glow at beam end (node)
-      if (progress > 0.5) {
-        const impactProgress = (progress - 0.5) * 2;
-        const impactSize = 25 * impactProgress * intensity * pulse;
-        
-        // Outer impact glow
-        this.beamGraphics.circle(targetNode.x, targetNode.y, impactSize * 1.5);
-        this.beamGraphics.fill({ color: beamColor, alpha: 0.2 * impactProgress * intensity });
-        
-        // Inner impact glow
-        this.beamGraphics.circle(targetNode.x, targetNode.y, impactSize);
-        this.beamGraphics.fill({ color: beamColor, alpha: 0.4 * impactProgress * intensity });
-        
-        // Core impact
-        this.beamGraphics.circle(targetNode.x, targetNode.y, impactSize * 0.5);
-        this.beamGraphics.fill({ color: this.config.colors.beamCore, alpha: 0.8 * impactProgress * intensity });
-        
-        // Impact ripples
-        for (let i = 0; i < this.config.impactRippleCount; i++) {
-          const ripplePhase = (this.time * this.config.impactRippleSpeed + i / this.config.impactRippleCount) % 1;
-          const rippleSize = impactSize * (0.5 + ripplePhase * 1.5);
-          const rippleAlpha = (1 - ripplePhase) * 0.5 * impactProgress * intensity;
-          
-          this.beamGraphics.circle(targetNode.x, targetNode.y, rippleSize);
-          this.beamGraphics.stroke({
-            color: beamColor,
-            width: 2,
-            alpha: rippleAlpha
-          });
-        }
-      }
-      
-      // Beam source glow at agent position
-      const sourceSize = 15 * intensity * pulse;
-      this.beamGraphics.circle(agent.x, agent.y, sourceSize * 1.5);
-      this.beamGraphics.fill({ color: beamColor, alpha: 0.3 * intensity });
-      this.beamGraphics.circle(agent.x, agent.y, sourceSize);
-      this.beamGraphics.fill({ color: this.config.colors.beamCore, alpha: 0.6 * intensity });
-    });
-  }
-
-  // Public API for controlling agents
-  setAgentTarget(agentId: string, nodeId: string | number | null) {
-    const agent = this.agents.find(a => a.id === agentId);
-    if (!agent) return;
-    
-    // Don't allow target changes during entrance/exit animations
-    if (agent.isEntering || agent.isExiting) return;
-    
-    agent.targetNodeId = nodeId;
-    
-    if (nodeId) {
-      // Start approaching the target node
-      agent.isApproaching = true;
-      agent.approachProgress = 0;
-      agent.isBeaming = false;
-      agent.beamProgress = 0;
-      agent.beamIntensity = 0;
-      
-      // Reset approach state
-      agent.approachOffset = { x: 0, y: 0 };
-      (agent as any).hasReachedApproach = false;
-      (agent as any).approachPosition = null;
-    } else {
-      // Clear target - reset all beam-related state
-      agent.isApproaching = false;
-      agent.isBeaming = false;
-      agent.beamProgress = 0;
-      agent.beamIntensity = 0;
-      agent.approachProgress = 0;
-      agent.approachOffset = { x: 0, y: 0 };
-      (agent as any).hasReachedApproach = false;
-      (agent as any).approachPosition = null;
     }
-  }
-
-  setRandomTargets(nodes: NodeData[]) {
-    // Filter for available nodes (not just tasks)
-    const availableNodes = nodes.filter(n => n.type === 'task' || n.type === 'project');
-    if (availableNodes.length === 0) return;
-    
-    this.agents.forEach(agent => {
-      // Skip agents that are entering or exiting
-      if (agent.isEntering || agent.isExiting) return;
-      
-      if (Math.random() > 0.3) {
-        const randomNode = availableNodes[Math.floor(Math.random() * availableNodes.length)];
-        this.setAgentTarget(agent.id, randomNode.id);
-      } else {
-        this.setAgentTarget(agent.id, null);
-      }
-    });
-  }
-
-  clearAllTargets() {
-    this.agents.forEach(agent => {
-      // Clear all beam and target state for each agent
-      agent.targetNodeId = null;
-      agent.isApproaching = false;
-      agent.isBeaming = false;
-      agent.beamProgress = 0;
-      agent.beamIntensity = 0;
-      agent.approachProgress = 0;
-      agent.approachOffset = { x: 0, y: 0 };
-      (agent as any).hasReachedApproach = false;
-      (agent as any).approachPosition = null;
-    });
-  }
-
-  setOrbitCenter(x: number, y: number) {
-    this.agents.forEach(agent => {
-      agent.orbitCenterX = x;
-      agent.orbitCenterY = y;
-    });
-  }
-
-  showLabels(visible: boolean) {
-    this.agentSprites.forEach(sprite => {
-      const label = sprite.getChildByName('label') as PIXI.Text;
-      if (label) {
-        gsap.to(label, { alpha: visible ? 1 : 0, duration: 0.3 });
-      }
-    });
-  }
-
-  // Edge entrance/exit control
-  exitAgent(agentId: string, edge?: 'top' | 'bottom' | 'left' | 'right') {
-    const agent = this.agents.find(a => a.id === agentId);
-    if (!agent || agent.isEntering || agent.isExiting) return;
-    
-    agent.isExiting = true;
-    agent.exitProgress = 0;
-    agent.exitEdge = edge || ['top', 'bottom', 'left', 'right'][Math.floor(Math.random() * 4)] as any;
-    
-    // Store the actual current position as starting point for exit
-    (agent as any).exitStartPosition = { x: agent.x, y: agent.y };
-    
-    // Store the exit edge position to avoid recalculation during animation
-    (agent as any).exitEdgePosition = this.getEdgePosition(agent.exitEdge);
-    
-    // Clear any active beam and approach
-    agent.isApproaching = false;
-    agent.isBeaming = false;
-    agent.targetNodeId = null;
-    agent.beamProgress = 0;
-    agent.beamIntensity = 0;
-    (agent as any).hasReachedApproach = false;
-    (agent as any).approachPosition = null;
-  }
-
-  exitRandomAgents(count: number = 3) {
-    const availableAgents = this.agents.filter(a => !a.isEntering && !a.isExiting);
-    const shuffled = availableAgents.sort(() => Math.random() - 0.5);
-    shuffled.slice(0, Math.min(count, shuffled.length)).forEach(agent => {
-      this.exitAgent(agent.id);
-    });
-  }
-
-  exitAllAgents() {
-    this.agents.forEach(agent => {
-      if (!agent.isEntering && !agent.isExiting) {
-        this.exitAgent(agent.id);
-      }
-    });
-  }
-
-  destroy() {
-    this.agentSprites.forEach(sprite => {
-      gsap.killTweensOf(sprite);
-      sprite.destroy({ children: false });
-    });
-    this.agentSprites.clear();
-    this.agents = [];
-    this.container.destroy({ children: true });
-  }
 }
-```
-
-## File: src/utils/constants.ts
-```typescript
-export const COLORS = {
-  bg: 0x0a0c0f,
-  bgLight: 0x1e293b,
-  
-  // Node type colors
-  project: 0x38bdba,    // Teal
-  task: 0xf59e42,       // Amber
-  person: 0xa78bfa,     // Purple
-  milestone: 0x34d399,  // Green
-  blocker: 0xef4444,    // Red
-  
-  // UI colors
-  edge: 0x2a3441,
-  edgeActive: 0x38bdba,
-  guide: 0xffffff,
-  text: 0xe8f4f3,
-  textMuted: 0x6b7280,
-  
-  // Heat map gradient
-  heatLow: 0x1e3a5f,
-  heatMid: 0x38bdba,
-  heatHigh: 0xf59e42
-};
-
-export const NEBULA_COLORS = {
-  void: 0x050505,       // Deepest background
-  dust: 0x1e293b,       // Subtle particulate
-  nebulaPrimary: 0x312e81, // Deep Indigo
-  nebulaSecondary: 0x115e59 // Deep Teal
-};
-
-export const CARD_DIMENSIONS = {
-  MINI: { w: 140, h: 48, r: 8 },
-  FULL: { w: 200, h: 100, r: 8 }
-};
-
-export const NODE_HIT_RADII = {
-  HEAT: 15,
-  DOTS: 25,
-  BADGES: 28,
-  PADDING: 15
-};
-
-export const ZOOM_LEVELS: Record<string, import('../types').ZoomLevelDef> = {
-  // Adjusted zoom thresholds to allow seeing stable clusters before details pop in
-  HEAT: { min: 0.05, max: 0.2, name: 'HEAT MAP', detail: 1 },
-  DOTS: { min: 0.2, max: 0.4, name: 'CLUSTERS', detail: 2 },
-  BADGES: { min: 0.4, max: 0.8, name: 'BADGES', detail: 3 },
-  CARDS_MINI: { min: 0.8, max: 1.5, name: 'MINI CARDS', detail: 4 },
-  CARDS_FULL: { min: 1.5, max: 5.0, name: 'FULL DETAILS', detail: 5 }
-};
-
-export const DEFAULT_CAMERA_CONFIG: import('../types').CameraConfig = {
-  zoomSensitivity: 0.15,
-  panMomentum: true,
-  panFriction: 0.88,
-  panning: {
-    enabled: true,
-    mode: 'cursor',       // Defaulting to the requested "Cursor/Touchpad" feel
-    activeMode: 'always',
-    activationKey: 'Control',
-    speed: 12,
-    zoneSize: 100,
-    deadzone: 0.15,       // 15% center deadzone
-    smoothing: 0.08       // Low value = high momentum/smoothness
-  }
-};
 ```
 
 ## File: src/engine/systems/InputSystem.ts
@@ -2565,10 +2323,15 @@ export interface HitTestCallback {
     (x: number, y: number): string | number | null;
 }
 
+export interface HitTestAgentCallback {
+    (x: number, y: number): string | null;
+}
+
 export class InputSystem {
     private app: PIXI.Application;
     private camera: CameraSystem;
     private hitTestNode: HitTestCallback;
+    private hitTestAgent: HitTestAgentCallback | null = null;
 
     private config: CameraConfig = DEFAULT_CAMERA_CONFIG;
     
@@ -2593,6 +2356,8 @@ export class InputSystem {
     
     // Hit Testing State
     private pressedNodeId: string | number | null = null;
+    private pressedAgentId: string | null = null;
+    private hoveredAgentId: string | null = null;
 
     // Pinch State
     private pinchStartDist = 0;
@@ -2607,11 +2372,17 @@ export class InputSystem {
 
     // Keyboard State
     private pressedKeys = new Set<string>();
+    private toggleActive = false;  // For keytoggle mode
 
-    constructor(app: PIXI.Application, camera: CameraSystem, hitTestNode: HitTestCallback) {
+    constructor(app: PIXI.Application, camera: CameraSystem, hitTestNode: HitTestCallback, hitTestAgent?: HitTestAgentCallback) {
         this.app = app;
         this.camera = camera;
         this.hitTestNode = hitTestNode;
+        this.hitTestAgent = hitTestAgent || null;
+    }
+
+    setAgentHitTest(hitTestAgent: HitTestAgentCallback) {
+        this.hitTestAgent = hitTestAgent;
     }
 
     updateConfig(config: CameraConfig) {
@@ -2648,6 +2419,24 @@ export class InputSystem {
                 const rect = canvas.getBoundingClientRect();
                 this.lastMouseX = e.clientX - rect.left;
                 this.lastMouseY = e.clientY - rect.top;
+                
+                // Handle agent hover when not dragging
+                if (!this.isDragging && this.hitTestAgent) {
+                    const x = e.clientX - rect.left;
+                    const y = e.clientY - rect.top;
+                    const hoveredAgentId = this.hitTestAgent(x, y);
+                    
+                    if (hoveredAgentId !== this.hoveredAgentId) {
+                        this.hoveredAgentId = hoveredAgentId;
+                        // Update store with hovered agent
+                        const store = useGraphStore.getState();
+                        if (store.engine && store.engine.agentSystem) {
+                            store.engine.agentSystem.setAgentHovered(hoveredAgentId);
+                        }
+                        // Change cursor if hovering an agent
+                        this.app.canvas.style.cursor = hoveredAgentId ? 'pointer' : 'grab';
+                    }
+                }
             }
 
             if (!this.activePointers.has(e.pointerId)) return;
@@ -2689,7 +2478,24 @@ export class InputSystem {
 
         // Keyboard events for modifiers
         window.addEventListener('keydown', (e) => {
-            this.pressedKeys.add(e.key);
+            const key = e.key;
+            const prevSize = this.pressedKeys.size;
+            this.pressedKeys.add(key);
+            
+            // Handle keytoggle mode - toggle on key press (not hold)
+            const conf = this.config.panning;
+            if (conf.activeMode === 'keytoggle' && conf.enabled) {
+                const activationKey = conf.activationKey === 'Meta' ? 'Meta' :
+                                      conf.activationKey === 'Control' ? 'Control' :
+                                      conf.activationKey === 'Shift' ? 'Shift' :
+                                      conf.activationKey === 'Alt' ? 'Alt' :
+                                      conf.activationKey === 'Space' ? ' ' : 'Control';
+                
+                if (key === activationKey && prevSize === this.pressedKeys.size - 1) {
+                    // Key was just pressed (not already held)
+                    this.toggleActive = !this.toggleActive;
+                }
+            }
         });
         window.addEventListener('keyup', (e) => {
             this.pressedKeys.delete(e.key);
@@ -2697,6 +2503,7 @@ export class InputSystem {
         // Clear keys on blur to avoid stuck keys
         window.addEventListener('blur', () => {
             this.pressedKeys.clear();
+            this.toggleActive = false;
         });
     }
 
@@ -2706,6 +2513,10 @@ export class InputSystem {
             const p = this.activePointers.values().next().value;
             if (p) {
                 this.pressedNodeId = this.hitTestNode(p.x, p.y);
+                // Also check for agent hit if no node was pressed
+                if (this.hitTestAgent && !this.pressedNodeId) {
+                    this.pressedAgentId = this.hitTestAgent(p.x, p.y);
+                }
             }
         }
 
@@ -2827,6 +2638,7 @@ export class InputSystem {
         }
 
         const currentSelected = useGraphStore.getState().selectedNodeId;
+        const store = useGraphStore.getState();
 
         if (targetId !== null) {
             if (currentSelected !== targetId) {
@@ -2836,6 +2648,23 @@ export class InputSystem {
             }
         } else if (currentSelected !== null) {
             useGraphStore.getState().setSelectedNode(null);
+        }
+        
+        // Handle agent selection
+        if (this.hitTestAgent) {
+            const agentId = this.pressedAgentId || this.hitTestAgent(x, y);
+            if (store.engine && store.engine.agentSystem) {
+                const currentSelectedAgent = store.engine.agentSystem.getSelectedAgent();
+                if (agentId) {
+                    if (currentSelectedAgent?.id !== agentId) {
+                        store.engine.agentSystem.setAgentSelected(agentId);
+                    } else {
+                        store.engine.agentSystem.setAgentSelected(null);
+                    }
+                } else if (currentSelectedAgent) {
+                    store.engine.agentSystem.setAgentSelected(null);
+                }
+            }
         }
     }
 
@@ -2891,21 +2720,39 @@ export class InputSystem {
             return { x: 0, y: 0 };
         }
 
-        // Check mode (Always vs Keypress)
-        if (conf.activeMode === 'keypress') {
-             const key = conf.activationKey || 'Control';
-             if (!this.pressedKeys.has(key)) {
-                 // Decelerate if in cursor mode with momentum
-                 if (conf.mode === 'cursor') {
-                     this.cursorPanVelocity.x *= 0.8;
-                     this.cursorPanVelocity.y *= 0.8;
-                     if (Math.abs(this.cursorPanVelocity.x) < 0.1 && Math.abs(this.cursorPanVelocity.y) < 0.1) {
-                         return { x: 0, y: 0 };
-                     }
-                     return { ...this.cursorPanVelocity };
-                 }
-                 return { x: 0, y: 0 };
-             }
+        // Check activation mode
+        const isKeyActive = this.pressedKeys.has(conf.activationKey || 'Control') ||
+                          (conf.activationKey === 'Space' && this.pressedKeys.has(' ')) ||
+                          (conf.activationKey === 'Meta' && (this.pressedKeys.has('Meta') || this.pressedKeys.has('OS')));
+        
+        if (conf.activeMode === 'keyhold') {
+            // Keyhold: must hold key to pan
+            if (!isKeyActive) {
+                // Decelerate if in cursor mode with momentum
+                if (conf.mode === 'cursor') {
+                    this.cursorPanVelocity.x *= (1 - (conf.smoothing || 0.08));
+                    this.cursorPanVelocity.y *= (1 - (conf.smoothing || 0.08));
+                    if (Math.abs(this.cursorPanVelocity.x) < 0.1 && Math.abs(this.cursorPanVelocity.y) < 0.1) {
+                        return { x: 0, y: 0 };
+                    }
+                    return { ...this.cursorPanVelocity };
+                }
+                return { x: 0, y: 0 };
+            }
+        } else if (conf.activeMode === 'keytoggle') {
+            // Keytoggle: press key once to toggle on/off
+            if (!this.toggleActive) {
+                // Decelerate if in cursor mode with momentum
+                if (conf.mode === 'cursor') {
+                    this.cursorPanVelocity.x *= (1 - (conf.smoothing || 0.08));
+                    this.cursorPanVelocity.y *= (1 - (conf.smoothing || 0.08));
+                    if (Math.abs(this.cursorPanVelocity.x) < 0.1 && Math.abs(this.cursorPanVelocity.y) < 0.1) {
+                        return { x: 0, y: 0 };
+                    }
+                    return { ...this.cursorPanVelocity };
+                }
+                return { x: 0, y: 0 };
+            }
         }
 
         // Disable if dragging camera or if mouse is not over canvas
@@ -2933,17 +2780,44 @@ export class InputSystem {
 
             if (normDist > conf.deadzone) {
                 // Re-map 0..1 from deadzone edge to screen edge
-                // This creates the "highest zone as small area movement" effect because we curve the start
                 const activeT = (normDist - conf.deadzone) / (1.0 - conf.deadzone);
                 
-                // Power curve: Small movements = very slow precision. Large movements = fast.
-                const intensity = Math.pow(activeT, 2.5); // 2.5 power for fine control near center
+                // Apply response curve
+                let intensity: number;
+                const curve = conf.speedCurve || 2.5;
+                const response = conf.cursorResponse || 'exponential';
                 
-                const speed = conf.speed * intensity;
+                switch (response) {
+                    case 'linear':
+                        intensity = activeT;
+                        break;
+                    case 'sigmoid':
+                        // S-curve for smooth acceleration/deceleration
+                        intensity = 1 / (1 + Math.exp(-6 * (activeT - 0.5)));
+                        break;
+                    case 'exponential':
+                    default:
+                        // Power curve: Small movements = very slow precision. Large movements = fast.
+                        intensity = Math.pow(activeT, curve);
+                        break;
+                }
+                
+                // Interpolate between min and max speed
+                const minSpeed = conf.minSpeed || 1;
+                const maxSpeed = conf.speed;
+                const speed = minSpeed + (maxSpeed - minSpeed) * intensity;
+                
+                // Calculate direction
+                let dirX = dx / dist;
+                let dirY = dy / dist;
+                
+                // Apply inversion if enabled
+                if (conf.invertX) dirX = -dirX;
+                if (conf.invertY) dirY = -dirY;
                 
                 // Opposite direction: Negate the offset to pull the world toward the cursor
-                targetVx = -(dx / dist) * speed;
-                targetVy = -(dy / dist) * speed;
+                targetVx = -dirX * speed;
+                targetVy = -dirY * speed;
             }
             
             // Apply Momentum (Smoothing)
@@ -2956,8 +2830,11 @@ export class InputSystem {
 
         // --- EDGE MODE (Classic) ---
         const margin = conf.zoneSize;
+        const minSpeed = conf.minSpeed || 1;
         const maxSpeed = conf.speed;
-        const power = 2; 
+        const power = conf.edgePower || 2;
+        const invertX = conf.invertX || false;
+        const invertY = conf.invertY || false;
         const ease = (t: number) => Math.pow(t, power);
 
         let vx = 0;
@@ -2966,19 +2843,23 @@ export class InputSystem {
         // X axis
         if (this.lastMouseX < margin) {
             const t = (margin - this.lastMouseX) / margin;
-            vx = maxSpeed * ease(t);
+            const speed = minSpeed + (maxSpeed - minSpeed) * ease(t);
+            vx = speed * (invertX ? -1 : 1);
         } else if (this.lastMouseX > width - margin) {
             const t = (this.lastMouseX - (width - margin)) / margin;
-            vx = -maxSpeed * ease(t);
+            const speed = minSpeed + (maxSpeed - minSpeed) * ease(t);
+            vx = -speed * (invertX ? -1 : 1);
         }
 
         // Y axis
         if (this.lastMouseY < margin) {
             const t = (margin - this.lastMouseY) / margin;
-            vy = maxSpeed * ease(t);
+            const speed = minSpeed + (maxSpeed - minSpeed) * ease(t);
+            vy = speed * (invertY ? -1 : 1);
         } else if (this.lastMouseY > height - margin) {
             const t = (this.lastMouseY - (height - margin)) / margin;
-            vy = -maxSpeed * ease(t);
+            const speed = minSpeed + (maxSpeed - minSpeed) * ease(t);
+            vy = -speed * (invertY ? -1 : 1);
         }
 
         // No momentum state for edge panning (usually preferred snappy)
@@ -3076,47 +2957,114 @@ export interface CameraConfig {
   panning: {
     enabled: boolean;
     mode: 'edge' | 'cursor'; // 'edge' = Classic RTS, 'cursor' = Joystick/Touchpad feel
-    activeMode: 'always' | 'keypress';
-    activationKey: 'Control' | 'Shift' | 'Alt';
+    activeMode: 'always' | 'keyhold' | 'keytoggle'; // 'always' = always on, 'keyhold' = hold key to pan, 'keytoggle' = press to toggle
+    activationKey: 'Control' | 'Shift' | 'Alt' | 'Space' | 'Meta';
     speed: number;        // Max speed
     zoneSize: number;     // Pixel distance for Edge mode
     deadzone: number;     // 0.0-1.0% radius for Cursor mode
     smoothing: number;    // 0.0-1.0, Lower = more momentum/slide
+    // Granular speed control
+    minSpeed: number;     // Minimum speed (for fine control at edge of deadzone)
+    speedCurve: number;   // 1.0 = linear, 2.0+ = exponential curve for precision
+    // Edge mode specific
+    edgePower: number;    // Easing power for edge panning (1.0 = linear, 2.0+ = ease-in)
+    // Cursor mode specific
+    cursorResponse: 'linear' | 'exponential' | 'sigmoid'; // Response curve type
+    // Invert directions
+    invertX: boolean;
+    invertY: boolean;
   };
 }
 
 export interface AgentConfig {
   enabled: boolean;
   count: number;
+
+  // === MOVEMENT ===
   speed: number;
-  size: number;
+  acceleration: number;      // How quickly agents reach max speed
+  deceleration: number;      // How quickly agents slow down
+  turnSpeed: number;         // How quickly agents can change direction
+  orbitSpeed: number;
   orbitRadius: number;
+  orbitTilt: number;         // Orbit plane tilt (0-1)
+  orbitVariation: number;    // Random variation in orbit radius
+
+  // === VISUAL ===
+  size: number;
+  sizeVariation: number;     // Random size variation
+  glowIntensity: number;     // Halo glow strength
+  glowSize: number;          // Halo size multiplier
+  trailLength: number;
+  trailWidth: number;        // Trail thickness
+  trailFade: number;         // How quickly trail fades (0-1)
+  pulseSpeed: number;        // Pulsing animation speed
+
+  // === COLLISION AVOIDANCE ===
   avoidanceRadius: number;
   avoidanceStrength: number;
-  // Laser beaming controls
+  avoidanceSmoothing: number; // Smoothing factor for avoidance vectors
+  separationWeight: number;   // How much agents avoid each other
+  alignmentWeight: number;    // How much agents align with neighbors
+  cohesionWeight: number;     // How much agents group together
+
+  // === LASER BEAMING ===
   beamEnabled: boolean;
   beamIntensity: number;
   beamWidth: number;
   beamRange: number;
-  // Agent behavior
-  humanRatio: number;
-  orbitSpeed: number;
-  trailLength: number;
-  // Entrance/Exit
+  beamPulseSpeed: number;     // Beam pulsing animation speed
+  beamColorShift: number;     // Color variation in beam (0-1)
+  approachSpeed: number;      // Speed when approaching target
+  approachCurve: number;      // Curvature of approach path (0-1)
+  hoverSpeed: number;         // Speed when hovering around target
+  hoverRadius: number;        // Hover orbit radius
+  hoverJitter: number;        // Random movement when hovering
+
+  // === ENTRANCE/EXIT (WARP) ===
   warpSpeed: number;
-  // Positioning
-  approachDistance: number;
-  hoverDistance: number;
+  warpCurve: number;          // Curvature of warp path
+  entranceSpread: number;     // How spread out entrance positions are
+  exitSpread: number;         // How spread out exit positions are
+  cometTrailLength: number;   // Trail length during warp
+  cometGlowIntensity: number; // Glow intensity during warp
+
+  // === IDLE BEHAVIOR ===
+  idleTimeout: number;        // Seconds before auto-exit (0 = disabled)
+  idleOrbitSpeed: number;     // Orbit speed when idle
+  idleOrbitRadius: number;    // Orbit radius when idle
+  idleWander: number;         // Random wandering when idle
+
+  // === AGENT TYPES ===
+  humanRatio: number;
+  humanSpeedBonus: number;    // Speed multiplier for human agents
+  aiSpeedBonus: number;       // Speed multiplier for AI agents
+  humanColor: string;         // Human agent color (hex)
+  aiColor: string;            // AI agent color (hex)
+
+  // === FORMATION ===
+  formationType: 'swarm' | 'v' | 'line' | 'circle' | 'random';
+  formationTightness: number;  // How tight the formation is
+  formationSpeed: number;     // Speed when in formation
+
+  // === INTERACTION ===
+  hoverScale: number;         // Scale multiplier on hover
+  selectedScale: number;      // Scale multiplier when selected
+  hitRadius: number;          // Hit test radius for interaction
 }
 ```
 
 ## File: src/components/controls/GraphInspector.tsx
 ```typescript
 import React from 'react';
-import { Sliders, X, RotateCcw, ChevronRight, Zap, Cpu, Move, Bot, Target, ZapOff, LogOut, LogOut as LogOutAll } from 'lucide-react';
+import { Sliders, X, Cpu, Zap, ChevronRight } from 'lucide-react';
 import { PhysicsConfig, GroupingField, RenderMode } from '../../types';
-import { PhysicsSlider } from './PhysicsSlider';
 import { useGraphStore } from '../../store/graphStore';
+import { VisualPanel } from './inspector/VisualPanel';
+import { AgentPanel } from './inspector/AgentPanel';
+import { CameraPanel } from './inspector/CameraPanel';
+import { PhysicsPanel } from './inspector/PhysicsPanel';
+import { PhysicsSlider } from './PhysicsSlider';
 
 interface GraphInspectorProps {
     isOpen: boolean;
@@ -3135,16 +3083,7 @@ interface GraphInspectorProps {
 }
 
 export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
-    const {
-        cardScale, setCardScale,
-        backgroundConfig, setBackgroundConfig,
-        cameraConfig, setCameraConfig,
-        agentConfig, setAgentConfig,
-        assignRandomTargets,
-        clearAllTargets,
-        exitRandomAgents,
-        exitAllAgents
-    } = useGraphStore(state => ({
+    const store = useGraphStore(state => ({
         cardScale: state.cardScale,
         setCardScale: state.setCardScale,
         backgroundConfig: state.backgroundConfig,
@@ -3158,521 +3097,69 @@ export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
         exitRandomAgents: state.exitRandomAgents,
         exitAllAgents: state.exitAllAgents
     }));
+
     return (
-        <div
-            className={`fixed z-50 bg-[#0f1217]/90 backdrop-blur-2xl border border-white/10 transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] flex flex-col shadow-2xl
-                /* Mobile: Bottom Sheet logic */
-                bottom-0 left-0 w-full h-[75vh] rounded-t-3xl border-b-0
-                ${props.isOpen ? 'translate-y-0 shadow-[0_-8px_30px_rgba(0,0,0,0.5)]' : 'translate-y-full'}
-                
-                /* Desktop: Floating Panel logic */
-                md:h-[80vh] md:w-[340px] md:rounded-2xl md:bottom-auto md:top-1/2 md:-translate-y-1/2
-                ${props.isOpen ? 'md:translate-x-0 md:opacity-100 md:left-24' : 'md:-translate-x-4 md:opacity-0 md:pointer-events-none md:left-24'}
-            `}
-        >
-            {/* Mobile Drag Handle (Click to close) */}
+        <div className={`fixed z-50 bg-[#0f1217]/90 backdrop-blur-2xl border border-white/10 transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] flex flex-col shadow-2xl
+            bottom-0 left-0 w-full h-[75vh] rounded-t-3xl border-b-0
+            ${props.isOpen ? 'translate-y-0 shadow-[0_-8px_30px_rgba(0,0,0,0.5)]' : 'translate-y-full'}
+            md:h-[80vh] md:w-[340px] md:rounded-2xl md:bottom-auto md:top-1/2 md:-translate-y-1/2
+            ${props.isOpen ? 'md:translate-x-0 md:opacity-100 md:left-24' : 'md:-translate-x-4 md:opacity-0 md:pointer-events-none md:left-24'}
+        `}>
             <div className="md:hidden w-full flex justify-center pt-3 pb-1 cursor-pointer active:opacity-70" onClick={props.onClose}>
                 <div className="w-12 h-1.5 rounded-full bg-white/20" />
             </div>
 
             <div className="p-5 border-b border-white/5 flex justify-between items-center bg-white/5">
-                <h2 className="text-white font-bold text-sm tracking-wider uppercase flex items-center gap-2">
-                    <Sliders size={14} className="text-graph-teal" />
-                    Graph Inspector
-                </h2>
-                <button onClick={props.onClose} className="text-white/30 hover:text-white transition-colors">
-                    <X size={16} />
-                </button>
+                <h2 className="text-white font-bold text-sm tracking-wider uppercase flex items-center gap-2"><Sliders size={14} className="text-graph-teal" /> Graph Inspector</h2>
+                <button onClick={props.onClose} className="text-white/30 hover:text-white transition-colors"><X size={16} /></button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 space-y-7 custom-scrollbar">
-                {/* Visual Settings */}
-                <div className="space-y-3">
-                    <div className="flex justify-between items-center">
-                        <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Visuals</label>
-                    </div>
-
-                    {/* Tunnel Vision Toggle */}
-                    <div className="flex items-center justify-between bg-black/20 p-3 rounded-xl border border-white/5">
-                        <div className="flex flex-col">
-                            <span className="text-[11px] font-medium text-white">Tunnel Vision</span>
-                            <span className="text-[9px] text-gray-500">Focus mode (ADHD friendly)</span>
-                        </div>
-                        <div
-                            className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isTunnelVisionEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`}
-                            onClick={props.toggleTunnelVision}
-                        >
-                            <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isTunnelVisionEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
-                        </div>
-                    </div>
-
-                    {/* Atmosphere Settings */}
-                    <div className="bg-black/20 p-3 rounded-xl border border-white/5 space-y-3">
-                        <div className="flex items-center justify-between mb-1">
-                            <span className="text-[11px] font-medium text-white flex items-center gap-2">
-                                <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
-                                Atmosphere
-                            </span>
-                            <div
-                                className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${backgroundConfig.enabled ? 'bg-indigo-600' : 'bg-gray-700'}`}
-                                onClick={() => setBackgroundConfig({ enabled: !backgroundConfig.enabled })}
-                            >
-                                <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${backgroundConfig.enabled ? 'translate-x-4' : 'translate-x-0'}`} />
-                            </div>
-                        </div>
-
-                        {backgroundConfig.enabled && (
-                            <>
-                                <PhysicsSlider
-                                    label="Density"
-                                    value={backgroundConfig.nebulaDensity}
-                                    min={0} max={1} step={0.05}
-                                    onChange={(v) => setBackgroundConfig({ nebulaDensity: v })}
-                                />
-                                <PhysicsSlider
-                                    label="Flow Speed"
-                                    value={backgroundConfig.speed}
-                                    min={0} max={3} step={0.1}
-                                    onChange={(v) => setBackgroundConfig({ speed: v })}
-                                />
-                                <PhysicsSlider
-                                    label="Opacity"
-                                    value={backgroundConfig.opacity}
-                                    min={0} max={1} step={0.05}
-                                    onChange={(v) => setBackgroundConfig({ opacity: v })}
-                                />
-                            </>
-                        )}
-                    </div>
-
-                    {/* Agent Fleet Controls */}
-                    <div className="bg-black/20 p-3 rounded-xl border border-white/5 space-y-3">
-                        <div className="flex items-center justify-between mb-1">
-                            <span className="text-[11px] font-medium text-white flex items-center gap-2">
-                                <Bot size={12} className="text-purple-400" />
-                                Agent Fleet
-                            </span>
-                            <div
-                                className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${agentConfig.enabled ? 'bg-purple-600' : 'bg-gray-700'}`}
-                                onClick={() => setAgentConfig({ enabled: !agentConfig.enabled })}
-                            >
-                                <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${agentConfig.enabled ? 'translate-x-4' : 'translate-x-0'}`} />
-                            </div>
-                        </div>
-
-                        {agentConfig.enabled && (
-                            <>
-                                {/* Basic Controls */}
-                                <PhysicsSlider
-                                    label="Count"
-                                    value={agentConfig.count}
-                                    min={0} max={50} step={1}
-                                    onChange={(v) => setAgentConfig({ count: v })}
-                                />
-                                <PhysicsSlider
-                                    label="Speed"
-                                    value={agentConfig.speed}
-                                    min={0.1} max={5.0} step={0.1}
-                                    onChange={(v) => setAgentConfig({ speed: v })}
-                                />
-                                <PhysicsSlider
-                                    label="Size"
-                                    value={agentConfig.size}
-                                    min={0.5} max={3.0} step={0.1}
-                                    onChange={(v) => setAgentConfig({ size: v })}
-                                />
-                                <PhysicsSlider
-                                    label="Orbit Radius"
-                                    value={agentConfig.orbitRadius}
-                                    min={0.5} max={3.0} step={0.1}
-                                    onChange={(v) => setAgentConfig({ orbitRadius: v })}
-                                />
-                                <PhysicsSlider
-                                    label="Human/AI Ratio"
-                                    value={agentConfig.humanRatio}
-                                    min={0} max={1} step={0.1}
-                                    onChange={(v) => setAgentConfig({ humanRatio: v })}
-                                />
-                                
-                                {/* Laser Beaming Controls */}
-                                <div className="pt-3 border-t border-white/10 space-y-2">
-                                    <div className="text-[10px] uppercase font-bold text-purple-400 tracking-widest mb-2">Laser Beaming</div>
-                                    
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-[10px] text-gray-400">Enable Beams</span>
-                                        <div
-                                            className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${agentConfig.beamEnabled ? 'bg-purple-600' : 'bg-gray-700'}`}
-                                            onClick={() => setAgentConfig({ beamEnabled: !agentConfig.beamEnabled })}
-                                        >
-                                            <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${agentConfig.beamEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
-                                        </div>
-                                    </div>
-                                    
-                                    <PhysicsSlider
-                                        label="Beam Intensity"
-                                        value={agentConfig.beamIntensity}
-                                        min={0.1} max={3.0} step={0.1}
-                                        onChange={(v) => setAgentConfig({ beamIntensity: v })}
-                                    />
-                                    <PhysicsSlider
-                                        label="Beam Width"
-                                        value={agentConfig.beamWidth}
-                                        min={0.2} max={3.0} step={0.1}
-                                        onChange={(v) => setAgentConfig({ beamWidth: v })}
-                                    />
-                                    <PhysicsSlider
-                                        label="Beam Range"
-                                        value={agentConfig.beamRange}
-                                        min={50} max={300} step={10}
-                                        onChange={(v) => setAgentConfig({ beamRange: v })}
-                                    />
-                                </div>
-                                
-                                {/* Positioning Controls */}
-                                <div className="pt-3 border-t border-white/10 space-y-2">
-                                    <div className="text-[10px] uppercase font-bold text-amber-400 tracking-widest mb-2">Positioning</div>
-                                    
-                                    <PhysicsSlider
-                                        label="Approach Distance"
-                                        value={agentConfig.approachDistance}
-                                        min={30} max={200} step={10}
-                                        onChange={(v) => setAgentConfig({ approachDistance: v })}
-                                    />
-                                    <PhysicsSlider
-                                        label="Hover Distance"
-                                        value={agentConfig.hoverDistance}
-                                        min={20} max={150} step={10}
-                                        onChange={(v) => setAgentConfig({ hoverDistance: v })}
-                                    />
-                                    <PhysicsSlider
-                                        label="Avoidance Radius"
-                                        value={agentConfig.avoidanceRadius}
-                                        min={50} max={300} step={10}
-                                        onChange={(v) => setAgentConfig({ avoidanceRadius: v })}
-                                    />
-                                    <PhysicsSlider
-                                        label="Avoidance Strength"
-                                        value={agentConfig.avoidanceStrength}
-                                        min={0} max={2.0} step={0.1}
-                                        onChange={(v) => setAgentConfig({ avoidanceStrength: v })}
-                                    />
-                                </div>
-                                
-                                {/* Warp Controls */}
-                                <div className="pt-3 border-t border-white/10 space-y-2">
-                                    <div className="text-[10px] uppercase font-bold text-cyan-400 tracking-widest mb-2">Warp Drive</div>
-                                    
-                                    <PhysicsSlider
-                                        label="Warp Speed"
-                                        value={agentConfig.warpSpeed}
-                                        min={0.5} max={3.0} step={0.1}
-                                        onChange={(v) => setAgentConfig({ warpSpeed: v })}
-                                    />
-                                    <PhysicsSlider
-                                        label="Trail Length"
-                                        value={agentConfig.trailLength}
-                                        min={0} max={20} step={1}
-                                        onChange={(v) => setAgentConfig({ trailLength: v })}
-                                    />
-                                </div>
-                                
-                                {/* Demo Controls */}
-                                <div className="pt-3 border-t border-white/10 space-y-2">
-                                    <div className="text-[10px] uppercase font-bold text-gray-500 tracking-widest mb-2">Demo Controls</div>
-                                    <div className="grid grid-cols-2 gap-2">
-                                        <button
-                                            onClick={assignRandomTargets}
-                                            className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-purple-600/20 border border-purple-500/30 text-purple-300 hover:bg-purple-600/30 hover:border-purple-500/50 transition-all text-[10px] font-medium"
-                                        >
-                                            <Target size={11} />
-                                            Assign Targets
-                                        </button>
-                                        <button
-                                            onClick={clearAllTargets}
-                                            className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-red-600/20 border border-red-500/30 text-red-300 hover:bg-red-600/30 hover:border-red-500/50 transition-all text-[10px] font-medium"
-                                        >
-                                            <ZapOff size={11} />
-                                            Clear Beams
-                                        </button>
-                                        <button
-                                            onClick={() => exitRandomAgents(3)}
-                                            className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-amber-600/20 border border-amber-500/30 text-amber-300 hover:bg-amber-600/30 hover:border-amber-500/50 transition-all text-[10px] font-medium"
-                                        >
-                                            <LogOut size={11} />
-                                            Exit 3
-                                        </button>
-                                        <button
-                                            onClick={exitAllAgents}
-                                            className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-orange-600/20 border border-orange-500/30 text-orange-300 hover:bg-orange-600/30 hover:border-orange-500/50 transition-all text-[10px] font-medium"
-                                        >
-                                            <LogOutAll size={11} />
-                                            Exit All
-                                        </button>
-                                    </div>
-                                </div>
-                            </>
-                        )}
-                    </div>
-                </div>
+                <VisualPanel isTunnelVisionEnabled={props.isTunnelVisionEnabled} toggleTunnelVision={props.toggleTunnelVision} backgroundConfig={store.backgroundConfig} setBackgroundConfig={store.setBackgroundConfig} />
+                <AgentPanel {...store} />
 
                 <div className="h-px bg-white/10" />
 
-                {/* Render Mode Section */}
                 <div className="space-y-3">
-                    <div className="flex justify-between items-center">
-                        <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Rendering Engine</label>
-                    </div>
+                    <div className="flex justify-between items-center"><label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Rendering Engine</label></div>
                     <div className="grid grid-cols-2 gap-2 bg-black/20 p-1 rounded-xl">
-                        <button
-                            onClick={() => props.setRenderMode('react')}
-                            className={`flex items-center justify-center gap-2 py-2 rounded-lg text-[10px] font-bold transition-all ${
-                                props.renderMode === 'react'
-                                    ? 'bg-graph-teal text-black shadow-lg'
-                                    : 'text-gray-400 hover:text-white'
-                            }`}
-                        >
-                            <Cpu size={12} /> REACT
-                        </button>
-                        <button
-                            onClick={() => props.setRenderMode('pixi')}
-                            className={`flex items-center justify-center gap-2 py-2 rounded-lg text-[10px] font-bold transition-all ${
-                                props.renderMode === 'pixi'
-                                    ? 'bg-graph-amber text-black shadow-lg'
-                                    : 'text-gray-400 hover:text-white'
-                            }`}
-                        >
-                            <Zap size={12} /> GPU / PIXI
-                        </button>
+                        <button onClick={() => props.setRenderMode('react')} className={`flex items-center justify-center gap-2 py-2 rounded-lg text-[10px] font-bold transition-all ${props.renderMode === 'react' ? 'bg-graph-teal text-black shadow-lg' : 'text-gray-400 hover:text-white'}`}><Cpu size={12} /> REACT</button>
+                        <button onClick={() => props.setRenderMode('pixi')} className={`flex items-center justify-center gap-2 py-2 rounded-lg text-[10px] font-bold transition-all ${props.renderMode === 'pixi' ? 'bg-graph-amber text-black shadow-lg' : 'text-gray-400 hover:text-white'}`}><Zap size={12} /> GPU / PIXI</button>
                     </div>
                 </div>
 
                 <div className="h-px bg-white/10" />
 
-                {/* Camera / RTS Controls */}
+                <CameraPanel cameraConfig={store.cameraConfig} setCameraConfig={store.setCameraConfig} />
+
+                <div className="h-px bg-white/10" />
+
                 <div className="space-y-4">
-                    <div className="flex justify-between items-center">
-                        <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">RTS Camera</label>
-                    </div>
-                    
-                    {/* Panning Controls */}
-                    <div className="bg-black/20 p-3 rounded-xl border border-white/5 space-y-3">
-                        <div className="flex items-center justify-between">
-                            <span className="text-[11px] font-medium text-white flex items-center gap-2">
-                                <Move size={12} className="text-graph-amber" />
-                                Auto Panning
-                            </span>
-                            <div
-                                className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${cameraConfig.panning.enabled ? 'bg-graph-amber' : 'bg-gray-700'}`}
-                                onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, enabled: !prev.panning.enabled } }))}
-                            >
-                                <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${cameraConfig.panning.enabled ? 'translate-x-4' : 'translate-x-0'}`} />
-                            </div>
-                        </div>
-
-                        {cameraConfig.panning.enabled && (
-                            <>
-                                {/* Mode Toggle */}
-                                <div className="flex bg-black/40 p-1 rounded-lg mb-2">
-                                    <button
-                                        onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, mode: 'edge' } }))}
-                                        className={`flex-1 text-[9px] py-1 rounded transition-all ${cameraConfig.panning.mode === 'edge' ? 'bg-graph-teal text-black font-bold' : 'text-gray-400 hover:text-white'}`}
-                                    >
-                                        EDGE
-                                    </button>
-                                    <button
-                                        onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, mode: 'cursor' } }))}
-                                        className={`flex-1 text-[9px] py-1 rounded transition-all ${cameraConfig.panning.mode === 'cursor' ? 'bg-graph-teal text-black font-bold' : 'text-gray-400 hover:text-white'}`}
-                                    >
-                                        CURSOR
-                                    </button>
-                                </div>
-
-                                <div className="flex items-center gap-2 text-[10px]">
-                                    <button 
-                                        onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, activeMode: 'always' } }))}
-                                        className={`flex-1 py-1.5 rounded border transition-colors ${cameraConfig.panning.activeMode === 'always' ? 'bg-white/10 border-white/30 text-white' : 'border-transparent text-gray-500 hover:text-gray-300'}`}
-                                    >
-                                        Always On
-                                    </button>
-                                    <button 
-                                        onClick={() => setCameraConfig(prev => ({ panning: { ...prev.panning, activeMode: 'keypress' } }))}
-                                        className={`flex-1 py-1.5 rounded border transition-colors ${cameraConfig.panning.activeMode === 'keypress' ? 'bg-white/10 border-white/30 text-white' : 'border-transparent text-gray-500 hover:text-gray-300'}`}
-                                    >
-                                        Hold Key
-                                    </button>
-                                </div>
-                                
-                                {cameraConfig.panning.activeMode === 'keypress' && (
-                                    <div className="flex justify-between items-center px-1">
-                                        <span className="text-[10px] text-gray-400">Activation Key</span>
-                                        <select 
-                                            value={cameraConfig.panning.activationKey}
-                                            onChange={(e) => setCameraConfig(prev => ({ panning: { ...prev.panning, activationKey: e.target.value as any } }))}
-                                            className="bg-black border border-white/20 rounded text-[10px] text-white px-2 py-0.5 outline-none"
-                                        >
-                                            <option value="Control">Ctrl</option>
-                                            <option value="Shift">Shift</option>
-                                            <option value="Alt">Alt</option>
-                                        </select>
-                                    </div>
-                                )}
-
-                                {cameraConfig.panning.mode === 'edge' ? (
-                                    <PhysicsSlider
-                                        label="Edge Zone"
-                                        value={cameraConfig.panning.zoneSize}
-                                        min={10} max={200} step={10}
-                                        onChange={(v) => setCameraConfig(prev => ({ panning: { ...prev.panning, zoneSize: v } }))}
-                                    />
-                                ) : (
-                                    <>
-                                        <PhysicsSlider
-                                            label="Deadzone"
-                                            value={cameraConfig.panning.deadzone}
-                                            min={0} max={0.4} step={0.01}
-                                            onChange={(v) => setCameraConfig(prev => ({ panning: { ...prev.panning, deadzone: v } }))}
-                                        />
-                                        <PhysicsSlider
-                                            label="Momentum"
-                                            value={1 - cameraConfig.panning.smoothing}
-                                            min={0.1} max={0.99} step={0.01}
-                                            onChange={(v) => setCameraConfig(prev => ({ panning: { ...prev.panning, smoothing: 1 - v } }))}
-                                        />
-                                    </>
-                                )}
-
-                                <PhysicsSlider
-                                    label="Max Speed"
-                                    value={cameraConfig.panning.speed}
-                                    min={5} max={50} step={1}
-                                    onChange={(v) => setCameraConfig(prev => ({ panning: { ...prev.panning, speed: v } }))}
-                                />
-                            </>
-                        )}
-                    </div>
-
-                    <PhysicsSlider
-                        label="Zoom Sensitivity"
-                        value={cameraConfig.zoomSensitivity}
-                        min={0.05} max={0.5} step={0.05}
-                        onChange={(v) => setCameraConfig({ zoomSensitivity: v })}
-                    />
+                    <div className="flex justify-between items-center"><label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Card Scale</label></div>
+                    <PhysicsSlider label="Mini Card" value={store.cardScale.mini} min={0.5} max={2.0} step={0.1} onChange={(v) => store.setCardScale({ mini: v })} />
+                    <PhysicsSlider label="Full Card" value={store.cardScale.full} min={0.5} max={2.0} step={0.1} onChange={(v) => store.setCardScale({ full: v })} />
                 </div>
 
                 <div className="h-px bg-white/10" />
 
-                {/* Card Size Section */}
-                <div className="space-y-4">
-                    <div className="flex justify-between items-center">
-                        <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Card Scale</label>
-                    </div>
-                    <PhysicsSlider
-                        label="Mini Card"
-                        value={cardScale.mini}
-                        min={0.5} max={2.0} step={0.1}
-                        onChange={(v) => setCardScale({ mini: v })}
-                    />
-                    <PhysicsSlider
-                        label="Full Card"
-                        value={cardScale.full}
-                        min={0.5} max={2.0} step={0.1}
-                        onChange={(v) => setCardScale({ full: v })}
-                    />
-                </div>
-
-                <div className="h-px bg-white/10" />
-
-                {/* Grouping Section */}
                 <div className="space-y-3">
                     <div className="flex justify-between items-center">
                         <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Grouping</label>
-                        <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isGroupingEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`} onClick={props.toggleGrouping}>
-                            <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isGroupingEnabled ? 'translate-x-4' : 'translate-x-0'}`} />
-                        </div>
+                        <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isGroupingEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`} onClick={props.toggleGrouping}><div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isGroupingEnabled ? 'translate-x-4' : 'translate-x-0'}`} /></div>
                     </div>
-
                     {props.isGroupingEnabled && (
                         <div className="grid grid-cols-2 gap-2">
                             {(['groupId', 'type', 'status', 'priority'] as GroupingField[]).map(field => (
-                                <button
-                                    key={field}
-                                    onClick={() => props.setGroupingField(field)}
-                                    className={`px-3 py-2.5 rounded-lg border text-[10px] uppercase tracking-wide transition-all text-left flex items-center justify-between ${
-                                        props.groupingField === field
-                                            ? 'bg-graph-teal/10 border-graph-teal/50 text-graph-teal'
-                                            : 'bg-black/20 border-white/5 text-gray-400 hover:border-white/20'
-                                    }`}
-                                >
-                                    <span className="capitalize">{field === 'groupId' ? 'Default' : field}</span>
-                                    {props.groupingField === field && <ChevronRight size={12} />}
-                                </button>
+                                <button key={field} onClick={() => props.setGroupingField(field)} className={`px-3 py-2.5 rounded-lg border text-[10px] uppercase tracking-wide transition-all text-left flex items-center justify-between ${props.groupingField === field ? 'bg-graph-teal/10 border-graph-teal/50 text-graph-teal' : 'bg-black/20 border-white/5 text-gray-400 hover:border-white/20'}`}><span className="capitalize">{field === 'groupId' ? 'Default' : field}</span>{props.groupingField === field && <ChevronRight size={12} />}</button>
                             ))}
                         </div>
                     )}
                 </div>
 
                 <div className="h-px bg-white/10" />
-
-                {/* Physics Section */}
-                <div className="space-y-5">
-                    <div className="flex justify-between items-center">
-                        <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Physics Engine</label>
-                        <button
-                            onClick={props.resetPhysics}
-                            className="text-[9px] text-white/30 hover:text-white flex items-center gap-1 uppercase tracking-wider"
-                        >
-                            <RotateCcw size={10} /> Reset
-                        </button>
-                    </div>
-
-                    <PhysicsSlider
-                        label="Gravity"
-                        value={props.physics.gravity}
-                        min={0} max={2} step={0.1}
-                        onChange={(v) => props.handlePhysicsChange('gravity', v)}
-                    />
-                    <PhysicsSlider
-                        label="Repulsion"
-                        value={props.physics.repulsion}
-                        min={0} max={2} step={0.1}
-                        onChange={(v) => props.handlePhysicsChange('repulsion', v)}
-                    />
-                    <PhysicsSlider
-                        label="Collision Radius"
-                        value={props.physics.collisionRadius}
-                        min={20} max={250} step={5}
-                        onChange={(v) => props.handlePhysicsChange('collisionRadius', v)}
-                    />
-                    <PhysicsSlider
-                        label="Friction (Decay)"
-                        value={props.physics.friction}
-                        min={0.5} max={0.99} step={0.01}
-                        onChange={(v) => props.handlePhysicsChange('friction', v)}
-                    />
-                    <PhysicsSlider
-                        label="Group Force"
-                        value={props.physics.groupingForce}
-                        min={0} max={1} step={0.05}
-                        onChange={(v) => props.handlePhysicsChange('groupingForce', v)}
-                    />
-                    <PhysicsSlider
-                        label="Group Distance"
-                        value={props.physics.groupDistance}
-                        min={50} max={1000} step={50}
-                        onChange={(v) => props.handlePhysicsChange('groupDistance', v)}
-                    />
-                    <PhysicsSlider
-                        label="Orbit Speed"
-                        value={props.physics.orbitSpeed ?? 1.0}
-                        min={0} max={5} step={0.1}
-                        onChange={(v) => props.handlePhysicsChange('orbitSpeed', v)}
-                    />
-                </div>
+                <PhysicsPanel physics={props.physics} handlePhysicsChange={props.handlePhysicsChange} resetPhysics={props.resetPhysics} />
             </div>
-
-            <div className="p-4 border-t border-white/5 bg-white/5 text-[10px] text-gray-500 font-mono text-center">
-                Workforce Graph v2.0 • WebGL + PixiJS
-            </div>
+            <div className="p-4 border-t border-white/5 bg-white/5 text-[10px] text-gray-500 font-mono text-center">Workforce Graph v2.0 • WebGL + PixiJS</div>
         </div>
     );
 };
@@ -3695,6 +3182,9 @@ export class CameraSystem {
 
     trackingNodeId: string | number | null = null;
     trackingBounds: { nodeIds: (string | number)[], edges: any[] } | null = null;
+
+    // Store the zoom level before focusing for restoration on defocus
+    private preFocusZoom: number | null = null;
 
     // GSAP Ticker reference for tracking
     private tickListener: ((time: number, deltaTime: number, frame: number) => void) | null = null;
@@ -3832,6 +3322,15 @@ export class CameraSystem {
             // Kill manual pan tweens
             gsap.killTweensOf(this.worldContainer);
             
+            // Store current zoom before focusing (only if not already tracking)
+            if (this.trackingNodeId === null) {
+                this.preFocusZoom = this.currentZoom;
+            }
+            
+            // CINEMATIC ZOOM IN: Slight zoom in (8%) with smooth easing
+            const focusZoom = (this.preFocusZoom || this.currentZoom) * 1.08;
+            this.animateCameraZoom(focusZoom, 0.8, "power3.out");
+            
             this.trackingNodeId = nodeId;
             
             // Start ticker if not running
@@ -3840,8 +3339,34 @@ export class CameraSystem {
                 gsap.ticker.add(this.tickListener);
             }
         } else {
+            // On defocus: restore to pre-focus zoom level with smooth easing
+            if (this.preFocusZoom !== null) {
+                this.animateCameraZoom(this.preFocusZoom, 0.6, "power3.inOut");
+                this.preFocusZoom = null;
+            }
             this.stopTracking();
         }
+    }
+    
+    /**
+     * Animate camera zoom with specified duration and easing
+     * Creates a smooth, cinematic zoom effect
+     */
+    private animateCameraZoom(targetZoom: number, duration: number, ease: string) {
+        // Stop any existing zoom tweens to avoid conflicts
+        gsap.killTweensOf(this, 'currentZoom');
+        gsap.killTweensOf(this.worldContainer, 'x');
+        gsap.killTweensOf(this.worldContainer, 'y');
+        
+        gsap.to(this, {
+            currentZoom: targetZoom,
+            duration: duration,
+            ease: ease,
+            onUpdate: () => {
+                this.worldContainer.scale.set(this.currentZoom);
+                this.syncZoomLevel();
+            }
+        });
     }
 
     stopTracking() {
@@ -4766,574 +4291,6 @@ export class RenderSystem {
 }
 ```
 
-## File: src/components/WorkforceGraph.tsx
-```typescript
-import React, { useEffect, useRef, useCallback } from 'react';
-import { GraphEngine } from '../engine/GraphEngine';
-import { ZoomControls } from './ZoomControls';
-import { GraphControls } from './GraphControls';
-import { DevTools } from './DevTools';
-import { GraphData } from '../types';
-import { Minimap } from './Minimap';
-import { useGraphStore } from '../store/graphStore';
-import { GraphOverlay } from './GraphOverlay';
-import { SearchBar } from './SearchBar';
-
-export interface WorkforceGraphProps {
-    data: GraphData;
-    className?: string;
-    showUI?: boolean;
-}
-
-export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className, showUI = true }) => {
-    const containerRef = useRef<HTMLDivElement>(null);
-    const engineRef = useRef<GraphEngine | null>(null);
-    const overlayRef = useRef<HTMLDivElement>(null);
-    const vignetteRef = useRef<HTMLDivElement>(null);
-    const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
-
-    const [visibleNodes, setVisibleNodes] = React.useState<typeof data.nodes>([]);
-    const lastFilterTime = useRef(0);
-    const prevVisibleIds = useRef<string>('');
-
-    const setEngine = useGraphStore(state => state.setEngine);
-    const setData = useGraphStore(state => state.setData);
-
-    // Reactive State for Vignette Stability
-    // We subscribe here so the component reacts immediately to UI changes
-    const isTunnelVisionEnabled = useGraphStore(state => state.isTunnelVisionEnabled);
-    const selectedNodeId = useGraphStore(state => state.selectedNodeId);
-
-    useEffect(() => {
-        setData(data);
-    }, [data, setData]);
-
-    // Engine reference is managed via store subscription
-    // Filter syncing is now managed internally by the GraphEngine via store subscription
-
-    useEffect(() => {
-        if (!containerRef.current) return;
-
-        const engine = new GraphEngine(containerRef.current);
-        engine.init(data);
-        engine.setGroupingEnabled(useGraphStore.getState().isGroupingEnabled);
-        engineRef.current = engine;
-        setEngine(engine);
-
-        engine.onTick = () => {
-            if (!overlayRef.current) return;
-            const level = engine.getCurrentZoomLevelDef();
-            const detail = level.detail;
-            const renderMode = useGraphStore.getState().renderMode;
-
-            // Viewport Culling for React Components
-            // We only calculate this if we are in React mode and at a zoom level where cards are visible
-            const showMini = detail === 4;
-            const showFull = detail === 5;
-            const shouldRenderOverlay = renderMode === 'react' && (showMini || showFull);
-
-            const currentNodes = engine.graphData.nodes;
-
-            if (shouldRenderOverlay) {
-                const now = Date.now();
-                // Throttle the bounding box calculation and state update
-                if (now - lastFilterTime.current > 100) {
-                    lastFilterTime.current = now;
-
-                    const t = engine.getWorldTransform();
-                    const screenW = containerRef.current?.clientWidth || window.innerWidth;
-                    const screenH = containerRef.current?.clientHeight || window.innerHeight;
-
-                    // Add padding to prevent pop-in during panning (in world units)
-                    const padding = 600;
-                    const worldLeft = (-t.x - padding) / t.scale;
-                    const worldTop = (-t.y - padding) / t.scale;
-                    const worldRight = (screenW - t.x + padding) / t.scale;
-                    const worldBottom = (screenH - t.y + padding) / t.scale;
-
-                    const nextVisibleNodes = currentNodes.filter(n =>
-                        !(n as any)._isHidden &&
-                        n.x >= worldLeft && n.x <= worldRight &&
-                        n.y >= worldTop && n.y <= worldBottom
-                    );
-
-                    // Sort to ensure stable key generation if needed, but ID string check is enough
-                    const ids = nextVisibleNodes.map(n => n.id).sort().join(',');
-                    if (ids !== prevVisibleIds.current) {
-                        prevVisibleIds.current = ids;
-                        setVisibleNodes(nextVisibleNodes);
-                    }
-                }
-            } else {
-                // If overlay is hidden or using Pixi render mode, clear React nodes to save memory
-                if (prevVisibleIds.current !== '') {
-                    prevVisibleIds.current = '';
-                    setVisibleNodes([]);
-                }
-            }
-
-            // If Pixi mode is active, hide the entire overlay layer
-            if (renderMode === 'pixi') {
-                overlayRef.current.style.display = 'none';
-                return;
-            }
-            overlayRef.current.style.display = 'block';
-
-            overlayRef.current.style.opacity = (showMini || showFull) ? '1' : '0';
-
-            // Direct DOM manipulation for performance
-            const mini = overlayRef.current.querySelector('#mini-overlay') as HTMLElement;
-            const full = overlayRef.current.querySelector('#full-overlay') as HTMLElement;
-            if (mini) mini.style.display = showMini ? 'block' : 'none';
-            if (full) full.style.display = showFull ? 'block' : 'none';
-
-            const t = engine.getWorldTransform();
-            overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
-
-            // Access state directly for performance in tick loop
-            const tickState = useGraphStore.getState();
-            const isTunnel = tickState.isTunnelVisionEnabled;
-            const selectedId = tickState.selectedNodeId;
-            // Get current scales from state to apply during animation loop
-            const { mini: miniScale, full: fullScale } = tickState.cardScale;
-
-            if (vignetteRef.current) {
-                if (isTunnel && selectedId) {
-                    // The active class is now managed by useEffect, but we still update position here
-                    const selectedNode = currentNodes.find(n => n.id === selectedId);
-                    if (selectedNode) {
-                        const screenX = selectedNode.x * t.scale + t.x;
-                        const screenY = selectedNode.y * t.scale + t.y;
-                        vignetteRef.current.style.setProperty('--focus-x', `${screenX}px`);
-                        vignetteRef.current.style.setProperty('--focus-y', `${screenY}px`);
-                    }
-                }
-            }
-
-            // Sync positions for visible nodes
-            currentNodes.forEach((node, index) => {
-                const refs = nodeRefsMap.current.get(node.id);
-                if (refs && (refs.mini || refs.full)) {
-                    // Base position
-                    const baseTransform = `translate(${node.x}px, ${node.y}px)`;
-
-                    let opacity = '0.15';
-                    // Base visibility logic: Highlight connected nodes, dim others
-                    const isFocused = engine.isNodeFocusedByIndex(index);
-                    opacity = isFocused ? '1' : '0.2'; // Slightly brighter dim to allow vignette to do the work
-
-                    if (refs.mini) {
-                        refs.mini.style.transform = `${baseTransform} scale(${miniScale})`;
-                        refs.mini.style.opacity = opacity;
-                    }
-                    if (refs.full) {
-                        refs.full.style.transform = `${baseTransform} scale(${fullScale})`;
-                        refs.full.style.opacity = opacity;
-                    }
-                }
-            });
-        };
-
-        const hint = document.getElementById('focus-hint');
-        if (hint) {
-            hint.style.opacity = '1';
-            setTimeout(() => { if (hint) hint.style.opacity = '0'; }, 3000);
-        }
-
-        return () => {
-            engine.onTick = null;
-            setEngine(null);
-            engine.destroy();
-            engineRef.current = null;
-        };
-    }, []);
-
-    // Dedicated Effect for Vignette State Stability
-    // This ensures that even if the engine tick is busy or delayed, the UI state is respected immediately.
-    // Vignette is temporarily deactivated during bounds tracking (when viewing focused node + connections)
-    useEffect(() => {
-        if (!vignetteRef.current || !engineRef.current) return;
-
-        const isBoundsTracking = engineRef.current.cameraSystem.isBoundsTrackingActive();
-
-        // Deactivate vignette if bounds tracking is active, otherwise respect tunnel vision state
-        if (isBoundsTracking) {
-            vignetteRef.current.classList.remove('active');
-        } else if (isTunnelVisionEnabled && selectedNodeId) {
-            vignetteRef.current.classList.add('active');
-        } else {
-            vignetteRef.current.classList.remove('active');
-        }
-    }, [isTunnelVisionEnabled, selectedNodeId]);
-
-    // Poll for bounds tracking state changes (since it's not in store)
-    useEffect(() => {
-        if (!vignetteRef.current || !engineRef.current) return;
-
-        const checkBoundsTracking = () => {
-            if (!vignetteRef.current || !engineRef.current) return;
-
-            const isBoundsTracking = engineRef.current.cameraSystem.isBoundsTrackingActive();
-
-            // Update vignette state based on bounds tracking
-            if (isBoundsTracking) {
-                vignetteRef.current.classList.remove('active');
-            } else if (isTunnelVisionEnabled && selectedNodeId) {
-                vignetteRef.current.classList.add('active');
-            } else {
-                vignetteRef.current.classList.remove('active');
-            }
-        };
-
-        // Check periodically for bounds tracking state
-        const interval = setInterval(checkBoundsTracking, 100);
-
-        return () => clearInterval(interval);
-    }, [isTunnelVisionEnabled, selectedNodeId]);
-
-    const setNodeRef = useCallback((id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => {
-        const existing = nodeRefsMap.current.get(id) || { mini: null, full: null };
-        if (type === 'mini') existing.mini = el;
-        else existing.full = el;
-
-        if (!existing.mini && !existing.full) {
-            nodeRefsMap.current.delete(id);
-        } else {
-            nodeRefsMap.current.set(id, existing);
-        }
-    }, []);
-
-    return (
-        <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono touch-none">
-            <div ref={containerRef} className={`w-full h-full absolute inset-0 ${className || ''}`} />
-
-            <GraphOverlay
-                ref={overlayRef}
-                nodes={visibleNodes}
-                setNodeRef={setNodeRef}
-            />
-
-            <div
-                ref={vignetteRef}
-                className="blinders-vignette"
-                style={{
-                    '--focus-x': '50%',
-                    '--focus-y': '50%'
-                } as React.CSSProperties}
-            />
-
-            {showUI && (
-                <>
-                    {/* Search Bar - Top Left (Desktop) / Top Center (Mobile) */}
-                    <SearchBar />
-
-                    {/* Main Dock and Panels (Highest Priority) */}
-                    <GraphControls />
-                    
-                    {/* Navigation Layer (Fade out when panels open on mobile) */}
-                    <ZoomControls />
-
-                    <div className="fixed top-0 right-0 p-4 z-50 pointer-events-auto">
-                        <DevTools />
-                    </div>
-
-                    {/* Minimap Wrapper */}
-                    <div className="fixed z-[100] top-6 right-6 pointer-events-auto">
-                        <Minimap />
-                    </div>
-                </>
-            )}
-        </div>
-    );
-};
-```
-
-## File: src/store/graphStore.ts
-```typescript
-import { create } from 'zustand';
-import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField, CardScaleConfig, BackgroundConfig, CameraConfig, AgentConfig } from '../types';
-import { ZOOM_LEVELS, DEFAULT_CAMERA_CONFIG } from '../utils/constants';
-import type { GraphEngine } from '../engine/GraphEngine';
-
-interface GraphState {
-  // Data
-  data: GraphData;
-  setData: (data: GraphData) => void;
-
-  // Engine Reference
-  engine: GraphEngine | null;
-  setEngine: (engine: GraphEngine | null) => void;
-
-  // Viewport State
-  zoomLevel: number;
-  currentLevelDef: ZoomLevelDef;
-  setZoomLevel: (level: number) => void;
-  
-  // Visual Sync
-  visualVersion: number;
-  triggerVisualUpdate: () => void;
-
-  // Selection & Interaction
-  selectedNodeId: string | number | null;
-  hoveredNodeId: string | number | null;
-  setSelectedNode: (id: string | number | null) => void;
-  setHoveredNode: (id: string | number | null) => void;
-
-  // Controls
-  isGroupingEnabled: boolean;
-  toggleGrouping: () => void;
-  isTunnelVisionEnabled: boolean;
-  toggleTunnelVision: () => void;
-  renderMode: import('../types').RenderMode;
-  setRenderMode: (mode: import('../types').RenderMode) => void;
-  activePanel: 'none' | 'settings' | 'filters';
-  setActivePanel: (panel: 'none' | 'settings' | 'filters') => void;
-
-  // Physics & Advanced Controls
-  physicsConfig: PhysicsConfig;
-  groupingField: GroupingField;
-  setPhysicsConfig: (config: Partial<PhysicsConfig>) => void;
-  setGroupingField: (field: GroupingField) => void;
-  
-  // Card Settings
-  cardScale: CardScaleConfig;
-  setCardScale: (scale: Partial<CardScaleConfig>) => void;
-
-  // Background Settings
-  backgroundConfig: BackgroundConfig;
-  setBackgroundConfig: (config: Partial<BackgroundConfig>) => void;
-
-  // Camera Settings
-  cameraConfig: CameraConfig;
-  setCameraConfig: (config: Partial<CameraConfig> | ((prev: CameraConfig) => Partial<CameraConfig>)) => void;
-
-  // Agent Settings
-  agentConfig: AgentConfig;
-  setAgentConfig: (config: Partial<AgentConfig>) => void;
-
-  // Agent Demo Actions
-  assignRandomTargets: () => void;
-  clearAllTargets: () => void;
-  exitRandomAgents: (count?: number) => void;
-  exitAllAgents: () => void;
-
-  // Engine Actions (Proxies)
-  zoomIn: () => void;
-  zoomOut: () => void;
-  fitView: () => void;
-  fitToFocusedNode: () => void;
-}
-
-const withEngine = (get: () => GraphState, fn: (engine: GraphEngine) => void) => {
-    const engine = get().engine;
-    if (engine) fn(engine);
-};
-
-export const useGraphStore = create<GraphState>((set, get) => ({
-  data: { nodes: [], edges: [], groups: [] },
-  
-  setData: (data) => {
-    set({ data });
-    withEngine(get, (e) => e.setData(data));
-  },
-
-  engine: null,
-  setEngine: (engine) => set({ engine }),
-
-  zoomLevel: 0.5,
-  currentLevelDef: ZOOM_LEVELS.BADGES, // Default
-  setZoomLevel: (level) => {
-    // Calculate new level definition
-    let currentDef = ZOOM_LEVELS.CARDS_FULL;
-    for (const def of Object.values(ZOOM_LEVELS)) {
-        if (level >= def.min && level < def.max) {
-            currentDef = def;
-            break;
-        }
-    }
-    set({ zoomLevel: level, currentLevelDef: currentDef });
-  },
-
-  visualVersion: 0,
-  triggerVisualUpdate: () => set((state) => ({ visualVersion: state.visualVersion + 1 })),
-
-  selectedNodeId: null,
-  hoveredNodeId: null,
-  
-  setSelectedNode: (id) => {
-    if (get().selectedNodeId === id) return;
-    set({ selectedNodeId: id });
-    withEngine(get, (e) => e.handleStoreSelectionChange(id));
-  },
-  
-  setHoveredNode: (id) => {
-    set({ hoveredNodeId: id });
-    withEngine(get, (e) => e.handleStoreHoverChange(id));
-  },
-
-  isGroupingEnabled: true,
-  toggleGrouping: () => {
-    const newState = !get().isGroupingEnabled;
-    set({ isGroupingEnabled: newState });
-    withEngine(get, (e) => e.setGroupingEnabled(newState));
-  },
-
-  isTunnelVisionEnabled: false,
-  toggleTunnelVision: () => {
-      const nextState = !get().isTunnelVisionEnabled;
-      set({ isTunnelVisionEnabled: nextState });
-      withEngine(get, (e) => {
-          if (nextState && get().selectedNodeId) {
-              e.cameraSystem.trackNode(get().selectedNodeId);
-          }
-      });
-  },
-
-  renderMode: 'react',
-  setRenderMode: (mode) => {
-    set({ renderMode: mode });
-    withEngine(get, (e) => e.setRenderMode(mode));
-  },
-
-  activePanel: 'none',
-  setActivePanel: (panel) => set({ activePanel: panel }),
-
-  physicsConfig: {
-    gravity: 0.25,
-    friction: 0.85,
-    repulsion: 0.8,
-    stiffness: 0.05,
-    collisionRadius: 80,
-    groupingForce: 0.8,
-    groupDistance: 100,
-    orbitSpeed: 1.0
-  },
-
-  groupingField: 'groupId',
-
-  setPhysicsConfig: (config) => {
-    set((state) => ({ physicsConfig: { ...state.physicsConfig, ...config } }));
-    withEngine(get, (e) => e.updatePhysicsConfig(get().physicsConfig));
-  },
-
-  setGroupingField: (field) => {
-    set({ groupingField: field });
-    withEngine(get, (e) => e.setGroupingField(field));
-  },
-
-  cardScale: { mini: 1.0, full: 1.0 },
-
-  setCardScale: (scale) => {
-    set((state) => ({ cardScale: { ...state.cardScale, ...scale } }));
-    withEngine(get, (e) => e.updateCardScale(get().cardScale));
-  },
-
-  backgroundConfig: {
-    enabled: true,
-    speed: 1.0,
-    opacity: 1.0,
-    nebulaDensity: 0.5
-  },
-
-  setBackgroundConfig: (config) => {
-    set((state) => ({ backgroundConfig: { ...state.backgroundConfig, ...config } }));
-    withEngine(get, (e) => e.updateBackgroundConfig(get().backgroundConfig));
-  },
-
-  cameraConfig: DEFAULT_CAMERA_CONFIG,
-
-  setCameraConfig: (input) => {
-    set((state) => {
-      const newConfig = typeof input === 'function' ? input(state.cameraConfig) : input;
-      // Deep merge for panning object to prevent overwrites
-      let panning = state.cameraConfig.panning;
-      if (newConfig.panning) {
-          panning = { ...panning, ...newConfig.panning };
-      }
-      
-      const merged = { 
-          ...state.cameraConfig, 
-          ...newConfig,
-          panning 
-      };
-      return { cameraConfig: merged };
-    });
-    withEngine(get, (e) => e.updateCameraConfig(get().cameraConfig));
-  },
-
-  agentConfig: {
-    enabled: true,
-    count: 12,
-    speed: 1.5,
-    size: 1.0,
-    orbitRadius: 1.0,
-    avoidanceRadius: 150,
-    avoidanceStrength: 1.0,
-    // Laser beaming controls
-    beamEnabled: true,
-    beamIntensity: 1.0,
-    beamWidth: 1.0,
-    beamRange: 150,
-    // Agent behavior
-    humanRatio: 0.5,
-    orbitSpeed: 1.0,
-    trailLength: 8,
-    // Entrance/Exit
-    warpSpeed: 1.0,
-    // Positioning
-    approachDistance: 80,
-    hoverDistance: 60
-  },
-
-  setAgentConfig: (config) => {
-    set((state) => ({ agentConfig: { ...state.agentConfig, ...config } }));
-    withEngine(get, (e) => e.updateAgentConfig(get().agentConfig));
-  },
-
-  // Agent Demo Actions
-  assignRandomTargets: () => {
-    withEngine(get, (e) => {
-      if (e.agentSystem) {
-        e.agentSystem.setRandomTargets(e.graphData.nodes);
-      }
-    });
-  },
-
-  clearAllTargets: () => {
-    withEngine(get, (e) => {
-      if (e.agentSystem) {
-        e.agentSystem.clearAllTargets();
-      }
-    });
-  },
-
-  exitRandomAgents: (count = 3) => {
-    withEngine(get, (e) => {
-      if (e.agentSystem) {
-        e.agentSystem.exitRandomAgents(count);
-      }
-    });
-  },
-
-  exitAllAgents: () => {
-    withEngine(get, (e) => {
-      if (e.agentSystem) {
-        e.agentSystem.exitAllAgents();
-      }
-    });
-  },
-
-  zoomIn: () => withEngine(get, (e) => e.zoomIn()),
-  zoomOut: () => withEngine(get, (e) => e.zoomOut()),
-  fitView: () => withEngine(get, (e) => e.fitView()),
-  
-  fitToFocusedNode: () => {
-    const id = get().selectedNodeId;
-    if (id) withEngine(get, (e) => e.fitToFocusedNode(id));
-  }
-}));
-```
-
 ## File: src/engine/GraphEngine.ts
 ```typescript
 import * as PIXI from 'pixi.js';
@@ -5418,7 +4375,8 @@ export class GraphEngine {
         this.inputSystem = new InputSystem(
             this.app,
             this.cameraSystem,
-            this.hitTestNode.bind(this)
+            this.hitTestNode.bind(this),
+            this.hitTestAgent.bind(this)
         );
         this.inputSystem.updateConfig(this.cameraConfig);
 
@@ -5829,6 +4787,10 @@ export class GraphEngine {
             this.graphData.nodes,
             this.graphData.edges
         );
+    }
+
+    hitTestAgent(x: number, y: number): string | null {
+        return this.agentSystem.hitTestAgent(x, y);
     }
 
     zoomIn() { this.cameraSystem.zoomIn(); }

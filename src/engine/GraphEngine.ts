@@ -219,8 +219,8 @@ export class GraphEngine {
         this.graphData.nodes.forEach(node => {
             if (typeof node.vx === 'undefined') node.vx = 0;
             if (typeof node.vy === 'undefined') node.vy = 0;
-            (node as any).isSleeping = false;
-            (node as any)._isHidden = false;
+            node.isSleeping = false;
+            node._isHidden = false;
         });
 
         // Apply current filters immediately to ensure consistency
@@ -288,7 +288,7 @@ export class GraphEngine {
             this.renderSystem.resetNodeVisuals();
         }
 
-        this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+        this.graphData.nodes.forEach(n => n.isSleeping = false);
         useGraphStore.getState().triggerVisualUpdate();
     }
 
@@ -343,7 +343,7 @@ export class GraphEngine {
         if (this.isGroupingEnabled && Math.abs(prevRadius - config.collisionRadius) > 0.1) {
             this.updateGroupStructure(false);
         } else {
-            this.graphData.nodes.forEach(n => (n as any).isSleeping = false);
+            this.graphData.nodes.forEach(n => n.isSleeping = false);
         }
     }
 
@@ -386,12 +386,12 @@ export class GraphEngine {
         let visibleCount = 0;
         this.graphData.nodes.forEach(node => {
             const isHidden = !visibleNodes.has(node.id);
-            
-            (node as any)._isHidden = isHidden;
+
+            node._isHidden = isHidden;
             if (!isHidden) {
                 visibleCount++;
                 // Only wake up visible nodes to settle new layout
-                (node as any).isSleeping = false;
+                node.isSleeping = false;
             }
         });
 
@@ -411,7 +411,7 @@ export class GraphEngine {
     }
 
     getMinimapData() {
-        const nodes = this.graphData.nodes.filter(n => (n as any)._isHidden !== true);
+        const nodes = this.graphData.nodes.filter(n => n._isHidden !== true);
         const groups = Array.from(this.groupSystem.computedGroups.values()).filter(g => g.visible);
         return { nodes, groups };
     }
@@ -442,7 +442,7 @@ export class GraphEngine {
 
         for (let i = this.graphData.nodes.length - 1; i >= 0; i--) {
             const node = this.graphData.nodes[i];
-            if ((node as any)._isHidden) continue;
+            if (node._isHidden) continue;
 
             const dx = wx - node.x;
             const dy = wy - node.y;

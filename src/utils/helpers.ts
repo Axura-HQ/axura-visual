@@ -66,7 +66,7 @@ export function getConvexHull(points: {x: number, y: number}[]): {x: number, y: 
 }
 
 export function getColorHex(type: string): number {
-    return (COLORS as any)[type] || COLORS.task;
+    return (COLORS as Record<string, number>)[type] || COLORS.task;
 }
 
 export function getColorString(type: string): string {

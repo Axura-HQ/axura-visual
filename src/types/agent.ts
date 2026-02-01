@@ -46,4 +46,11 @@ export interface AgentData {
   // Interaction state
   isHovered: boolean;
   isSelected: boolean;
+  // Runtime properties
+  entranceEdgePosition?: { x: number; y: number } | null;
+  exitEdgePosition?: { x: number; y: number } | null;
+  exitStartPosition?: { x: number; y: number } | null;
+  approachPosition?: { x: number; y: number } | null;
+  approachStartPosition?: { x: number; y: number } | null;
+  hasReachedApproach?: boolean;
 }

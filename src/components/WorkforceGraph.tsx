@@ -82,7 +82,7 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
                     const worldBottom = (screenH - t.y + padding) / t.scale;
 
                     const nextVisibleNodes = currentNodes.filter(n =>
-                        !(n as any)._isHidden &&
+                        !n._isHidden &&
                         n.x >= worldLeft && n.x <= worldRight &&
                         n.y >= worldTop && n.y <= worldBottom
                     );

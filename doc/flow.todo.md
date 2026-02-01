@@ -1,3 +1,5 @@
+should be no any types or unknown types at all in codebase
+
 ===
 
 lets make the project as bun monorepo in packages/ and apps/web as the consumer .
@@ -6,7 +8,7 @@ lets make the project as bun monorepo in packages/ and apps/web as the consumer 
 
 while aim for DRY , each file should be 650 token at max. so please breakdown to another files that be reused by another... do it all without regression
 
-===
+=== DONE
 
 implement biome and bun check script for bun tsc -b and bun run lint
 
@@ -16,7 +18,7 @@ all about agent fleet
 1. entrance exist pixi anim so shaking weird, I want amazing distorted warp drive like in video game
 2. many features in UI agent control of agent fleet not working. especially laser beaming, sizing, etc.. also the on off not working
 
-===
+=== DONE
 
 add cinematic camera zoom in and out effect while focusing and defocusing node
 
@@ -32,7 +34,7 @@ while on focused node state, pixi blur effect for unfocused node. also the group
 
 RTS Camera / RTS-style Camera should really follow cursor user intent direction... and there must be granular control on setting UI like how edge, on off, sensitivity, panning momentum etc, also has mode of always on vs holding ctrl+pan 
 
-===
+=== DONE
 
 replace rectangle minimap with round like Ephemeris YrdVaab game , should also auto big on hover so no need expand button anymore... but for mobile view should stay rectangle
 
