@@ -19,61 +19,6 @@ src/
 
 # Files
 
-## File: src/engine/systems/ParallaxSystem.ts
-```typescript
-import { ParallaxConfig } from '../../types';
-import { BaseSystem } from '../core/System';
-import { SignalBus } from '../core/SignalBus';
-
-const DEFAULT_CONFIG: ParallaxConfig = {
-    enabled: true,
-    strength: 3.5,
-    scaleStrength: 2.5,
-    nodeDepthEnabled: true,
-    agentDepthEnabled: true,
-    groupDepthEnabled: true,
-    edgeDepthEnabled: true
-};
-
-export class ParallaxSystem extends BaseSystem {
-    config: ParallaxConfig = { ...DEFAULT_CONFIG };
-
-    constructor(bus: SignalBus) {
-        super(bus);
-    }
-
-    updateConfig(config: Partial<ParallaxConfig>) {
-        this.config = { ...this.config, ...config };
-    }
-
-    /**
-     * Standard parallax offset calculation
-     * @param distX Normalized distance from center X (-1 to 1)
-     * @param distY Normalized distance from center Y (-1 to 1)
-     * @param zDepth Z-Depth (0 to 1)
-     */
-    getOffset(distX: number, distY: number, zDepth: number): { x: number, y: number } {
-        if (!this.config.enabled) return { x: 0, y: 0 };
-        // Base multiplier 100 matches the previous standard in systems
-        const factor = zDepth * this.config.strength * 100;
-        return {
-            x: distX * factor,
-            y: distY * factor
-        };
-    }
-
-    /**
-     * Standard parallax scale calculation
-     * @param zDepth Z-Depth (0 to 1)
-     * @param strengthMultiplier Optional multiplier for specific elements (default 4)
-     */
-    getScale(zDepth: number, strengthMultiplier: number = 4): number {
-        if (!this.config.enabled) return 1;
-        return Math.max(0.3, 1 + (zDepth - 0.5) * this.config.scaleStrength * strengthMultiplier);
-    }
-}
-```
-
 ## File: src/components/controls/LayerPanel.tsx
 ```typescript
 import React from 'react';
@@ -235,6 +180,61 @@ export const EVENTS = {
 } as const;
 
 export type EventType = typeof EVENTS[keyof typeof EVENTS][keyof typeof EVENTS[keyof typeof EVENTS]];
+```
+
+## File: src/engine/systems/ParallaxSystem.ts
+```typescript
+import { ParallaxConfig } from '../../types';
+import { BaseSystem } from '../core/System';
+import { SignalBus } from '../core/SignalBus';
+
+const DEFAULT_CONFIG: ParallaxConfig = {
+    enabled: true,
+    strength: 3.5,
+    scaleStrength: 2.5,
+    nodeDepthEnabled: true,
+    agentDepthEnabled: true,
+    groupDepthEnabled: true,
+    edgeDepthEnabled: true
+};
+
+export class ParallaxSystem extends BaseSystem {
+    config: ParallaxConfig = { ...DEFAULT_CONFIG };
+
+    constructor(bus: SignalBus) {
+        super(bus);
+    }
+
+    updateConfig(config: Partial<ParallaxConfig>) {
+        this.config = { ...this.config, ...config };
+    }
+
+    /**
+     * Standard parallax offset calculation
+     * @param distX Normalized distance from center X (-1 to 1)
+     * @param distY Normalized distance from center Y (-1 to 1)
+     * @param zDepth Z-Depth (0 to 1)
+     */
+    getOffset(distX: number, distY: number, zDepth: number): { x: number, y: number } {
+        if (!this.config.enabled) return { x: 0, y: 0 };
+        // Base multiplier 100 matches the previous standard in systems
+        const factor = zDepth * this.config.strength * 100;
+        return {
+            x: distX * factor,
+            y: distY * factor
+        };
+    }
+
+    /**
+     * Standard parallax scale calculation
+     * @param zDepth Z-Depth (0 to 1)
+     * @param strengthMultiplier Optional multiplier for specific elements (default 4)
+     */
+    getScale(zDepth: number, strengthMultiplier: number = 4): number {
+        if (!this.config.enabled) return 1;
+        return Math.max(0.3, 1 + (zDepth - 0.5) * this.config.scaleStrength * strengthMultiplier);
+    }
+}
 ```
 
 ## File: src/engine/systems/agent/AgentRenderer.ts
@@ -1575,6 +1575,31 @@ export class CameraSystem {
         return { x: this.worldContainer.x, y: this.worldContainer.y, scale: this.worldContainer.scale.x };
     }
 
+    /**
+     * Converts world coordinates to screen coordinates
+     */
+    worldToScreen(worldX: number, worldY: number): { x: number, y: number } {
+        const scale = this.worldContainer.scale.x;
+        return {
+            x: worldX * scale + this.worldContainer.x,
+            y: worldY * scale + this.worldContainer.y
+        };
+    }
+
+    /**
+     * Converts world coordinates to Normalized Device Coordinates (-1 to 1) relative to screen center.
+     * Used for parallax calculations.
+     */
+    worldToNDC(worldX: number, worldY: number): { x: number, y: number } {
+        const screen = this.worldToScreen(worldX, worldY);
+        const cx = this.app.screen.width / 2;
+        const cy = this.app.screen.height / 2;
+        return {
+            x: (screen.x - cx) / cx,
+            y: (screen.y - cy) / cy
+        };
+    }
+
     isBoundsTrackingActive(): boolean {
         return this.trackingBounds !== null;
     }
@@ -1755,21 +1780,9 @@ export class RenderSystem extends BaseSystem {
         if (!this.parallaxSystem.config.enabled || !this.parallaxSystem.config.nodeDepthEnabled) return { x: 0, y: 0 };
 
         const zDepth = node.zDepth ?? this.calculateNodeZDepth(node);
-        const transform = cameraSystem.getWorldTransform();
-
-        // Calculate offset from center of screen
-        const centerX = this.app.screen.width / 2;
-        const centerY = this.app.screen.height / 2;
-
-        // Node's screen position
-        const screenX = node.x * transform.scale + transform.x;
-        const screenY = node.y * transform.scale + transform.y;
-
-        // Distance from center (normalized -1 to 1)
-        const distX = (screenX - centerX) / centerX;
-        const distY = (screenY - centerY) / centerY;
-
-        return this.parallaxSystem.getOffset(distX, distY, zDepth);
+        const ndc = cameraSystem.worldToNDC(node.x, node.y);
+        
+        return this.parallaxSystem.getOffset(ndc.x, ndc.y, zDepth);
     }
 
     /**
@@ -2022,7 +2035,6 @@ export class RenderSystem extends BaseSystem {
 
                 if (enabled && nodeDepthEnabled) {
                     // Use group's z-depth for parallax offset if node belongs to a group
-                    // This ensures nodes stay within their group circle during parallax
                     let zDepth = node.zDepth;
                     if (node.groupId && groupSystem) {
                         const group = groupSystem.computedGroups.get(node.groupId);
@@ -2031,15 +2043,12 @@ export class RenderSystem extends BaseSystem {
                         }
                     }
 
-                    const screenX = node.x * scale + transform.x;
-                    const screenY = node.y * scale + transform.y;
-                    const distX = (screenX - centerX) / centerX;
-                    const distY = (screenY - centerY) / centerY;
-                    const offset = this.parallaxSystem.getOffset(distX, distY, zDepth);
+                    const ndc = cameraSystem.worldToNDC(node.x, node.y);
+                    const offset = this.parallaxSystem.getOffset(ndc.x, ndc.y, zDepth);
                     parallaxX = offset.x;
                     parallaxY = offset.y;
                     
-                    // Use node's own z-depth for scale effect (individual depth perception)
+                    // Use node's own z-depth for scale effect
                     // Clamp to minimum 0.3 to prevent negative scale (mirroring effect)
                     parallaxScale = this.parallaxSystem.getScale(node.zDepth, 2);
                 }
@@ -2664,6 +2673,45 @@ export class RenderSystem extends BaseSystem {
         }
         return zoom < zoomPoints[0].zoom ? zoomPoints[0].size : zoomPoints[zoomPoints.length - 1].size;
     }
+
+    /**
+     * Perform a hit test against all nodes, accounting for current camera and parallax
+     */
+    public hitTest(x: number, y: number, nodes: NodeData[], cameraSystem: CameraSystem): string | number | null {
+        const t = cameraSystem.getWorldTransform();
+        const wx = (x - t.x) / t.scale;
+        const wy = (y - t.y) / t.scale;
+
+        const level = cameraSystem.getCurrentZoomLevelDef();
+        const detail = level.detail;
+        const hitPadding = NODE_HIT_RADII.PADDING;
+
+        for (let i = nodes.length - 1; i >= 0; i--) {
+            const node = nodes[i];
+            if (node._isHidden) continue;
+
+            // Calculate parallax offset for hit testing
+            const parallaxOffset = this.calculateParallaxOffset(node, cameraSystem);
+            const nodeX = node.x + parallaxOffset.x;
+            const nodeY = node.y + parallaxOffset.y;
+
+            const dx = wx - nodeX;
+            const dy = wy - nodeY;
+
+            if (detail <= 3) {
+                const baseRadius = detail === 1 ? NODE_HIT_RADII.HEAT : (detail === 2 ? NODE_HIT_RADII.DOTS : NODE_HIT_RADII.BADGES);
+                const radius = baseRadius + hitPadding;
+                if (dx * dx + dy * dy <= radius * radius) return node.id;
+            } else {
+                const dim = detail === 4 ? CARD_DIMENSIONS.MINI : CARD_DIMENSIONS.FULL;
+                const s = detail === 4 ? this.cardScale.mini : this.cardScale.full;
+                const hw = (dim.w * s) / 2 + hitPadding;
+                const hh = (dim.h * s) / 2 + hitPadding;
+                if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) return node.id;
+            }
+        }
+        return null;
+    }
 }
 ```
 
@@ -3183,49 +3231,12 @@ export class GraphEngine {
     }
 
     hitTestNode(x: number, y: number): string | number | null {
-        // Delegate to RenderSystem's sprites via basic hit logic or pass to RenderSystem if complex
-        // For now, duplicate basic logic here or move hit logic to RenderSystem?
-        // Let's implement hit logic here using camera transform and detail level
-        const t = this.cameraSystem.getWorldTransform();
-        const wx = (x - t.x) / t.scale;
-        const wy = (y - t.y) / t.scale;
-
-        const level = this.cameraSystem.getCurrentZoomLevelDef();
-        const detail = level.detail;
-        const hitPadding = NODE_HIT_RADII.PADDING;
-        const scale = useGraphStore.getState().cardScale;
-
-        for (let i = this.graphData.nodes.length - 1; i >= 0; i--) {
-            const node = this.graphData.nodes[i];
-            if (node._isHidden) continue;
-
-            // Calculate parallax offset for hit testing
-            const parallaxOffset = this.renderSystem.calculateParallaxOffset(node, this.cameraSystem);
-            const nodeX = node.x + parallaxOffset.x;
-            const nodeY = node.y + parallaxOffset.y;
-
-            const dx = wx - nodeX;
-            const dy = wy - nodeY;
-
-            let isHit = false;
-            if (detail <= 3) {
-                const baseRadius = detail === 1 ? NODE_HIT_RADII.HEAT : (detail === 2 ? NODE_HIT_RADII.DOTS : NODE_HIT_RADII.BADGES);
-                const radius = baseRadius + hitPadding;
-                if (dx * dx + dy * dy <= radius * radius) isHit = true;
-            } else if (detail === 4) {
-                const { w, h } = CARD_DIMENSIONS.MINI;
-                const hw = (w * scale.mini) / 2 + hitPadding;
-                const hh = (h * scale.mini) / 2 + hitPadding;
-                if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) isHit = true;
-            } else {
-                const { w, h } = CARD_DIMENSIONS.FULL;
-                const hw = (w * scale.full) / 2 + hitPadding;
-                const hh = (h * scale.full) / 2 + hitPadding;
-                if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) isHit = true;
-            }
-            if (isHit) return node.id;
-        }
-        return null;
+        return this.renderSystem.hitTest(
+            x,
+            y,
+            this.graphData.nodes,
+            this.cameraSystem
+        );
     }
 
     handleStoreSelectionChange(nodeId: string | number | null) {

@@ -19,6 +19,30 @@ export class ParallaxSystem extends BaseSystem {
         super(bus);
     }
 
+    /**
+     * Centralized utility to calculate parallax offset from world coordinates.
+     * Handles the World -> Screen -> NDC pipeline.
+     */
+    getWorldOffset(
+        worldX: number,
+        worldY: number,
+        zDepth: number,
+        cameraTransform: { x: number, y: number, scale: number },
+        screen: { width: number, height: number }
+    ): { x: number, y: number } {
+        if (!this.config.enabled) return { x: 0, y: 0 };
+
+        // World to Screen
+        const sx = worldX * cameraTransform.scale + cameraTransform.x;
+        const sy = worldY * cameraTransform.scale + cameraTransform.y;
+
+        // Screen to NDC (-1 to 1)
+        const distX = (sx - screen.width / 2) / (screen.width / 2);
+        const distY = (sy - screen.height / 2) / (screen.height / 2);
+
+        return this.getOffset(distX, distY, zDepth);
+    }
+
     updateConfig(config: Partial<ParallaxConfig>) {
         this.config = { ...this.config, ...config };
     }

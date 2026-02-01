@@ -142,15 +142,16 @@ export class AgentRenderer {
 
         const { enabled, agentDepthEnabled } = this.parallaxSystem?.config || { enabled: false, agentDepthEnabled: false };
 
-        // Optimized parallax offset calculation (inline for performance)
+        // Unified parallax offset calculation
         let parallaxOffset = { x: 0, y: 0 };
         if (enabled && agentDepthEnabled && screenCenter && worldScale && this.parallaxSystem) {
-            const zDepth = agent.zDepth;
-            const screenX = agent.x * worldScale;
-            const screenY = agent.y * worldScale;
-            const distX = (screenX - screenCenter.x) / screenCenter.x;
-            const distY = (screenY - screenCenter.y) / screenCenter.y;
-            parallaxOffset = this.parallaxSystem.getOffset(distX, distY, zDepth);
+            parallaxOffset = this.parallaxSystem.getWorldOffset(
+                agent.x, 
+                agent.y, 
+                agent.zDepth, 
+                { x: screenCenter.x, y: screenCenter.y, scale: worldScale }, 
+                { width: screenCenter.x * 2, height: screenCenter.y * 2 }
+            );
         }
 
         // Optimized parallax scale calculation (inline for performance)
@@ -246,15 +247,16 @@ export class AgentRenderer {
                 const isWarping = agent.isEntering || agent.isExiting;
                 const trailLength = agent.trail.length;
 
-                // Calculate parallax offset for the agent (same as in updateVisual)
+                // Unified parallax offset calculation
                 let parallaxOffset = { x: 0, y: 0 };
                 if (this.parallaxSystem?.config.enabled && this.parallaxSystem?.config.agentDepthEnabled && screenCenter && worldScale) {
-                    const zDepth = agent.zDepth ?? this.calculateAgentZDepth(agent);
-                    const screenX = agent.x * worldScale;
-                    const screenY = agent.y * worldScale;
-                    const distX = (screenX - screenCenter.x) / screenCenter.x;
-                    const distY = (screenY - screenCenter.y) / screenCenter.y;
-                    parallaxOffset = this.parallaxSystem.getOffset(distX, distY, zDepth);
+                    parallaxOffset = this.parallaxSystem.getWorldOffset(
+                        agent.x, 
+                        agent.y, 
+                        agent.zDepth ?? this.calculateAgentZDepth(agent),
+                        { x: screenCenter.x, y: screenCenter.y, scale: worldScale }, 
+                        { width: screenCenter.x * 2, height: screenCenter.y * 2 }
+                    );
                 }
 
                 for (let i = 0; i < trailLength - 1; i++) {
