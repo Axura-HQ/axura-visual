@@ -1,6 +1,6 @@
 import React from 'react';
-import { Sliders, X, Cpu, Zap, ChevronRight } from 'lucide-react';
-import { PhysicsConfig, GroupingField, RenderMode } from '../../types';
+import { Sliders, X, Cpu, Zap } from 'lucide-react';
+import { PhysicsConfig, RenderMode } from '../../types';
 import { useGraphStore } from '../../store/graphStore';
 import { VisualPanel } from './inspector/VisualPanel';
 import { AgentPanel } from './inspector/AgentPanel';
@@ -11,12 +11,8 @@ import { PhysicsSlider } from './PhysicsSlider';
 interface GraphInspectorProps {
     isOpen: boolean;
     onClose: () => void;
-    isGroupingEnabled: boolean;
-    toggleGrouping: () => void;
     isTunnelVisionEnabled: boolean;
     toggleTunnelVision: () => void;
-    groupingField: GroupingField;
-    setGroupingField: (field: GroupingField) => void;
     renderMode: RenderMode;
     setRenderMode: (mode: RenderMode) => void;
     physics: PhysicsConfig;
@@ -80,22 +76,6 @@ export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
                     <div className="flex justify-between items-center"><label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Card Scale</label></div>
                     <PhysicsSlider label="Mini Card" value={store.cardScale.mini} min={0.5} max={2.0} step={0.1} onChange={(v) => store.setCardScale({ mini: v })} />
                     <PhysicsSlider label="Full Card" value={store.cardScale.full} min={0.5} max={2.0} step={0.1} onChange={(v) => store.setCardScale({ full: v })} />
-                </div>
-
-                <div className="h-px bg-white/10" />
-
-                <div className="space-y-3">
-                    <div className="flex justify-between items-center">
-                        <label className="text-[10px] uppercase font-bold text-gray-400 tracking-widest">Grouping</label>
-                        <div className={`w-8 h-4 rounded-full p-0.5 cursor-pointer transition-colors ${props.isGroupingEnabled ? 'bg-graph-teal' : 'bg-gray-700'}`} onClick={props.toggleGrouping}><div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${props.isGroupingEnabled ? 'translate-x-4' : 'translate-x-0'}`} /></div>
-                    </div>
-                    {props.isGroupingEnabled && (
-                        <div className="grid grid-cols-2 gap-2">
-                            {(['groupId', 'type', 'status', 'priority'] as GroupingField[]).map(field => (
-                                <button key={field} onClick={() => props.setGroupingField(field)} className={`px-3 py-2.5 rounded-lg border text-[10px] uppercase tracking-wide transition-all text-left flex items-center justify-between ${props.groupingField === field ? 'bg-graph-teal/10 border-graph-teal/50 text-graph-teal' : 'bg-black/20 border-white/5 text-gray-400 hover:border-white/20'}`}><span className="capitalize">{field === 'groupId' ? 'Default' : field}</span>{props.groupingField === field && <ChevronRight size={12} />}</button>
-                            ))}
-                        </div>
-                    )}
                 </div>
 
                 <div className="h-px bg-white/10" />

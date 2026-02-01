@@ -1,10 +1,10 @@
 import React from 'react';
 import { useGraphStore } from '../store/graphStore';
-import { Settings } from 'lucide-react';
+import { Settings, Group, Filter } from 'lucide-react';
 import { PhysicsConfig } from '../types';
 import { GraphInspector } from './controls/GraphInspector';
 import { FilterPanel } from './controls/FilterPanel';
-import { Filter } from 'lucide-react';
+import { GroupPanel } from './controls/GroupPanel';
 
 export const GraphControls: React.FC = () => {
     // Global State
@@ -43,7 +43,7 @@ export const GraphControls: React.FC = () => {
         });
     };
 
-    const togglePanel = (panel: 'settings' | 'filters') => {
+    const togglePanel = (panel: 'settings' | 'filters' | 'group') => {
         setActivePanel(activePanel === panel ? 'none' : panel);
     };
 
@@ -82,6 +82,22 @@ export const GraphControls: React.FC = () => {
                 <div className="w-px h-6 bg-white/10 self-center md:w-6 md:h-px" />
 
                 <button
+                    onClick={() => togglePanel('group')}
+                    className={`group relative p-3 rounded-xl transition-all duration-200 flex items-center justify-center
+                        ${activePanel === 'group'
+                            ? 'bg-graph-teal/20 text-graph-teal shadow-[0_0_20px_rgba(56,189,186,0.2)]'
+                            : 'text-gray-400 hover:text-white hover:bg-white/10'
+                        }`}
+                >
+                    <Group size={20} strokeWidth={1.5} />
+                    <div className="hidden md:block absolute left-full ml-4 px-2 py-1 bg-black/80 border border-white/10 rounded text-[10px] uppercase tracking-wider text-white opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
+                        Grouping
+                    </div>
+                </button>
+
+                <div className="w-px h-6 bg-white/10 self-center md:w-6 md:h-px" />
+
+                <button
                     onClick={() => togglePanel('filters')}
                     className={`group relative p-3 rounded-xl transition-all duration-200 flex items-center justify-center
                         ${activePanel === 'filters'
@@ -100,17 +116,22 @@ export const GraphControls: React.FC = () => {
             <GraphInspector
                 isOpen={activePanel === 'settings'}
                 onClose={() => setActivePanel('none')}
-                isGroupingEnabled={isGroupingEnabled}
-                toggleGrouping={toggleGrouping}
                 isTunnelVisionEnabled={isTunnelVisionEnabled}
                 toggleTunnelVision={toggleTunnelVision}
-                groupingField={groupingField}
-                setGroupingField={setGroupingField}
                 renderMode={renderMode}
                 setRenderMode={setRenderMode}
                 physics={physics}
                 handlePhysicsChange={handlePhysicsChange}
                 resetPhysics={resetPhysics}
+            />
+
+            <GroupPanel
+                isOpen={activePanel === 'group'}
+                onClose={() => setActivePanel('none')}
+                isGroupingEnabled={isGroupingEnabled}
+                toggleGrouping={toggleGrouping}
+                groupingField={groupingField}
+                setGroupingField={setGroupingField}
             />
 
             <FilterPanel

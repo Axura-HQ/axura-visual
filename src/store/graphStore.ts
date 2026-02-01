@@ -34,8 +34,8 @@ interface GraphState {
   toggleTunnelVision: () => void;
   renderMode: import('../types').RenderMode;
   setRenderMode: (mode: import('../types').RenderMode) => void;
-  activePanel: 'none' | 'settings' | 'filters';
-  setActivePanel: (panel: 'none' | 'settings' | 'filters') => void;
+    activePanel: 'none' | 'settings' | 'filters' | 'group';
+    setActivePanel: (panel: 'none' | 'settings' | 'filters' | 'group') => void;
 
   // Physics & Advanced Controls
   physicsConfig: PhysicsConfig;
