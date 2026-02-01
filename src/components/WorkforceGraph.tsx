@@ -144,8 +144,14 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
             currentNodes.forEach((node, index) => {
                 const refs = nodeRefsMap.current.get(node.id);
                 if (refs && (refs.mini || refs.full)) {
-                    // Base position
-                    const baseTransform = `translate(${node.x}px, ${node.y}px)`;
+                    // Calculate parallax offset for 3D effect
+                    const parallaxOffset = engine.renderSystem.calculateParallaxOffset(node, engine.cameraSystem);
+                    const parallaxScale = engine.renderSystem.calculateParallaxScale(node);
+
+                    // Base position with parallax offset
+                    const baseX = node.x + parallaxOffset.x;
+                    const baseY = node.y + parallaxOffset.y;
+                    const baseTransform = `translate(${baseX}px, ${baseY}px)`;
 
                     let opacity = '0.15';
                     // Base visibility logic: Highlight connected nodes, dim others
@@ -153,11 +159,11 @@ export const WorkforceGraph: React.FC<WorkforceGraphProps> = ({ data, className,
                     opacity = isFocused ? '1' : '0.2'; // Slightly brighter dim to allow vignette to do the work
 
                     if (refs.mini) {
-                        refs.mini.style.transform = `${baseTransform} scale(${miniScale})`;
+                        refs.mini.style.transform = `${baseTransform} scale(${miniScale * parallaxScale})`;
                         refs.mini.style.opacity = opacity;
                     }
                     if (refs.full) {
-                        refs.full.style.transform = `${baseTransform} scale(${fullScale})`;
+                        refs.full.style.transform = `${baseTransform} scale(${fullScale * parallaxScale})`;
                         refs.full.style.opacity = opacity;
                     }
                 }

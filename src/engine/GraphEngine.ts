@@ -1,6 +1,6 @@
 
 import * as PIXI from 'pixi.js';
-import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef, CardScaleConfig, CameraConfig, AgentConfig } from '../types';
+import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef, CardScaleConfig, CameraConfig, AgentConfig, ParallaxConfig } from '../types';
 import { CARD_DIMENSIONS, NODE_HIT_RADII } from '../utils/constants';
 import { useGraphStore } from '../store/graphStore';
 import { useFilterStore } from '../store/filterStore';
@@ -377,6 +377,13 @@ export class GraphEngine {
         this.backgroundSystem.updateConfig(config);
     }
 
+    updateParallaxConfig(config: ParallaxConfig) {
+        this.renderSystem.setParallaxConfig(config);
+        if (this.agentSystem.agentRenderer) {
+            this.agentSystem.agentRenderer.setParallaxConfig(config);
+        }
+    }
+
     updateFilters(state: FilterState) {
         if (this.isDestroyed) return;
 
@@ -453,8 +460,13 @@ export class GraphEngine {
             const node = this.graphData.nodes[i];
             if (node._isHidden) continue;
 
-            const dx = wx - node.x;
-            const dy = wy - node.y;
+            // Calculate parallax offset for hit testing
+            const parallaxOffset = this.renderSystem.calculateParallaxOffset(node, this.cameraSystem);
+            const nodeX = node.x + parallaxOffset.x;
+            const nodeY = node.y + parallaxOffset.y;
+
+            const dx = wx - nodeX;
+            const dy = wy - nodeY;
 
             let isHit = false;
             if (detail <= 3) {

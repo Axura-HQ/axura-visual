@@ -6,6 +6,7 @@ import { VisualPanel } from './inspector/VisualPanel';
 import { AgentPanel } from './inspector/AgentPanel';
 import { CameraPanel } from './inspector/CameraPanel';
 import { PhysicsPanel } from './inspector/PhysicsPanel';
+import { ParallaxPanel } from './inspector/ParallaxPanel';
 import { PhysicsSlider } from './PhysicsSlider';
 
 interface GraphInspectorProps {
@@ -30,6 +31,8 @@ export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
         setCameraConfig: state.setCameraConfig,
         agentConfig: state.agentConfig,
         setAgentConfig: state.setAgentConfig,
+        parallaxConfig: state.parallaxConfig,
+        setParallaxConfig: state.setParallaxConfig,
         assignRandomTargets: state.assignRandomTargets,
         clearAllTargets: state.clearAllTargets,
         exitRandomAgents: state.exitRandomAgents,
@@ -54,6 +57,7 @@ export const GraphInspector: React.FC<GraphInspectorProps> = (props) => {
 
             <div className="flex-1 overflow-y-auto p-5 space-y-7 custom-scrollbar">
                 <VisualPanel isTunnelVisionEnabled={props.isTunnelVisionEnabled} toggleTunnelVision={props.toggleTunnelVision} backgroundConfig={store.backgroundConfig} setBackgroundConfig={store.setBackgroundConfig} />
+                <ParallaxPanel parallaxConfig={store.parallaxConfig} setParallaxConfig={store.setParallaxConfig} />
                 <AgentPanel {...store} />
 
                 <div className="h-px bg-white/10" />

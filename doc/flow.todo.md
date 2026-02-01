@@ -1,14 +1,38 @@
 ===
 
+add layer feature like in photoshop/canva, so user can sort z-index also can eye for hide/show objects like edges, nodes, agents,etc. put the iconbutton below map 
+
+===
+
+make the control UI more amazing UX cohesive by separating context to icon tabs.. so now no need to far scrolls 
+
+=== DONE
+
 on first initialization load ex: ctrl + R or ctrl + shift R ... everyhting got lag and blank screen then components load laggingly very drop fps. any ideas?
 
 === DONE
 
 should be no any types or unknown types at all in codebase
 
+=== 
+
+single tap/click at focused node on full card detail(react/pixi) LOD, should open ....
+
+===
+
+add amazing holographic legends
+
 ===
 
 lets make the project as bun monorepo in packages/ and apps/web as the consumer .
+
+=== 
+
+each nodes and agents fleet should like having different height toward user camera to be perceived 3D parallax effect, but each nodes should not overlapping each other... so now on panning and zooming, feels so amazing. pay attention to affected things like edges, mini and detail cards etc
+
+=== DONE
+
+move grouping control from setting UI to dedicated like filter, put button above filter button menu, now we have three (setting , group, filter) 
 
 === 
 
@@ -44,7 +68,7 @@ RTS Camera / RTS-style Camera should really follow cursor user intent direction.
 
 replace rectangle minimap with round like Ephemeris YrdVaab game , should also auto big on hover so no need expand button anymore... but for mobile view should stay rectangle
 
----
+--- 
 
 fix minimap
 
@@ -118,11 +142,7 @@ Lets make the codebase DRY targetting state management for less LOC and state in
 
 vignette funnel should really centered at focused node, even on react or pixi card. currently the feature is not stable
 
-=== 
-
-single tap/click at focused node on full card detail(react/pixi) LOD, should open ....
-
-=== 
+===  DONE
 
 overall UI and UX especially UI control and filter feature is so bad and ugly especially at desktop view, but its almost fine on mobile view. I want something modern estetic, awesome while super cohesive. way more better than neo4j... don't forget mobile first architecture...
 oh also every UI parts like not aware of each other position and layering like minimap, zoom control , devtool etc... so sometimes they overlay overlapping each...

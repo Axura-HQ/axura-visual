@@ -16,6 +16,8 @@ export class AgentSystem {
   private logic: AgentLogic;
   private renderer: AgentRenderer;
   
+  public get agentRenderer(): AgentRenderer { return this.renderer; }
+  
   private config = {
     // Defaults matching logic config
     humanRatio: 0.5,
@@ -196,13 +198,17 @@ export class AgentSystem {
         }
     });
 
+    // Get screen center and world scale for parallax calculation
+    const screenCenter = { x: this.app.screen.width / 2, y: this.app.screen.height / 2 };
+    const worldScale = this.container.worldTransform.a;
+
     this.agents.forEach(agent => {
         this.logic.update(agent, delta, this.time, nodes);
         const sprite = this.agentSprites.get(agent.id);
-        if (sprite) this.renderer.updateVisual(agent, sprite, this.time);
+        if (sprite) this.renderer.updateVisual(agent, sprite, this.time, screenCenter, worldScale);
     });
-    this.renderer.renderTrails(this.trailGraphics, this.agents);
-    this.renderer.renderBeams(this.beamGraphics, this.agents, nodes, this.time);
+    this.renderer.renderTrails(this.trailGraphics, this.agents, screenCenter, worldScale);
+    this.renderer.renderBeams(this.beamGraphics, this.agents, nodes, this.time, screenCenter, worldScale);
   }
 
   private exitAgent(agent: AgentData) {
@@ -279,15 +285,23 @@ export class AgentSystem {
     const worldTransform = this.container.worldTransform;
     const worldX = (screenX - worldTransform.tx) / worldTransform.a;
     const worldY = (screenY - worldTransform.ty) / worldTransform.d;
-    
-    // Find the closest agent within hit radius
+
+    // Get screen center and world scale for parallax calculation
+    const screenCenter = { x: this.app.screen.width / 2, y: this.app.screen.height / 2 };
+    const worldScale = worldTransform.a;
+
     const hitRadius = 30; // Slightly larger than visual size for better UX
     let closestAgent: AgentData | null = null;
     let closestDist = Infinity;
     
     for (const agent of this.agents) {
-      const dx = agent.x - worldX;
-      const dy = agent.y - worldY;
+      // Calculate parallax offset for hit testing
+      const parallaxOffset = this.renderer.calculateParallaxOffset(agent, screenCenter, worldScale);
+      const agentX = agent.x + parallaxOffset.x;
+      const agentY = agent.y + parallaxOffset.y;
+
+      const dx = agentX - worldX;
+      const dy = agentY - worldY;
       const dist = Math.sqrt(dx * dx + dy * dy);
       
       if (dist < hitRadius && dist < closestDist) {

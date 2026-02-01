@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField, CardScaleConfig, BackgroundConfig, CameraConfig, AgentConfig } from '../types';
-import { ZOOM_LEVELS, DEFAULT_CAMERA_CONFIG } from '../utils/constants';
+import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField, CardScaleConfig, BackgroundConfig, CameraConfig, AgentConfig, ParallaxConfig } from '../types';
+import { ZOOM_LEVELS, DEFAULT_CAMERA_CONFIG, DEFAULT_PARALLAX_CONFIG } from '../utils/constants';
 import type { GraphEngine } from '../engine/GraphEngine';
 
 interface GraphState {
@@ -58,6 +58,10 @@ interface GraphState {
   // Agent Settings
   agentConfig: AgentConfig;
   setAgentConfig: (config: Partial<AgentConfig>) => void;
+
+  // Parallax Settings
+  parallaxConfig: ParallaxConfig;
+  setParallaxConfig: (config: Partial<ParallaxConfig>) => void;
 
   // Agent Demo Actions
   assignRandomTargets: () => void;
@@ -289,6 +293,13 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   setAgentConfig: (config) => {
     set((state) => ({ agentConfig: { ...state.agentConfig, ...config } }));
     withEngine(get, (e) => e.updateAgentConfig(get().agentConfig));
+  },
+
+  parallaxConfig: DEFAULT_PARALLAX_CONFIG,
+
+  setParallaxConfig: (config) => {
+    set((state) => ({ parallaxConfig: { ...state.parallaxConfig, ...config } }));
+    withEngine(get, (e) => e.updateParallaxConfig(get().parallaxConfig));
   },
 
   // Agent Demo Actions

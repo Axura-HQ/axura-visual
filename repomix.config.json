@@ -12,7 +12,7 @@
     "files": true,
     "removeComments": false,
     "removeEmptyLines": false,
-    "compress": false,
+    "compress": true,
     "topFilesLength": 5,
     "showLineNumbers": false,
     "truncateBase64": false,
@@ -29,24 +29,7 @@
   },
   "include": 
 [
-  "src/types.ts",
-  "src/types/agent.ts",
-  "src/types/filter.ts",
-  "src/engine/FilterEngine.ts",
-  "src/engine/GraphEngine.ts",
-  "src/engine/systems/PhysicsSystem.ts",
-  "src/engine/systems/GroupSystem.ts",
-  "src/engine/systems/InputSystem.ts",
-  "src/engine/systems/CameraSystem.ts",
-  "src/engine/systems/RenderSystem.ts",
-  "src/engine/systems/agent/AgentLogic.ts",
-  "src/engine/systems/agent/AgentRenderer.ts",
-  "src/components/controls/inspector/CameraPanel.tsx",
-  "src/components/controls/inspector/AgentPanel.tsx",
-  "src/components/controls/FilterPanel.tsx",
-  "src/components/controls/GraphInspector.tsx",
-  "src/utils/helpers.ts",
-  "biome.json"
+ 
 ]
 ,
   "ignore": {

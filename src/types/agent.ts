@@ -2,6 +2,7 @@ export interface AgentData {
   id: string;
   x: number;
   y: number;
+  zDepth?: number; // 3D depth for parallax effect (0-1, higher = closer to camera)
   vx: number;
   vy: number;
   type: 'human' | 'ai';

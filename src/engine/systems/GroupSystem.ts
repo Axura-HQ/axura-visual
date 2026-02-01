@@ -13,6 +13,7 @@ export interface ComputedGroup {
     radius: number;
     visible: boolean;
     nodes: NodeData[];
+    zDepth?: number; // 3D depth for parallax effect (0-1, higher = closer to camera)
 }
 
 export class GroupSystem {
@@ -167,5 +168,24 @@ export class GroupSystem {
                 }
             }
         }
+    }
+
+    /**
+     * Calculate z-depth for a group based on its properties
+     * Groups with more nodes or larger radius appear closer to camera
+     */
+    calculateGroupZDepth(group: ComputedGroup): number {
+        // Base depth on node count (more nodes = closer)
+        const nodeCountFactor = Math.min(group.nodes.length / 20, 1) * 0.4;
+        
+        // Base depth on radius (larger groups = closer)
+        const radiusFactor = Math.min(group.radius / 500, 1) * 0.3;
+        
+        // Base depth on distance from center (center groups = closer)
+        const distFromCenter = Math.hypot(group.x, group.y);
+        const centerFactor = Math.max(0, 1 - distFromCenter / 1000) * 0.3;
+        
+        // Combine factors (0-1 range)
+        return Math.min(1, Math.max(0, nodeCountFactor + radiusFactor + centerFactor + 0.2));
     }
 }

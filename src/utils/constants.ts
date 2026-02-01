@@ -71,3 +71,13 @@ export const DEFAULT_CAMERA_CONFIG: import('../types').CameraConfig = {
     invertY: false
   }
 };
+
+export const DEFAULT_PARALLAX_CONFIG: import('../types').ParallaxConfig = {
+  enabled: true,
+  strength: 3.0,              // How much z-depth affects visual position (0-10)
+  scaleStrength: 2.0,         // How much z-depth affects scale (0-10)
+  nodeDepthEnabled: true,     // Enable parallax for nodes
+  agentDepthEnabled: true,    // Enable parallax for agents
+  groupDepthEnabled: true,    // Enable parallax for groups
+  edgeDepthEnabled: true      // Enable parallax for edges
+};

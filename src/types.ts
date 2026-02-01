@@ -5,6 +5,7 @@ export interface NodeData {
   id: number | string;
   x: number;
   y: number;
+  zDepth?: number; // 3D depth for parallax effect (0-1, higher = closer to camera)
   vx?: number;
   vy?: number;
   type: NodeType;
@@ -78,6 +79,16 @@ export interface BackgroundConfig {
   speed: number;
   opacity: number;
   nebulaDensity: number;
+}
+
+export interface ParallaxConfig {
+  enabled: boolean;
+  strength: number; // How much z-depth affects visual position (0-10)
+  scaleStrength: number; // How much z-depth affects scale (0-10)
+  nodeDepthEnabled: boolean; // Enable parallax for nodes
+  agentDepthEnabled: boolean; // Enable parallax for agents
+  groupDepthEnabled: boolean; // Enable parallax for groups
+  edgeDepthEnabled: boolean; // Enable parallax for edges
 }
 
 export interface CameraConfig {

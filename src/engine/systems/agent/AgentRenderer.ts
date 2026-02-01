@@ -1,6 +1,6 @@
 import * as PIXI from 'pixi.js';
 import { AgentData } from '../../../types/agent';
-import { NodeData } from '../../../types';
+import { NodeData, ParallaxConfig } from '../../../types';
 
 export interface AgentRendererConfig {
     colors: {
@@ -29,11 +29,85 @@ export class AgentRenderer {
     private ringPool: PIXI.Graphics[] = [];
     private labelPool: PIXI.Text[] = [];
 
+    // 3D Parallax Configuration
+    private parallaxConfig: ParallaxConfig = {
+        enabled: true,
+        strength: 3.5, // How much z-depth affects visual position (dramatically increased for strong parallax effect)
+        scaleStrength: 2.5, // How much z-depth affects scale (dramatically increased for strong depth perception)
+        nodeDepthEnabled: true,
+        agentDepthEnabled: true,
+        groupDepthEnabled: true,
+        edgeDepthEnabled: true
+    };
+
     constructor(private config: AgentRendererConfig) {}
 
     updateConfig(config: AgentRendererConfig) {
         this.config = config;
     }
+
+    /**
+     * Calculate z-depth for an agent based on its properties
+     * Returns a value between 0 (farthest) and 1 (closest to camera)
+     */
+    private calculateAgentZDepth(agent: AgentData): number {
+        // Base depth from energy (higher energy = closer)
+        let depth = agent.energy * 0.5;
+
+        // Type-based depth adjustment (AI agents appear closer)
+        const typeDepthBonus = agent.type === 'ai' ? 0.2 : 0.1;
+        depth += typeDepthBonus;
+
+        // Size-based depth (larger agents appear closer)
+        depth += (agent.size / 15) * 0.2;
+
+        // Interaction state bonus (hovered/selected agents appear closer)
+        if (agent.isSelected) depth += 0.15;
+        if (agent.isHovered) depth += 0.1;
+
+        // Clamp to 0-1 range
+        return Math.max(0, Math.min(1, depth));
+    }
+
+    /**
+     * Calculate parallax offset for an agent based on its z-depth and screen position
+     * Returns {x, y} offset in world coordinates
+     */
+    public calculateParallaxOffset(agent: AgentData, screenCenter: { x: number; y: number }, worldScale: number): { x: number; y: number } {
+        if (!this.parallaxConfig.enabled || !this.parallaxConfig.agentDepthEnabled) return { x: 0, y: 0 };
+
+        const zDepth = agent.zDepth ?? this.calculateAgentZDepth(agent);
+
+        // Calculate agent's screen position
+        const screenX = agent.x * worldScale + screenCenter.x;
+        const screenY = agent.y * worldScale + screenCenter.y;
+
+        // Distance from center (normalized -1 to 1)
+        const distX = (screenX - screenCenter.x) / screenCenter.x;
+        const distY = (screenY - screenCenter.y) / screenCenter.y;
+
+        // Parallax offset: agents closer to camera (higher zDepth) move more
+        const parallaxX = distX * zDepth * this.parallaxConfig.strength * 80;
+        const parallaxY = distY * zDepth * this.parallaxConfig.strength * 80;
+
+        return { x: parallaxX, y: parallaxY };
+    }
+
+    /**
+     * Set parallax configuration
+     */
+    setParallaxConfig(config: Partial<ParallaxConfig>) {
+        this.parallaxConfig = { ...this.parallaxConfig, ...config };
+    }
+
+    /**
+     * Get current parallax configuration
+     */
+    getParallaxConfig(): ParallaxConfig {
+        return { ...this.parallaxConfig };
+    }
+
+    // Note: calculateParallaxScale method removed - calculations are now inlined in updateVisual for performance
 
     createVisual(agent: AgentData): PIXI.Container {
         const container = new PIXI.Container();
@@ -81,9 +155,37 @@ export class AgentRenderer {
         return container;
     }
 
-    updateVisual(agent: AgentData, sprite: PIXI.Container, time: number) {
+    updateVisual(agent: AgentData, sprite: PIXI.Container, time: number, screenCenter?: { x: number; y: number }, worldScale?: number) {
+        // Calculate and store z-depth if not already set
+        if (agent.zDepth === undefined) {
+            agent.zDepth = this.calculateAgentZDepth(agent);
+        }
+
+        // Optimized parallax offset calculation (inline for performance)
+        let parallaxOffset = { x: 0, y: 0 };
+        if (this.parallaxConfig.enabled && this.parallaxConfig.agentDepthEnabled && screenCenter && worldScale) {
+            const zDepth = agent.zDepth;
+            const screenX = agent.x * worldScale;
+            const screenY = agent.y * worldScale;
+            const distX = (screenX - screenCenter.x) / screenCenter.x;
+            const distY = (screenY - screenCenter.y) / screenCenter.y;
+            parallaxOffset = {
+                x: distX * zDepth * this.parallaxConfig.strength * 100,
+                y: distY * zDepth * this.parallaxConfig.strength * 100
+            };
+        }
+
+        // Optimized parallax scale calculation (inline for performance)
+        const zDepth = agent.zDepth;
+        // Increased scale strength for much stronger depth perception
+        // Clamp to minimum 0.3 to prevent negative scale (mirroring effect)
+        let parallaxScale = 1;
+        if (this.parallaxConfig.enabled && this.parallaxConfig.agentDepthEnabled) {
+            parallaxScale = Math.max(0.3, 1 + (zDepth - 0.5) * this.parallaxConfig.scaleStrength * 4);
+        }
+
         // Calculate base scale with hover/selection effects
-        let targetScale = (agent.isBeaming ? 1.2 : 1) * this.config.sizeMultiplier;
+        let targetScale = (agent.isBeaming ? 1.2 : 1) * this.config.sizeMultiplier * parallaxScale;
         if (agent.isHovered) targetScale *= 1.3;
         if (agent.isSelected) targetScale *= 1.5;
 
@@ -102,8 +204,9 @@ export class AgentRenderer {
             sprite.rotation += (agent.rotation - sprite.rotation) * 0.1;
         }
 
-        sprite.x = agent.x;
-        sprite.y = agent.y;
+        // Apply parallax offset to position
+        sprite.x = agent.x + parallaxOffset.x;
+        sprite.y = agent.y + parallaxOffset.y;
 
         const halo = sprite.getChildByName('halo') as PIXI.Graphics;
         if (halo) {
@@ -156,7 +259,7 @@ export class AgentRenderer {
         }
     }
 
-    renderTrails(graphics: PIXI.Graphics, agents: AgentData[]) {
+    renderTrails(graphics: PIXI.Graphics, agents: AgentData[], screenCenter?: { x: number; y: number }, worldScale?: number) {
         graphics.clear();
         agents.forEach(agent => {
             // Render trails for all states including entrance/exit for comet effect
@@ -165,11 +268,26 @@ export class AgentRenderer {
                 const isWarping = agent.isEntering || agent.isExiting;
                 const trailLength = agent.trail.length;
 
+                // Calculate parallax offset for the agent (same as in updateVisual)
+                let parallaxOffset = { x: 0, y: 0 };
+                if (this.parallaxConfig.enabled && this.parallaxConfig.agentDepthEnabled && screenCenter && worldScale) {
+                    const zDepth = agent.zDepth ?? this.calculateAgentZDepth(agent);
+                    const screenX = agent.x * worldScale;
+                    const screenY = agent.y * worldScale;
+                    const distX = (screenX - screenCenter.x) / screenCenter.x;
+                    const distY = (screenY - screenCenter.y) / screenCenter.y;
+                    parallaxOffset = {
+                        x: distX * zDepth * this.parallaxConfig.strength * 100,
+                        y: distY * zDepth * this.parallaxConfig.strength * 100
+                    };
+                }
+
                 for (let i = 0; i < trailLength - 1; i++) {
                     const t1 = agent.trail[i];
                     const t2 = agent.trail[i + 1];
-                    graphics.moveTo(t1.x, t1.y);
-                    graphics.lineTo(t2.x, t2.y);
+                    // Apply parallax offset to trail positions
+                    graphics.moveTo(t1.x + parallaxOffset.x, t1.y + parallaxOffset.y);
+                    graphics.lineTo(t2.x + parallaxOffset.x, t2.y + parallaxOffset.y);
 
                     // Comet effect: longer, more visible trails during warp
                     const progress = i / trailLength;
@@ -191,7 +309,8 @@ export class AgentRenderer {
                         const t = agent.trail[i];
                         const progress = i / trailLength;
                         const size = 4 * (1 - progress);
-                        graphics.circle(t.x, t.y, size);
+                        // Apply parallax offset to glow positions
+                        graphics.circle(t.x + parallaxOffset.x, t.y + parallaxOffset.y, size);
                         graphics.fill({ color: agent.color, alpha: 0.2 * (1 - progress) });
                     }
                 }
@@ -199,10 +318,10 @@ export class AgentRenderer {
         });
     }
 
-    renderBeams(graphics: PIXI.Graphics, agents: AgentData[], nodes: NodeData[], time: number) {
+    renderBeams(graphics: PIXI.Graphics, agents: AgentData[], nodes: NodeData[], time: number, screenCenter?: { x: number; y: number }, worldScale?: number) {
         graphics.clear();
         if (!this.config.beamEnabled) return;
-        
+
         agents.forEach(agent => {
             if (!agent.isBeaming || !agent.targetNodeId || agent.beamProgress <= 0) return;
             const target = nodes.find(n => n.id === agent.targetNodeId);
@@ -212,20 +331,36 @@ export class AgentRenderer {
             const progress = agent.beamProgress;
             const intensity = agent.beamIntensity;
             const pulse = Math.sin(agent.beamPulsePhase) * 0.3 + 0.7;
-            
-            const endX = agent.x + (target.x - agent.x) * progress;
-            const endY = agent.y + (target.y - agent.y) * progress;
-            const dx = target.x - agent.x;
-            const dy = target.y - agent.y;
+
+            // Calculate parallax offset for agent
+            const agentParallaxOffset = screenCenter && worldScale
+                ? this.calculateParallaxOffset(agent, screenCenter, worldScale)
+                : { x: 0, y: 0 };
+
+            // Calculate parallax offset for target node (using node's z-depth)
+            const targetZDepth = target.zDepth ?? 0.5;
+            const targetParallaxOffset = screenCenter && worldScale
+                ? this.calculateNodeParallaxOffset(target, screenCenter, worldScale, targetZDepth)
+                : { x: 0, y: 0 };
+
+            const agentX = agent.x + agentParallaxOffset.x;
+            const agentY = agent.y + agentParallaxOffset.y;
+            const targetX = target.x + targetParallaxOffset.x;
+            const targetY = target.y + targetParallaxOffset.y;
+
+            const endX = agentX + (targetX - agentX) * progress;
+            const endY = agentY + (targetY - agentY) * progress;
+            const dx = targetX - agentX;
+            const dy = targetY - agentY;
             const dist = Math.sqrt(dx * dx + dy * dy);
 
             // Glow
-            graphics.moveTo(agent.x, agent.y);
+            graphics.moveTo(agentX, agentY);
             graphics.lineTo(endX, endY);
             graphics.stroke({ color, width: this.config.beamWidthBase * 4 * intensity * pulse, alpha: 0.15 * intensity });
-            
+
             // Core
-            graphics.moveTo(agent.x, agent.y);
+            graphics.moveTo(agentX, agentY);
             graphics.lineTo(endX, endY);
             graphics.stroke({ color: this.config.colors.beamCore, width: this.config.beamCoreWidth * intensity * pulse, alpha: intensity });
 
@@ -233,7 +368,7 @@ export class AgentRenderer {
             const count = Math.floor(dist / 50);
             for (let i = 0; i < count; i++) {
                 const t = (i / count + time * 0.002) % 1;
-                graphics.circle(agent.x + dx * t, agent.y + dy * t, (2 + Math.sin(time * 0.01 + i)) * intensity);
+                graphics.circle(agentX + dx * t, agentY + dy * t, (2 + Math.sin(time * 0.01 + i)) * intensity);
                 graphics.fill({ color: this.config.colors.beamCore, alpha: 0.6 * intensity });
             }
 
@@ -241,17 +376,38 @@ export class AgentRenderer {
             if (progress > 0.5) {
                 const ip = (progress - 0.5) * 2;
                 const size = 25 * ip * intensity * pulse;
-                graphics.circle(target.x, target.y, size * 1.5);
+                graphics.circle(targetX, targetY, size * 1.5);
                 graphics.fill({ color, alpha: 0.2 * ip * intensity });
-                
+
                 // Ripples
                 for (let i = 0; i < this.config.impactRippleCount; i++) {
                     const rp = (time * this.config.impactRippleSpeed + i / this.config.impactRippleCount) % 1;
-                    graphics.circle(target.x, target.y, size * (0.5 + rp * 1.5));
+                    graphics.circle(targetX, targetY, size * (0.5 + rp * 1.5));
                     graphics.stroke({ color, width: 2, alpha: (1 - rp) * 0.5 * ip * intensity });
                 }
             }
         });
+    }
+
+    /**
+     * Calculate parallax offset for a node (used by beam rendering)
+     */
+    private calculateNodeParallaxOffset(node: NodeData, screenCenter: { x: number; y: number }, worldScale: number, zDepth: number): { x: number; y: number } {
+        if (!this.parallaxConfig.enabled || !this.parallaxConfig.nodeDepthEnabled) return { x: 0, y: 0 };
+
+        // Calculate node's screen position
+        const screenX = node.x * worldScale + screenCenter.x;
+        const screenY = node.y * worldScale + screenCenter.y;
+
+        // Distance from center (normalized -1 to 1)
+        const distX = (screenX - screenCenter.x) / screenCenter.x;
+        const distY = (screenY - screenCenter.y) / screenCenter.y;
+
+        // Parallax offset: nodes closer to camera (higher zDepth) move more
+        const parallaxX = distX * zDepth * this.parallaxConfig.strength * 80;
+        const parallaxY = distY * zDepth * this.parallaxConfig.strength * 80;
+
+        return { x: parallaxX, y: parallaxY };
     }
 
     private getFromPool<T>(pool: T[], factory: () => T): T {
