@@ -14,6 +14,9 @@ export class CameraSystem {
     trackingNodeId: string | number | null = null;
     trackingBounds: { nodeIds: (string | number)[], edges: any[] } | null = null;
 
+    // Store the zoom level before focusing for restoration on defocus
+    private preFocusZoom: number | null = null;
+
     // GSAP Ticker reference for tracking
     private tickListener: ((time: number, deltaTime: number, frame: number) => void) | null = null;
     private getNodePos: ((id: string | number) => {x: number, y: number} | undefined) | null = null;
@@ -150,6 +153,15 @@ export class CameraSystem {
             // Kill manual pan tweens
             gsap.killTweensOf(this.worldContainer);
             
+            // Store current zoom before focusing (only if not already tracking)
+            if (this.trackingNodeId === null) {
+                this.preFocusZoom = this.currentZoom;
+            }
+            
+            // CINEMATIC ZOOM IN: Slight zoom in (8%) with smooth easing
+            const focusZoom = (this.preFocusZoom || this.currentZoom) * 1.08;
+            this.animateCameraZoom(focusZoom, 0.8, "power3.out");
+            
             this.trackingNodeId = nodeId;
             
             // Start ticker if not running
@@ -158,8 +170,34 @@ export class CameraSystem {
                 gsap.ticker.add(this.tickListener);
             }
         } else {
+            // On defocus: restore to pre-focus zoom level with smooth easing
+            if (this.preFocusZoom !== null) {
+                this.animateCameraZoom(this.preFocusZoom, 0.6, "power3.inOut");
+                this.preFocusZoom = null;
+            }
             this.stopTracking();
         }
+    }
+    
+    /**
+     * Animate camera zoom with specified duration and easing
+     * Creates a smooth, cinematic zoom effect
+     */
+    private animateCameraZoom(targetZoom: number, duration: number, ease: string) {
+        // Stop any existing zoom tweens to avoid conflicts
+        gsap.killTweensOf(this, 'currentZoom');
+        gsap.killTweensOf(this.worldContainer, 'x');
+        gsap.killTweensOf(this.worldContainer, 'y');
+        
+        gsap.to(this, {
+            currentZoom: targetZoom,
+            duration: duration,
+            ease: ease,
+            onUpdate: () => {
+                this.worldContainer.scale.set(this.currentZoom);
+                this.syncZoomLevel();
+            }
+        });
     }
 
     stopTracking() {
