@@ -29,14 +29,17 @@
   },
   "include": 
 [
-  "src/components/controls/GraphInspector.tsx",
-  "src/components/controls/inspector/AgentPanel.tsx",
-  "src/components/controls/inspector/CameraPanel.tsx",
-  "src/components/controls/inspector/ParallaxPanel.tsx",
-  "src/components/controls/inspector/PhysicsPanel.tsx",
-  "src/components/controls/inspector/VisualPanel.tsx",
-  "src/components/GraphControls.tsx",
+  "src/types.ts",
   "src/store/graphStore.ts",
+  "src/engine/GraphEngine.ts",
+  "src/engine/systems/RenderSystem.ts",
+  "src/engine/systems/AgentSystem.ts",
+  "src/engine/systems/BackgroundSystem.ts",
+  "src/components/WorkforceGraph.tsx",
+  "src/components/Minimap.tsx",
+  "src/components/controls/LayerPanel.tsx",
+  "src/components/GraphControls.tsx",
+  "src/utils/constants.ts",
   "src/index.css"
 ]
 ,

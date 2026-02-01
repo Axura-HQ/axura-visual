@@ -2,7 +2,7 @@
 
 add layer feature like in photoshop/canva, so user can sort z-index also can eye for hide/show objects like edges, nodes, agents,etc. put the iconbutton below map 
 
-===
+=== DONE
 
 make the control UI more amazing UX cohesive by separating context to icon tabs.. so now no need to far scrolls 
 

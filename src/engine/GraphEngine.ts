@@ -1,6 +1,6 @@
 
 import * as PIXI from 'pixi.js';
-import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef, CardScaleConfig, CameraConfig, AgentConfig, ParallaxConfig } from '../types';
+import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef, CardScaleConfig, CameraConfig, AgentConfig, ParallaxConfig, GraphLayer } from '../types';
 import { CARD_DIMENSIONS, NODE_HIT_RADII } from '../utils/constants';
 import { useGraphStore } from '../store/graphStore';
 import { useFilterStore } from '../store/filterStore';
@@ -154,8 +154,10 @@ export class GraphEngine {
         // We want agents to be part of the world (move with camera) but ALWAYS on top of nodes.
         // We enable sorting on worldContainer and give agents a high z-index.
         this.worldContainer.sortableChildren = true;
-        this.agentSystem.container.zIndex = 9999; // Very high z-index
         this.worldContainer.addChild(this.agentSystem.container);
+        
+        // Initial Layer Apply
+        this.updateLayerConfig(useGraphStore.getState().layers);
 
         // Ensure overlay is always on top
         this.app.stage.addChild(this.overlayContainer);
@@ -382,6 +384,55 @@ export class GraphEngine {
         if (this.agentSystem.agentRenderer) {
             this.agentSystem.agentRenderer.setParallaxConfig(config);
         }
+    }
+
+    updateLayerConfig(layers: GraphLayer[]) {
+        // Map layer types to their respective containers
+        const containerMap: Record<string, PIXI.Container[]> = {
+            'agents': [this.agentSystem.container],
+            'nodes': [
+                this.renderSystem.nodesContainer, 
+                this.renderSystem.focusedNodesContainer
+            ],
+            'edges': [
+                this.renderSystem.edgesContainer, 
+                this.renderSystem.focusedEdgesContainer
+            ],
+            'groups': [
+                this.renderSystem.groupsContainer, 
+                this.renderSystem.groupLabels
+            ]
+        };
+
+        // Apply z-index and visibility
+        // The array is ordered 0 (Top) to N (Bottom) in the UI usually, 
+        // but standard zIndex is 0 (Bottom) to N (Top). 
+        // If the UI list has index 0 as "Top", we need to reverse the index for zIndex.
+        // Let's assume the UI list is [Top, ..., Bottom].
+        
+        const len = layers.length;
+        
+        layers.forEach((layer, index) => {
+            const containers = containerMap[layer.type];
+            if (!containers) return;
+            
+            // Higher index in array = Lower zIndex (assuming UI list is Top-to-Bottom)
+            // OR Lower index in array = Top (standard Layer panel behavior)
+            const zIndex = (len - 1 - index) * 100;
+
+            containers.forEach((c, i) => {
+                c.zIndex = zIndex + i; // +i ensures sub-containers (like focused nodes) sit slightly above regular
+                c.visible = layer.visible;
+                
+                // Special handling for nodes to manage the hiding state transition properly
+                if (layer.type === 'nodes' && !layer.visible) {
+                    // If we just hid nodes, we might need to reset hover states
+                    useGraphStore.getState().setHoveredNode(null);
+                }
+            });
+        });
+        
+        this.worldContainer.sortChildren();
     }
 
     updateFilters(state: FilterState) {

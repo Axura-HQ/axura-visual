@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField, CardScaleConfig, BackgroundConfig, CameraConfig, AgentConfig, ParallaxConfig } from '../types';
+import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField, CardScaleConfig, BackgroundConfig, CameraConfig, AgentConfig, ParallaxConfig, GraphLayer, LayerType } from '../types';
 import { ZOOM_LEVELS, DEFAULT_CAMERA_CONFIG, DEFAULT_PARALLAX_CONFIG } from '../utils/constants';
 import type { GraphEngine } from '../engine/GraphEngine';
 
@@ -34,8 +34,8 @@ interface GraphState {
   toggleTunnelVision: () => void;
   renderMode: import('../types').RenderMode;
   setRenderMode: (mode: import('../types').RenderMode) => void;
-    activePanel: 'none' | 'settings' | 'filters' | 'group';
-    setActivePanel: (panel: 'none' | 'settings' | 'filters' | 'group') => void;
+    activePanel: 'none' | 'settings' | 'filters' | 'group' | 'layers';
+    setActivePanel: (panel: 'none' | 'settings' | 'filters' | 'group' | 'layers') => void;
 
   // Physics & Advanced Controls
   physicsConfig: PhysicsConfig;
@@ -62,6 +62,11 @@ interface GraphState {
   // Parallax Settings
   parallaxConfig: ParallaxConfig;
   setParallaxConfig: (config: Partial<ParallaxConfig>) => void;
+
+  // Layer Management
+  layers: GraphLayer[];
+  toggleLayer: (type: LayerType) => void;
+  moveLayer: (type: LayerType, direction: 'up' | 'down') => void;
 
   // Agent Demo Actions
   assignRandomTargets: () => void;
@@ -149,6 +154,35 @@ export const useGraphStore = create<GraphState>((set, get) => ({
 
   activePanel: 'none',
   setActivePanel: (panel) => set({ activePanel: panel }),
+
+  layers: [
+    { type: 'agents', label: 'Agents', visible: true },
+    { type: 'nodes', label: 'Nodes', visible: true },
+    { type: 'edges', label: 'Connections', visible: true },
+    { type: 'groups', label: 'Groups', visible: true },
+  ],
+
+  toggleLayer: (type) => {
+    set(state => ({
+      layers: state.layers.map(l => l.type === type ? { ...l, visible: !l.visible } : l)
+    }));
+    withEngine(get, (e) => e.updateLayerConfig(get().layers));
+  },
+
+  moveLayer: (type, direction) => {
+    const state = get();
+    const index = state.layers.findIndex(l => l.type === type);
+    if (index === -1) return;
+    if (direction === 'up' && index === 0) return;
+    if (direction === 'down' && index === state.layers.length - 1) return;
+
+    const newLayers = [...state.layers];
+    const swapIndex = direction === 'up' ? index - 1 : index + 1;
+    [newLayers[index], newLayers[swapIndex]] = [newLayers[swapIndex], newLayers[index]];
+    
+    set({ layers: newLayers });
+    withEngine(get, (e) => e.updateLayerConfig(newLayers));
+  },
 
   physicsConfig: {
     gravity: 0.25,

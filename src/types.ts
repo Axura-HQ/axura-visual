@@ -91,6 +91,14 @@ export interface ParallaxConfig {
   edgeDepthEnabled: boolean; // Enable parallax for edges
 }
 
+export type LayerType = 'agents' | 'nodes' | 'edges' | 'groups';
+
+export interface GraphLayer {
+  type: LayerType;
+  label: string;
+  visible: boolean;
+}
+
 export interface CameraConfig {
   zoomSensitivity: number;
   panMomentum: boolean;

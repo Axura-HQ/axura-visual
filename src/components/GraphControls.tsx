@@ -1,10 +1,11 @@
 import React from 'react';
 import { useGraphStore } from '../store/graphStore';
-import { Settings, Group, Filter } from 'lucide-react';
+import { Settings, Group, Filter, Layers } from 'lucide-react';
 import { PhysicsConfig } from '../types';
 import { GraphInspector } from './controls/GraphInspector';
 import { FilterPanel } from './controls/FilterPanel';
 import { GroupPanel } from './controls/GroupPanel';
+import { LayerPanel } from './controls/LayerPanel';
 
 export const GraphControls: React.FC = () => {
     // Global State
@@ -43,7 +44,7 @@ export const GraphControls: React.FC = () => {
         });
     };
 
-    const togglePanel = (panel: 'settings' | 'filters' | 'group') => {
+    const togglePanel = (panel: 'settings' | 'filters' | 'group' | 'layers') => {
         setActivePanel(activePanel === panel ? 'none' : panel);
     };
 
@@ -110,6 +111,22 @@ export const GraphControls: React.FC = () => {
                         Data Filter
                     </div>
                 </button>
+
+                <div className="w-px h-6 bg-white/10 self-center md:w-6 md:h-px" />
+
+                <button
+                    onClick={() => togglePanel('layers')}
+                    className={`group relative p-3 rounded-xl transition-all duration-200 flex items-center justify-center
+                        ${activePanel === 'layers'
+                            ? 'bg-graph-teal/20 text-graph-teal shadow-[0_0_20px_rgba(56,189,186,0.2)]'
+                            : 'text-gray-400 hover:text-white hover:bg-white/10'
+                        }`}
+                >
+                    <Layers size={20} strokeWidth={1.5} />
+                    <div className="hidden md:block absolute left-full ml-4 px-2 py-1 bg-black/80 border border-white/10 rounded text-[10px] uppercase tracking-wider text-white opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
+                        Layers
+                    </div>
+                </button>
             </div>
 
             {/* Panels Container - z-index 50 (Highest) */}
@@ -136,6 +153,11 @@ export const GraphControls: React.FC = () => {
 
             <FilterPanel
                 isOpen={activePanel === 'filters'}
+                onClose={() => setActivePanel('none')}
+            />
+
+            <LayerPanel 
+                isOpen={activePanel === 'layers'}
                 onClose={() => setActivePanel('none')}
             />
         </>
