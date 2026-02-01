@@ -26,9 +26,9 @@ add amazing holographic legends
 
 lets make the project as bun monorepo in packages/ and apps/web as the consumer .
 
-===
+=== DONE
 
-propose best architectural design pattern for the project
+propose best architectural design pattern for the project without compromising performance or any regression
 
 === DONE
 

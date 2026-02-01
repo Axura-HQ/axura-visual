@@ -17,6 +17,7 @@ import { InputSystem } from './systems/InputSystem';
 import { RenderSystem } from './systems/RenderSystem';
 import { BackgroundSystem } from './systems/BackgroundSystem';
 import { AgentSystem } from './systems/AgentSystem';
+import { ParallaxSystem } from './systems/ParallaxSystem';
 import { FilterEngine } from './FilterEngine';
 import { FilterState } from '../types/filter';
 
@@ -37,6 +38,7 @@ export class GraphEngine {
     inputSystem: InputSystem;
     renderSystem: RenderSystem;
     agentSystem: AgentSystem;
+    parallaxSystem: ParallaxSystem;
     filterEngine: FilterEngine;
 
     // Data & Config
@@ -77,8 +79,9 @@ export class GraphEngine {
         this.groupSystem = new GroupSystem();
         this.physicsSystem = new PhysicsSystem();
         this.backgroundSystem = new BackgroundSystem(this.app);
+        this.parallaxSystem = new ParallaxSystem(this.bus);
         this.cameraSystem = new CameraSystem(this.app, this.worldContainer);
-        this.renderSystem = new RenderSystem(this.app, this.worldContainer, this.overlayContainer, this.bus);
+        this.renderSystem = new RenderSystem(this.app, this.worldContainer, this.overlayContainer, this.bus, this.parallaxSystem);
         this.agentSystem = new AgentSystem(this.app, this.bus);
         this.filterEngine = new FilterEngine();
 
@@ -86,6 +89,10 @@ export class GraphEngine {
         // Init render mode from store
         this.renderSystem.setRenderMode(useGraphStore.getState().renderMode, this.cameraSystem);
         this.agentSystem.updateConfig(state.agentConfig);
+
+        if (this.agentSystem.agentRenderer) {
+            this.agentSystem.agentRenderer.setParallaxSystem(this.parallaxSystem);
+        }
 
         // Input system needs access to hit testing which is now visual
         this.inputSystem = new InputSystem(
@@ -394,10 +401,7 @@ export class GraphEngine {
     }
 
     updateParallaxConfig(config: ParallaxConfig) {
-        this.renderSystem.setParallaxConfig(config);
-        if (this.agentSystem.agentRenderer) {
-            this.agentSystem.agentRenderer.setParallaxConfig(config);
-        }
+        this.parallaxSystem.updateConfig(config);
     }
 
     updateLayerConfig(layers: GraphLayer[]) {
@@ -509,49 +513,12 @@ export class GraphEngine {
     }
 
     hitTestNode(x: number, y: number): string | number | null {
-        // Delegate to RenderSystem's sprites via basic hit logic or pass to RenderSystem if complex
-        // For now, duplicate basic logic here or move hit logic to RenderSystem?
-        // Let's implement hit logic here using camera transform and detail level
-        const t = this.cameraSystem.getWorldTransform();
-        const wx = (x - t.x) / t.scale;
-        const wy = (y - t.y) / t.scale;
-
-        const level = this.cameraSystem.getCurrentZoomLevelDef();
-        const detail = level.detail;
-        const hitPadding = NODE_HIT_RADII.PADDING;
-        const scale = useGraphStore.getState().cardScale;
-
-        for (let i = this.graphData.nodes.length - 1; i >= 0; i--) {
-            const node = this.graphData.nodes[i];
-            if (node._isHidden) continue;
-
-            // Calculate parallax offset for hit testing
-            const parallaxOffset = this.renderSystem.calculateParallaxOffset(node, this.cameraSystem);
-            const nodeX = node.x + parallaxOffset.x;
-            const nodeY = node.y + parallaxOffset.y;
-
-            const dx = wx - nodeX;
-            const dy = wy - nodeY;
-
-            let isHit = false;
-            if (detail <= 3) {
-                const baseRadius = detail === 1 ? NODE_HIT_RADII.HEAT : (detail === 2 ? NODE_HIT_RADII.DOTS : NODE_HIT_RADII.BADGES);
-                const radius = baseRadius + hitPadding;
-                if (dx * dx + dy * dy <= radius * radius) isHit = true;
-            } else if (detail === 4) {
-                const { w, h } = CARD_DIMENSIONS.MINI;
-                const hw = (w * scale.mini) / 2 + hitPadding;
-                const hh = (h * scale.mini) / 2 + hitPadding;
-                if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) isHit = true;
-            } else {
-                const { w, h } = CARD_DIMENSIONS.FULL;
-                const hw = (w * scale.full) / 2 + hitPadding;
-                const hh = (h * scale.full) / 2 + hitPadding;
-                if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) isHit = true;
-            }
-            if (isHit) return node.id;
-        }
-        return null;
+        return this.renderSystem.hitTest(
+            x,
+            y,
+            this.graphData.nodes,
+            this.cameraSystem
+        );
     }
 
     handleStoreSelectionChange(nodeId: string | number | null) {

@@ -29,7 +29,14 @@
   },
   "include": 
 [
-
+  "src/components/controls/LayerPanel.tsx",
+  "src/engine/GraphEngine.ts",
+  "src/engine/core/events.ts",
+  "src/engine/systems/CameraSystem.ts",
+  "src/engine/systems/InputSystem.ts",
+  "src/engine/systems/RenderSystem.ts",
+  "src/engine/systems/agent/AgentRenderer.ts",
+        "src/engine/systems/ParallaxSystem.ts"
 ]
 ,
   "ignore": {

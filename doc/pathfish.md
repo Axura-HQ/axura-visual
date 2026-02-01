@@ -1,0 +1,11 @@
+✔ Written: src/engine/systems/RenderSystem.ts (+7, -2)
+✔ Written: src/engine/systems/agent/AgentRenderer.ts (+2, -2)
+✔ Written: src/engine/systems/InputSystem.ts (+0, -4)
+✔ Written: src/components/controls/LayerPanel.tsx (+0, -1)
+✔ Written: src/engine/systems/agent/AgentRenderer.ts (+22, -51)
+✔ Written: src/engine/systems/render/NodeRenderer.ts (+88, -8)
+✔ Written: src/engine/systems/RenderSystem.ts (+57, -1011)
+✔ Written: src/engine/core/events.ts (+7, -0)
+✔ Written: src/engine/systems/InputSystem.ts (+4, -8)
+✔ Written: src/engine/systems/CameraSystem.ts (+29, -3)
+✔ Written: src/engine/GraphEngine.ts (+1, -1)A

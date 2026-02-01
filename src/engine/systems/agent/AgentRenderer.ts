@@ -1,6 +1,7 @@
 import * as PIXI from 'pixi.js';
 import { AgentData } from '../../../types/agent';
 import { NodeData, ParallaxConfig } from '../../../types';
+import { ParallaxSystem } from '../ParallaxSystem';
 
 export interface AgentRendererConfig {
     colors: {
@@ -29,16 +30,7 @@ export class AgentRenderer {
     private ringPool: PIXI.Graphics[] = [];
     private labelPool: PIXI.Text[] = [];
 
-    // 3D Parallax Configuration
-    private parallaxConfig: ParallaxConfig = {
-        enabled: true,
-        strength: 3.5, // How much z-depth affects visual position (dramatically increased for strong parallax effect)
-        scaleStrength: 2.5, // How much z-depth affects scale (dramatically increased for strong depth perception)
-        nodeDepthEnabled: true,
-        agentDepthEnabled: true,
-        groupDepthEnabled: true,
-        edgeDepthEnabled: true
-    };
+    private parallaxSystem?: ParallaxSystem;
 
     constructor(private config: AgentRendererConfig) {}
 
@@ -74,7 +66,7 @@ export class AgentRenderer {
      * Returns {x, y} offset in world coordinates
      */
     public calculateParallaxOffset(agent: AgentData, screenCenter: { x: number; y: number }, worldScale: number): { x: number; y: number } {
-        if (!this.parallaxConfig.enabled || !this.parallaxConfig.agentDepthEnabled) return { x: 0, y: 0 };
+        if (!this.parallaxSystem?.config.enabled || !this.parallaxSystem?.config.agentDepthEnabled) return { x: 0, y: 0 };
 
         const zDepth = agent.zDepth ?? this.calculateAgentZDepth(agent);
 
@@ -86,28 +78,15 @@ export class AgentRenderer {
         const distX = (screenX - screenCenter.x) / screenCenter.x;
         const distY = (screenY - screenCenter.y) / screenCenter.y;
 
-        // Parallax offset: agents closer to camera (higher zDepth) move more
-        const parallaxX = distX * zDepth * this.parallaxConfig.strength * 80;
-        const parallaxY = distY * zDepth * this.parallaxConfig.strength * 80;
-
-        return { x: parallaxX, y: parallaxY };
+        return this.parallaxSystem.getOffset(distX, distY, zDepth);
     }
 
     /**
-     * Set parallax configuration
+     * Set parallax system
      */
-    setParallaxConfig(config: Partial<ParallaxConfig>) {
-        this.parallaxConfig = { ...this.parallaxConfig, ...config };
+    setParallaxSystem(system: ParallaxSystem) {
+        this.parallaxSystem = system;
     }
-
-    /**
-     * Get current parallax configuration
-     */
-    getParallaxConfig(): ParallaxConfig {
-        return { ...this.parallaxConfig };
-    }
-
-    // Note: calculateParallaxScale method removed - calculations are now inlined in updateVisual for performance
 
     createVisual(agent: AgentData): PIXI.Container {
         const container = new PIXI.Container();
@@ -161,18 +140,17 @@ export class AgentRenderer {
             agent.zDepth = this.calculateAgentZDepth(agent);
         }
 
+        const { enabled, agentDepthEnabled } = this.parallaxSystem?.config || { enabled: false, agentDepthEnabled: false };
+
         // Optimized parallax offset calculation (inline for performance)
         let parallaxOffset = { x: 0, y: 0 };
-        if (this.parallaxConfig.enabled && this.parallaxConfig.agentDepthEnabled && screenCenter && worldScale) {
+        if (enabled && agentDepthEnabled && screenCenter && worldScale && this.parallaxSystem) {
             const zDepth = agent.zDepth;
             const screenX = agent.x * worldScale;
             const screenY = agent.y * worldScale;
             const distX = (screenX - screenCenter.x) / screenCenter.x;
             const distY = (screenY - screenCenter.y) / screenCenter.y;
-            parallaxOffset = {
-                x: distX * zDepth * this.parallaxConfig.strength * 100,
-                y: distY * zDepth * this.parallaxConfig.strength * 100
-            };
+            parallaxOffset = this.parallaxSystem.getOffset(distX, distY, zDepth);
         }
 
         // Optimized parallax scale calculation (inline for performance)
@@ -180,8 +158,8 @@ export class AgentRenderer {
         // Increased scale strength for much stronger depth perception
         // Clamp to minimum 0.3 to prevent negative scale (mirroring effect)
         let parallaxScale = 1;
-        if (this.parallaxConfig.enabled && this.parallaxConfig.agentDepthEnabled) {
-            parallaxScale = Math.max(0.3, 1 + (zDepth - 0.5) * this.parallaxConfig.scaleStrength * 4);
+        if (enabled && agentDepthEnabled && this.parallaxSystem) {
+            parallaxScale = this.parallaxSystem.getScale(zDepth, 4);
         }
 
         // Calculate base scale with hover/selection effects
@@ -270,16 +248,13 @@ export class AgentRenderer {
 
                 // Calculate parallax offset for the agent (same as in updateVisual)
                 let parallaxOffset = { x: 0, y: 0 };
-                if (this.parallaxConfig.enabled && this.parallaxConfig.agentDepthEnabled && screenCenter && worldScale) {
+                if (this.parallaxSystem?.config.enabled && this.parallaxSystem?.config.agentDepthEnabled && screenCenter && worldScale) {
                     const zDepth = agent.zDepth ?? this.calculateAgentZDepth(agent);
                     const screenX = agent.x * worldScale;
                     const screenY = agent.y * worldScale;
                     const distX = (screenX - screenCenter.x) / screenCenter.x;
                     const distY = (screenY - screenCenter.y) / screenCenter.y;
-                    parallaxOffset = {
-                        x: distX * zDepth * this.parallaxConfig.strength * 100,
-                        y: distY * zDepth * this.parallaxConfig.strength * 100
-                    };
+                    parallaxOffset = this.parallaxSystem.getOffset(distX, distY, zDepth);
                 }
 
                 for (let i = 0; i < trailLength - 1; i++) {
@@ -393,7 +368,7 @@ export class AgentRenderer {
      * Calculate parallax offset for a node (used by beam rendering)
      */
     private calculateNodeParallaxOffset(node: NodeData, screenCenter: { x: number; y: number }, worldScale: number, zDepth: number): { x: number; y: number } {
-        if (!this.parallaxConfig.enabled || !this.parallaxConfig.nodeDepthEnabled) return { x: 0, y: 0 };
+        if (!this.parallaxSystem?.config.enabled || !this.parallaxSystem?.config.nodeDepthEnabled) return { x: 0, y: 0 };
 
         // Calculate node's screen position
         const screenX = node.x * worldScale + screenCenter.x;
@@ -403,11 +378,7 @@ export class AgentRenderer {
         const distX = (screenX - screenCenter.x) / screenCenter.x;
         const distY = (screenY - screenCenter.y) / screenCenter.y;
 
-        // Parallax offset: nodes closer to camera (higher zDepth) move more
-        const parallaxX = distX * zDepth * this.parallaxConfig.strength * 80;
-        const parallaxY = distY * zDepth * this.parallaxConfig.strength * 80;
-
-        return { x: parallaxX, y: parallaxY };
+        return this.parallaxSystem.getOffset(distX, distY, zDepth);
     }
 
     private getFromPool<T>(pool: T[], factory: () => T): T {

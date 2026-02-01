@@ -337,6 +337,31 @@ export class CameraSystem {
         return { x: this.worldContainer.x, y: this.worldContainer.y, scale: this.worldContainer.scale.x };
     }
 
+    /**
+     * Converts world coordinates to screen coordinates
+     */
+    worldToScreen(worldX: number, worldY: number): { x: number, y: number } {
+        const scale = this.worldContainer.scale.x;
+        return {
+            x: worldX * scale + this.worldContainer.x,
+            y: worldY * scale + this.worldContainer.y
+        };
+    }
+
+    /**
+     * Converts world coordinates to Normalized Device Coordinates (-1 to 1) relative to screen center.
+     * Used for parallax calculations.
+     */
+    worldToNDC(worldX: number, worldY: number): { x: number, y: number } {
+        const screen = this.worldToScreen(worldX, worldY);
+        const cx = this.app.screen.width / 2;
+        const cy = this.app.screen.height / 2;
+        return {
+            x: (screen.x - cx) / cx,
+            y: (screen.y - cy) / cy
+        };
+    }
+
     isBoundsTrackingActive(): boolean {
         return this.trackingBounds !== null;
     }

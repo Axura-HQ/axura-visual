@@ -5,6 +5,7 @@ import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII } from '../../utils/constants';
 import { lerpColor, getTypeIcon } from '../../utils/helpers';
 import { GroupSystem } from './GroupSystem';
 import { CameraSystem } from './CameraSystem';
+import { ParallaxSystem } from './ParallaxSystem';
 import { createPixiMiniCard } from '../visuals/PixiMiniCard';
 import { createPixiFullCard } from '../visuals/PixiFullCard';
 import { BaseSystem } from '../core/System';
@@ -75,25 +76,18 @@ export class RenderSystem extends BaseSystem {
     private lastRenderMode: RenderMode = 'react';
     private lastCameraSystem: CameraSystem | null = null;
 
-    // 3D Parallax Configuration
-    private parallaxConfig: ParallaxConfig = {
-        enabled: true,
-        strength: 3.0, // How much z-depth affects visual position (dramatically increased for strong parallax effect)
-        scaleStrength: 2.0, // How much z-depth affects scale (dramatically increased for strong depth perception)
-        nodeDepthEnabled: true,
-        agentDepthEnabled: true,
-        groupDepthEnabled: true,
-        edgeDepthEnabled: true
-    };
+    // 3D Parallax System
+    private parallaxSystem: ParallaxSystem;
 
     // Filters
     private blurFilter: PIXI.BlurFilter;
 
-    constructor(app: PIXI.Application, worldContainer: PIXI.Container, overlayContainer: PIXI.Container, bus: SignalBus) {
+    constructor(app: PIXI.Application, worldContainer: PIXI.Container, overlayContainer: PIXI.Container, bus: SignalBus, parallaxSystem: ParallaxSystem) {
         super(bus);
         this.app = app;
         this.worldContainer = worldContainer;
         this.overlayContainer = overlayContainer;
+        this.parallaxSystem = parallaxSystem;
 
         this.groupsContainer = new PIXI.Container();
         this.edgesContainer = new PIXI.Container();
@@ -156,28 +150,12 @@ export class RenderSystem extends BaseSystem {
      * Returns {x, y} offset in world coordinates
      */
     public calculateParallaxOffset(node: NodeData, cameraSystem: CameraSystem): { x: number; y: number } {
-        if (!this.parallaxConfig.enabled || !this.parallaxConfig.nodeDepthEnabled) return { x: 0, y: 0 };
+        if (!this.parallaxSystem.config.enabled || !this.parallaxSystem.config.nodeDepthEnabled) return { x: 0, y: 0 };
 
         const zDepth = node.zDepth ?? this.calculateNodeZDepth(node);
-        const transform = cameraSystem.getWorldTransform();
-
-        // Calculate offset from center of screen
-        const centerX = this.app.screen.width / 2;
-        const centerY = this.app.screen.height / 2;
-
-        // Node's screen position
-        const screenX = node.x * transform.scale + transform.x;
-        const screenY = node.y * transform.scale + transform.y;
-
-        // Distance from center (normalized -1 to 1)
-        const distX = (screenX - centerX) / centerX;
-        const distY = (screenY - centerY) / centerY;
-
-        // Parallax offset: nodes closer to camera (higher zDepth) move more
-        const parallaxX = distX * zDepth * this.parallaxConfig.strength * 100;
-        const parallaxY = distY * zDepth * this.parallaxConfig.strength * 100;
-
-        return { x: parallaxX, y: parallaxY };
+        const ndc = cameraSystem.worldToNDC(node.x, node.y);
+        
+        return this.parallaxSystem.getOffset(ndc.x, ndc.y, zDepth);
     }
 
     /**
@@ -185,25 +163,10 @@ export class RenderSystem extends BaseSystem {
      * Nodes closer to camera appear larger
      */
     public calculateParallaxScale(node: NodeData): number {
-        if (!this.parallaxConfig.enabled || !this.parallaxConfig.nodeDepthEnabled) return 1;
+        if (!this.parallaxSystem.config.enabled || !this.parallaxSystem.config.nodeDepthEnabled) return 1;
 
         const zDepth = node.zDepth ?? this.calculateNodeZDepth(node);
-        // Scale range: 0.7 (farthest) to 1.3 (closest) - increased for stronger depth perception
-        return 1 + (zDepth - 0.5) * this.parallaxConfig.scaleStrength * 4;
-    }
-
-    /**
-     * Set parallax configuration
-     */
-    setParallaxConfig(config: Partial<ParallaxConfig>) {
-        this.parallaxConfig = { ...this.parallaxConfig, ...config };
-    }
-
-    /**
-     * Get current parallax configuration
-     */
-    getParallaxConfig(): ParallaxConfig {
-        return { ...this.parallaxConfig };
+        return this.parallaxSystem.getScale(zDepth, 4);
     }
 
     setNavigationHandler(handler: (targetId: string | number) => void) {
@@ -427,6 +390,8 @@ export class RenderSystem extends BaseSystem {
         const centerY = this.app.screen.height / 2;
         const scale = transform.scale;
 
+        const { enabled, nodeDepthEnabled } = this.parallaxSystem.config;
+
         nodes.forEach((node, i) => {
             if (this.nodeSprites[i]) {
                 const sprite = this.nodeSprites[i];
@@ -441,9 +406,8 @@ export class RenderSystem extends BaseSystem {
                 let parallaxY = 0;
                 let parallaxScale = 1;
 
-                if (this.parallaxConfig.enabled && this.parallaxConfig.nodeDepthEnabled) {
+                if (enabled && nodeDepthEnabled) {
                     // Use group's z-depth for parallax offset if node belongs to a group
-                    // This ensures nodes stay within their group circle during parallax
                     let zDepth = node.zDepth;
                     if (node.groupId && groupSystem) {
                         const group = groupSystem.computedGroups.get(node.groupId);
@@ -452,16 +416,14 @@ export class RenderSystem extends BaseSystem {
                         }
                     }
 
-                    const screenX = node.x * scale + transform.x;
-                    const screenY = node.y * scale + transform.y;
-                    const distX = (screenX - centerX) / centerX;
-                    const distY = (screenY - centerY) / centerY;
-                    parallaxX = distX * zDepth * this.parallaxConfig.strength * 100;
-                    parallaxY = distY * zDepth * this.parallaxConfig.strength * 100;
+                    const ndc = cameraSystem.worldToNDC(node.x, node.y);
+                    const offset = this.parallaxSystem.getOffset(ndc.x, ndc.y, zDepth);
+                    parallaxX = offset.x;
+                    parallaxY = offset.y;
                     
-                    // Use node's own z-depth for scale effect (individual depth perception)
+                    // Use node's own z-depth for scale effect
                     // Clamp to minimum 0.3 to prevent negative scale (mirroring effect)
-                    parallaxScale = Math.max(0.3, 1 + (node.zDepth - 0.5) * this.parallaxConfig.scaleStrength * 2);
+                    parallaxScale = this.parallaxSystem.getScale(node.zDepth, 2);
                 }
 
                 // Apply parallax offset
@@ -747,7 +709,7 @@ export class RenderSystem extends BaseSystem {
             let parallaxY = 0;
             let parallaxScale = 1;
 
-            if (this.parallaxConfig.enabled && this.parallaxConfig.groupDepthEnabled) {
+            if (this.parallaxSystem.config.enabled && this.parallaxSystem.config.groupDepthEnabled) {
                 const zDepth = group.zDepth || 0.5;
                 const screenX = visual.x * scale + transform.x;
                 const screenY = visual.y * scale + transform.y;
@@ -755,13 +717,14 @@ export class RenderSystem extends BaseSystem {
                 const distY = (screenY - centerY) / centerY;
                 
                 // Parallax offset (groups move differently based on depth)
-                parallaxX = distX * zDepth * this.parallaxConfig.strength * 100;
-                parallaxY = distY * zDepth * this.parallaxConfig.strength * 100;
+                const offset = this.parallaxSystem.getOffset(distX, distY, zDepth);
+                parallaxX = offset.x;
+                parallaxY = offset.y;
                 
                 // Parallax scale (closer groups appear larger) - LIMITED to prevent overlapping
                 // Use smaller multiplier (1 instead of 4) to keep groups from overlapping
                 // Clamp to minimum 0.5 to prevent negative scale (mirroring effect)
-                parallaxScale = Math.max(0.5, 1 + (zDepth - 0.5) * this.parallaxConfig.scaleStrength * 1);
+                parallaxScale = this.parallaxSystem.getScale(zDepth, 1);
             }
 
             const r = visual.radius * visual.scale * parallaxScale;
@@ -841,7 +804,7 @@ export class RenderSystem extends BaseSystem {
             let targetY = target.y;
             let avgZDepth = 0.5;
 
-            if (this.parallaxConfig.enabled && this.parallaxConfig.edgeDepthEnabled) {
+            if (this.parallaxSystem.config.enabled && this.parallaxSystem.config.edgeDepthEnabled) {
                 // Use group's z-depth for parallax offset if node belongs to a group
                 // This ensures edges stay consistent with group parallax
                 let sourceZ = source.zDepth ?? this.calculateNodeZDepth(source);
@@ -871,15 +834,13 @@ export class RenderSystem extends BaseSystem {
                 const targetDistX = (targetScreenX - centerX) / centerX;
                 const targetDistY = (targetScreenY - centerY) / centerY;
                 
-                const sourceParallaxX = sourceDistX * sourceZ * this.parallaxConfig.strength * 100;
-                const sourceParallaxY = sourceDistY * sourceZ * this.parallaxConfig.strength * 100;
-                const targetParallaxX = targetDistX * targetZ * this.parallaxConfig.strength * 100;
-                const targetParallaxY = targetDistY * targetZ * this.parallaxConfig.strength * 100;
+                const sourceOffset = this.parallaxSystem.getOffset(sourceDistX, sourceDistY, sourceZ);
+                const targetOffset = this.parallaxSystem.getOffset(targetDistX, targetDistY, targetZ);
 
-                sourceX = source.x + sourceParallaxX;
-                sourceY = source.y + sourceParallaxY;
-                targetX = target.x + targetParallaxX;
-                targetY = target.y + targetParallaxY;
+                sourceX = source.x + sourceOffset.x;
+                sourceY = source.y + sourceOffset.y;
+                targetX = target.x + targetOffset.x;
+                targetY = target.y + targetOffset.y;
 
                 // Calculate average z-depth for edge styling
                 avgZDepth = (sourceZ + targetZ) / 2;
@@ -923,7 +884,7 @@ export class RenderSystem extends BaseSystem {
             let sourceX = source.x;
             let sourceY = source.y;
 
-            if (this.parallaxConfig.enabled && this.parallaxConfig.edgeDepthEnabled) {
+            if (this.parallaxSystem.config.enabled && this.parallaxSystem.config.edgeDepthEnabled) {
                 // Use group's z-depth for parallax offset if node belongs to a group
                 let sourceZ = source.zDepth ?? this.calculateNodeZDepth(source);
                 
@@ -940,11 +901,10 @@ export class RenderSystem extends BaseSystem {
                 const sourceDistX = (sourceScreenX - centerX) / centerX;
                 const sourceDistY = (sourceScreenY - centerY) / centerY;
                 
-                const sourceParallaxX = sourceDistX * sourceZ * this.parallaxConfig.strength * 100;
-                const sourceParallaxY = sourceDistY * sourceZ * this.parallaxConfig.strength * 100;
+                const sourceOffset = this.parallaxSystem.getOffset(sourceDistX, sourceDistY, sourceZ);
 
-                sourceX = source.x + sourceParallaxX;
-                sourceY = source.y + sourceParallaxY;
+                sourceX = source.x + sourceOffset.x;
+                sourceY = source.y + sourceOffset.y;
             }
 
             guide.x = sourceX + Math.cos(angle) * offsetDist;
@@ -1085,5 +1045,44 @@ export class RenderSystem extends BaseSystem {
             }
         }
         return zoom < zoomPoints[0].zoom ? zoomPoints[0].size : zoomPoints[zoomPoints.length - 1].size;
+    }
+
+    /**
+     * Perform a hit test against all nodes, accounting for current camera and parallax
+     */
+    public hitTest(x: number, y: number, nodes: NodeData[], cameraSystem: CameraSystem): string | number | null {
+        const t = cameraSystem.getWorldTransform();
+        const wx = (x - t.x) / t.scale;
+        const wy = (y - t.y) / t.scale;
+
+        const level = cameraSystem.getCurrentZoomLevelDef();
+        const detail = level.detail;
+        const hitPadding = NODE_HIT_RADII.PADDING;
+
+        for (let i = nodes.length - 1; i >= 0; i--) {
+            const node = nodes[i];
+            if (node._isHidden) continue;
+
+            // Calculate parallax offset for hit testing
+            const parallaxOffset = this.calculateParallaxOffset(node, cameraSystem);
+            const nodeX = node.x + parallaxOffset.x;
+            const nodeY = node.y + parallaxOffset.y;
+
+            const dx = wx - nodeX;
+            const dy = wy - nodeY;
+
+            if (detail <= 3) {
+                const baseRadius = detail === 1 ? NODE_HIT_RADII.HEAT : (detail === 2 ? NODE_HIT_RADII.DOTS : NODE_HIT_RADII.BADGES);
+                const radius = baseRadius + hitPadding;
+                if (dx * dx + dy * dy <= radius * radius) return node.id;
+            } else {
+                const dim = detail === 4 ? CARD_DIMENSIONS.MINI : CARD_DIMENSIONS.FULL;
+                const s = detail === 4 ? this.cardScale.mini : this.cardScale.full;
+                const hw = (dim.w * s) / 2 + hitPadding;
+                const hh = (dim.h * s) / 2 + hitPadding;
+                if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) return node.id;
+            }
+        }
+        return null;
     }
 }
