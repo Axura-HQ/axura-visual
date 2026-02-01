@@ -4,8 +4,10 @@ import { NodeData, AgentConfig } from '../../types';
 import { AgentData } from '../../types/agent';
 import { AgentLogic } from './agent/AgentLogic';
 import { AgentRenderer } from './agent/AgentRenderer';
+import { BaseSystem } from '../core/System';
+import { SignalBus } from '../core/SignalBus';
 
-export class AgentSystem {
+export class AgentSystem extends BaseSystem {
   app: PIXI.Application;
   container: PIXI.Container;
   agents: AgentData[] = [];
@@ -38,7 +40,8 @@ export class AgentSystem {
 
   private time = 0;
 
-  constructor(app: PIXI.Application, worldBounds?: { width: number; height: number }) {
+  constructor(app: PIXI.Application, bus: SignalBus, worldBounds?: { width: number; height: number }) {
+    super(bus);
     this.app = app;
     this.container = new PIXI.Container();
     this.container.eventMode = 'none';
@@ -184,7 +187,7 @@ export class AgentSystem {
     }
   }
 
-  update(delta: number, nodes: NodeData[]) {
+  updateAgents(delta: number, nodes: NodeData[]) {
     this.time += delta;
 
     // Check for idle timeout (5 minutes = 300000ms) and auto-exit

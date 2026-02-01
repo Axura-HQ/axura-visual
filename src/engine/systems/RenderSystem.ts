@@ -7,6 +7,8 @@ import { GroupSystem } from './GroupSystem';
 import { CameraSystem } from './CameraSystem';
 import { createPixiMiniCard } from '../visuals/PixiMiniCard';
 import { createPixiFullCard } from '../visuals/PixiFullCard';
+import { BaseSystem } from '../core/System';
+import { SignalBus } from '../core/SignalBus';
 
 // Extended type definitions for PIXI.Container with custom properties
 interface NodeSprite extends PIXI.Container {
@@ -33,7 +35,7 @@ interface GroupVisual {
     _count?: number;
 }
 
-export class RenderSystem {
+export class RenderSystem extends BaseSystem {
     // Containers & Graphics
     app: PIXI.Application;
     worldContainer: PIXI.Container;
@@ -87,7 +89,8 @@ export class RenderSystem {
     // Filters
     private blurFilter: PIXI.BlurFilter;
 
-    constructor(app: PIXI.Application, worldContainer: PIXI.Container, overlayContainer: PIXI.Container) {
+    constructor(app: PIXI.Application, worldContainer: PIXI.Container, overlayContainer: PIXI.Container, bus: SignalBus) {
+        super(bus);
         this.app = app;
         this.worldContainer = worldContainer;
         this.overlayContainer = overlayContainer;

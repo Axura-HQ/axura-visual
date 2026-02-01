@@ -5,6 +5,10 @@ import { CARD_DIMENSIONS, NODE_HIT_RADII } from '../utils/constants';
 import { useGraphStore } from '../store/graphStore';
 import { useFilterStore } from '../store/filterStore';
 
+// Core
+import { SignalBus } from './core/SignalBus';
+import { EVENTS } from './core/events';
+
 // Systems
 import { GroupSystem } from './systems/GroupSystem';
 import { PhysicsSystem } from './systems/PhysicsSystem';
@@ -21,6 +25,9 @@ export class GraphEngine {
     container: HTMLElement;
     worldContainer: PIXI.Container;
     overlayContainer: PIXI.Container;
+    
+    // Core
+    bus: SignalBus;
 
     // Systems
     groupSystem: GroupSystem;
@@ -63,13 +70,16 @@ export class GraphEngine {
         this.isGroupingEnabled = state.isGroupingEnabled;
         this.cameraConfig = state.cameraConfig;
 
+        // Initialize Core
+        this.bus = new SignalBus();
+
         // Initialize Systems
         this.groupSystem = new GroupSystem();
         this.physicsSystem = new PhysicsSystem();
         this.backgroundSystem = new BackgroundSystem(this.app);
         this.cameraSystem = new CameraSystem(this.app, this.worldContainer);
-        this.renderSystem = new RenderSystem(this.app, this.worldContainer, this.overlayContainer);
-        this.agentSystem = new AgentSystem(this.app);
+        this.renderSystem = new RenderSystem(this.app, this.worldContainer, this.overlayContainer, this.bus);
+        this.agentSystem = new AgentSystem(this.app, this.bus);
         this.filterEngine = new FilterEngine();
 
         this.renderSystem.updateCardScale(state.cardScale);
@@ -81,6 +91,7 @@ export class GraphEngine {
         this.inputSystem = new InputSystem(
             this.app,
             this.cameraSystem,
+            this.bus,
             this.hitTestNode.bind(this),
             this.hitTestAgent.bind(this)
         );
@@ -205,7 +216,7 @@ export class GraphEngine {
             // 3. Update Agents (floating fleet)
             // Use deltaMS for smoother animation regardless of FPS
             const delta = this.app.ticker.deltaMS / 16.67; // Normalize to ~60fps
-            this.agentSystem.update(delta, this.graphData.nodes);
+            this.agentSystem.updateAgents(delta, this.graphData.nodes);
 
             // 4. Render
             this.renderSystem.syncSprites(this.graphData.nodes);
@@ -225,6 +236,7 @@ export class GraphEngine {
 
     setData(data: GraphData) {
         this.graphData = data;
+        this.bus.emit(EVENTS.GRAPH.DATA_SET, data);
         this.lastVisibleNodeIds = null; // Reset cache on new data
         this.filterEngine.setData(data);
         this.graphData.nodes.forEach(node => {
@@ -261,7 +273,9 @@ export class GraphEngine {
         this.physicsConfig.gravity = 1.0;
         this.physicsConfig.friction = 0.70;
 
-        for (let i = 0; i < 150; i++) {
+        // Reduced from 150 to 10 to prevent startup lag/freezing.
+        // The rest of the stabilization will happen visually.
+        for (let i = 0; i < 10; i++) {
             this.stepPhysics();
         }
 
@@ -542,6 +556,7 @@ export class GraphEngine {
 
     handleStoreSelectionChange(nodeId: string | number | null) {
         this.cameraSystem.trackNode(nodeId);
+        this.bus.emit(EVENTS.GRAPH.NODE_SELECTED, nodeId);
 
         // Sync Depth Origin to Selection
         // This enables "Focus + Depth" exploration flow
@@ -559,6 +574,7 @@ export class GraphEngine {
     }
 
     handleStoreHoverChange(nodeId: string | number | null) {
+        this.bus.emit(EVENTS.GRAPH.NODE_HOVERED, nodeId);
         this.renderSystem.updateSelectionState(
             useGraphStore.getState().selectedNodeId,
             nodeId,
@@ -587,6 +603,8 @@ export class GraphEngine {
     }
 
     destroy() {
+        this.bus.emit(EVENTS.APP.DESTROY);
+        this.bus.removeAllListeners();
         if (this.unsubscribeFilterStore) {
             this.unsubscribeFilterStore();
         }

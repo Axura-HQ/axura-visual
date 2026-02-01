@@ -3,6 +3,8 @@ import { CameraSystem } from './CameraSystem';
 import { ZOOM_LEVELS, DEFAULT_CAMERA_CONFIG } from '../../utils/constants';
 import { useGraphStore } from '../../store/graphStore';
 import { CameraConfig } from '../../types';
+import { SignalBus } from '../core/SignalBus';
+import { BaseSystem } from '../core/System';
 
 export interface HitTestCallback {
     (x: number, y: number): string | number | null;
@@ -12,7 +14,7 @@ export interface HitTestAgentCallback {
     (x: number, y: number): string | null;
 }
 
-export class InputSystem {
+export class InputSystem extends BaseSystem {
     private app: PIXI.Application;
     private camera: CameraSystem;
     private hitTestNode: HitTestCallback;
@@ -59,7 +61,8 @@ export class InputSystem {
     private pressedKeys = new Set<string>();
     private toggleActive = false;  // For keytoggle mode
 
-    constructor(app: PIXI.Application, camera: CameraSystem, hitTestNode: HitTestCallback, hitTestAgent?: HitTestAgentCallback) {
+    constructor(app: PIXI.Application, camera: CameraSystem, bus: SignalBus, hitTestNode: HitTestCallback, hitTestAgent?: HitTestAgentCallback) {
+        super(bus);
         this.app = app;
         this.camera = camera;
         this.hitTestNode = hitTestNode;

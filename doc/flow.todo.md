@@ -1,4 +1,4 @@
-===
+=== DONE
 
 add layer feature like in photoshop/canva, so user can sort z-index also can eye for hide/show objects like edges, nodes, agents,etc. put the iconbutton below map 
 
@@ -26,7 +26,11 @@ add amazing holographic legends
 
 lets make the project as bun monorepo in packages/ and apps/web as the consumer .
 
-=== 
+===
+
+propose best architectural design pattern for the project
+
+=== DONE
 
 each nodes and agents fleet should like having different height toward user camera to be perceived 3D parallax effect, but each nodes should not overlapping each other... so now on panning and zooming, feels so amazing. pay attention to affected things like edges, mini and detail cards etc
 
