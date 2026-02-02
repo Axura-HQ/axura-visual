@@ -28,7 +28,6 @@ export class AgentRenderer {
     private bodyPool: PIXI.Graphics[] = [];
     private corePool: PIXI.Graphics[] = [];
     private ringPool: PIXI.Graphics[] = [];
-    private labelPool: PIXI.Text[] = [];
 
     private parallaxSystem?: ParallaxSystem;
 
@@ -113,21 +112,6 @@ export class AgentRenderer {
         this.drawRing(ring, agent);
         ring.name = 'ring';
         container.addChild(ring);
-
-        const label = this.getFromPool(this.labelPool, () => new PIXI.Text({
-            text: agent.name,
-            style: {
-                fontFamily: 'Inter, system-ui, sans-serif',
-                fontSize: 10,
-                fill: agent.color,
-                align: 'center'
-            }
-        }));
-        label.anchor.set(0.5, 0);
-        label.y = agent.size + 8;
-        label.alpha = 0;
-        label.name = 'label';
-        container.addChild(label);
 
         container.scale.set(0);
         container.alpha = 0;
@@ -228,13 +212,6 @@ export class AgentRenderer {
             if (agent.isHovered || agent.isSelected) {
                 core.alpha = 1;
             }
-        }
-
-        const label = sprite.getChildByName('label') as PIXI.Text;
-        if (label) {
-            // Show label on hover or selection
-            const targetLabelAlpha = (agent.isHovered || agent.isSelected) ? 1 : 0;
-            label.alpha += (targetLabelAlpha - label.alpha) * 0.2;
         }
     }
 

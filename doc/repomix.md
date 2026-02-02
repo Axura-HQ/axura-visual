@@ -3,351 +3,21 @@
 packages/
   axura-core/
     src/
-      core/
-        System.ts
-      events/
-        events.ts
-        SignalBus.ts
-      filter/
-        FilterEngine.ts
       layout/
         GroupSystem.ts
-      physics/
-        PhysicsSystem.ts
-      utils/
-        constants.ts
-        helpers.ts
-  axura-react/
-    src/
-      store/
-        filterStore.ts
-        graphStore.ts
-      types/
-        agent.ts
-        filter.ts
-        index.ts
   axura-renderer-pixi/
     src/
       engine/
-        core/
-          events.ts
-          SignalBus.ts
-          System.ts
         systems/
-          GroupSystem.ts
-          PhysicsSystem.ts
-        FilterEngine.ts
-      store/
-        filterStore.ts
-        graphStore.ts
-      types/
-        agent.ts
-        filter.ts
-        index.ts
-      utils/
-        constants.ts
-        helpers.ts
-  schema/
-    src/
-      agent.ts
-      filter.ts
-      index.ts
+          agent/
+            AgentRenderer.ts
+          AgentSystem.ts
+          RenderSystem.ts
+        visuals/
+          shared.ts
 ```
 
 # Files
-
-## File: packages/axura-core/src/core/System.ts
-```typescript
-import { SignalBus } from '../events/SignalBus';
-
-export interface ISystem {
-    init?(): void;
-    update?(delta: number, time: number): void;
-    resize?(width: number, height: number): void;
-    destroy?(): void;
-}
-
-export abstract class BaseSystem implements ISystem {
-    protected bus: SignalBus;
-
-    constructor(bus: SignalBus) {
-        this.bus = bus;
-    }
-
-    init(): void {}
-    update(_delta: number, _time: number): void {}
-    resize(_width: number, _height: number): void {}
-    destroy(): void {}
-}
-```
-
-## File: packages/axura-core/src/events/events.ts
-```typescript
-export const EVENTS = {
-    APP: {
-        INIT: 'APP:INIT',
-        RESIZE: 'APP:RESIZE',
-        DESTROY: 'APP:DESTROY',
-        TICK: 'APP:TICK'
-    },
-    GRAPH: {
-        DATA_SET: 'GRAPH:DATA_SET',
-        DATA_UPDATED: 'GRAPH:DATA_UPDATED',
-        NODE_SELECTED: 'GRAPH:NODE_SELECTED',
-        NODE_HOVERED: 'GRAPH:NODE_HOVERED',
-        FILTERS_UPDATED: 'GRAPH:FILTERS_UPDATED'
-    },
-    INPUT: {
-        TAP: 'INPUT:TAP',
-        DRAG_START: 'INPUT:DRAG_START',
-        DRAG_END: 'INPUT:DRAG_END',
-        ZOOM: 'INPUT:ZOOM',
-        PAN: 'INPUT:PAN'
-    },
-    CAMERA: {
-        PAN: 'CAMERA:PAN',
-        ZOOM_SET: 'CAMERA:ZOOM_SET',
-        ZOOM_SCALE: 'CAMERA:ZOOM_SCALE',
-        ZOOM_STEP: 'CAMERA:ZOOM_STEP',
-        MOMENTUM: 'CAMERA:MOMENTUM',
-        STOP_TRACKING: 'CAMERA:STOP_TRACKING'
-    },
-    SYSTEM: {
-        PHYSICS_CONFIG_UPDATE: 'SYSTEM:PHYSICS_CONFIG_UPDATE',
-        RENDER_CONFIG_UPDATE: 'SYSTEM:RENDER_CONFIG_UPDATE',
-        INPUT_CONFIG_UPDATE: 'SYSTEM:INPUT_CONFIG_UPDATE',
-        AGENT_CONFIG_UPDATE: 'SYSTEM:AGENT_CONFIG_UPDATE',
-        BACKGROUND_CONFIG_UPDATE: 'SYSTEM:BACKGROUND_CONFIG_UPDATE'
-    }
-} as const;
-
-export type EventType = typeof EVENTS[keyof typeof EVENTS][keyof typeof EVENTS[keyof typeof EVENTS]];
-```
-
-## File: packages/axura-core/src/events/SignalBus.ts
-```typescript
-type Listener = (...args: unknown[]) => void;
-
-export class SignalBus {
-    private listeners: Map<string, Listener[]> = new Map();
-
-    on(event: string, fn: Listener): this {
-        if (!this.listeners.has(event)) {
-            this.listeners.set(event, []);
-        }
-        this.listeners.get(event)!.push(fn);
-        return this;
-    }
-
-    off(event: string, fn: Listener): this {
-        const list = this.listeners.get(event);
-        if (!list) return this;
-
-        const index = list.indexOf(fn);
-        if (index !== -1) {
-            list.splice(index, 1);
-        }
-        return this;
-    }
-
-    emit(event: string, ...args: unknown[]): boolean {
-        const list = this.listeners.get(event);
-        if (list && list.length > 0) {
-            // Copy list to ensure safety if listeners are removed during emit
-            [...list].forEach(fn => fn(...args));
-            return true;
-        }
-        return false;
-    }
-
-    removeAllListeners(event?: string): this {
-        if (event) {
-            this.listeners.delete(event);
-        } else {
-            this.listeners.clear();
-        }
-        return this;
-    }
-}
-```
-
-## File: packages/axura-core/src/filter/FilterEngine.ts
-```typescript
-import { GraphData, NodeData, FilterState, PropertyFilter } from '@axura/schema';
-
-export class FilterEngine {
-    private data: GraphData | null = null;
-    private nodeIndex: Map<string, NodeData> = new Map();
-
-    constructor() { }
-
-    setData(data: GraphData) {
-        this.data = data;
-        this.nodeIndex.clear();
-        data.nodes.forEach(node => {
-            this.nodeIndex.set(String(node.id), node);
-        });
-    }
-
-    // Main computation method
-    computeVisibleSet(state: FilterState, alwaysVisible?: Set<string | number>): { visibleNodes: Set<string | number>, visibleEdges: Set<string> } {
-        if (!this.data) return { visibleNodes: new Set(), visibleEdges: new Set() };
-
-        const { nodeFilters, composition, relationshipDepth, depthOrigin } = state;
-
-        // Filter out disabled or filters without valid values
-        const activeFilters = nodeFilters.filter(f => f.enabled && this.hasValidValue(f));
-
-        // 1. Apply Node Property Filters
-        let matchedNodes: Set<string | number>;
-
-        if (activeFilters.length === 0) {
-            // If no active filters, start with all nodes
-            matchedNodes = new Set(this.data.nodes.map(n => n.id));
-        } else {
-            matchedNodes = new Set();
-            for (const node of this.data.nodes) {
-                let matches: boolean;
-
-                if (composition === 'AND') {
-                    matches = activeFilters.every(filter => this.evaluateFilter(node, filter));
-                } else {
-                    matches = activeFilters.some(filter => this.evaluateFilter(node, filter));
-                }
-
-                if (matches) {
-                    matchedNodes.add(node.id);
-                }
-            }
-        }
-
-        // 2. Apply Depth Logic (if active)
-        if (relationshipDepth > -1 && depthOrigin !== null) {
-            const reachable = this.computeReachableNodes(depthOrigin, relationshipDepth);
-
-            // Intersection: Node must be in matched property set AND reachable
-            const intersection = new Set<string | number>();
-            for (const id of reachable) {
-                if (matchedNodes.has(id)) {
-                    intersection.add(id);
-                }
-            }
-            matchedNodes = intersection;
-
-            // Always ensure origin is visible
-            matchedNodes.add(depthOrigin);
-        }
-
-        // 3. Apply Always Visible Overrides (e.g. Selected Nodes)
-        if (alwaysVisible && alwaysVisible.size > 0) {
-            for (const id of alwaysVisible) {
-                matchedNodes.add(id);
-            }
-        }
-
-        // 4. Compute Edges that connect visible nodes
-        const visibleEdges = new Set<string>();
-        const visibleNodeIndices = new Set<number>();
-
-        this.data.nodes.forEach((node, index) => {
-            if (matchedNodes.has(node.id)) {
-                visibleNodeIndices.add(index);
-            }
-        });
-
-        this.data.edges.forEach((edge) => {
-            if (visibleNodeIndices.has(edge.source) && visibleNodeIndices.has(edge.target)) {
-                visibleEdges.add(`${edge.source}-${edge.target}`);
-            }
-        });
-
-        return { visibleNodes: matchedNodes, visibleEdges };
-    }
-
-    private evaluateFilter(item: NodeData, filter: PropertyFilter): boolean {
-        const value = item[filter.property as keyof NodeData];
-        const filterVal = filter.value;
-
-        switch (filter.operator) {
-            case 'eq': return value == filterVal;
-            case 'neq': return value != filterVal;
-            case 'contains':
-                return String(value).toLowerCase().includes(String(filterVal).toLowerCase());
-            case 'gt': return Number(value) > Number(filterVal);
-            case 'gte': return Number(value) >= Number(filterVal);
-            case 'lt': return Number(value) < Number(filterVal);
-            case 'lte': return Number(value) <= Number(filterVal);
-            case 'between': {
-                const [min, max] = filterVal as [number, number];
-                return Number(value) >= min && Number(value) <= max;
-            }
-            case 'in':
-                return Array.isArray(filterVal) && (filterVal as (string | number)[]).includes(value as string | number);
-            case 'notIn':
-                return Array.isArray(filterVal) && !(filterVal as (string | number)[]).includes(value as string | number);
-            default: return true;
-        }
-    }
-
-    private hasValidValue(filter: PropertyFilter): boolean {
-        const v = filter.value;
-        if (v === null || v === undefined) return false;
-        if (typeof v === 'string' && v.trim() === '') return false;
-        if (Array.isArray(v) && v.length === 0) return false;
-        return true;
-    }
-
-    private computeReachableNodes(originId: string | number, maxDepth: number): Set<string | number> {
-        if (!this.data) return new Set();
-
-        const reachable = new Set<string | number>();
-        const queue: { id: string | number, depth: number }[] = [{ id: originId, depth: 0 }];
-        const visited = new Set<string | number>();
-
-        // Pre-build adjacency list for BFS
-        const idToIndex = new Map<string | number, number>();
-        const indexToId = new Map<number, string | number>();
-        const adj = new Map<number, number[]>();
-
-        this.data.nodes.forEach((n, i) => {
-            idToIndex.set(n.id, i);
-            indexToId.set(i, n.id);
-            adj.set(i, []);
-        });
-
-        this.data.edges.forEach(e => {
-            adj.get(e.source)?.push(e.target);
-            adj.get(e.target)?.push(e.source);
-        });
-
-        // BFS
-        while (queue.length > 0) {
-            const { id, depth } = queue.shift()!;
-            if (depth > maxDepth) continue;
-
-            if (!visited.has(id)) {
-                visited.add(id);
-                reachable.add(id);
-
-                if (depth < maxDepth) {
-                    const index = idToIndex.get(id);
-                    if (index !== undefined) {
-                        const neighbors = adj.get(index) || [];
-                        for (const nIndex of neighbors) {
-                            const nId = indexToId.get(nIndex);
-                            if (nId !== undefined && !visited.has(nId)) {
-                                queue.push({ id: nId, depth: depth + 1 });
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        return reachable;
-    }
-}
-```
 
 ## File: packages/axura-core/src/layout/GroupSystem.ts
 ```typescript
@@ -544,2062 +214,1908 @@ export class GroupSystem {
 }
 ```
 
-## File: packages/axura-core/src/physics/PhysicsSystem.ts
+## File: packages/axura-renderer-pixi/src/engine/visuals/shared.ts
 ```typescript
-import { GraphData, PhysicsConfig, GroupingField } from '@axura/schema';
-import { GroupSystem } from '../layout/GroupSystem';
+import * as PIXI from 'pixi.js';
 
-export class PhysicsSystem {
+export const TEXT_STYLES = {
+    BASE: { fontFamily: 'Inter, system-ui, sans-serif' },
+    TAG: { fontFamily: 'Inter, system-ui, sans-serif', fontSize: 9, fontWeight: 'bold' as const, letterSpacing: 1 },
+    STATUS: { fontFamily: 'Inter, system-ui, sans-serif', fontSize: 8, fill: 0x6b7280 },
+    NAME_FULL: { fontFamily: 'Inter, system-ui, sans-serif', fontSize: 12, fontWeight: '600' as const, fill: 0xffffff },
+    NAME_MINI: { fontFamily: 'Inter, system-ui, sans-serif', fontSize: 12, fontWeight: '500' as const, fill: 0xffffff },
+    LABEL: { fontFamily: 'Inter, system-ui, sans-serif', fontSize: 9, fill: 0x6b7280 },
+    VALUE: { fontFamily: 'Inter, system-ui, sans-serif', fontSize: 9, fill: 0xffffff, fontWeight: '500' as const },
+    ICON: { fontFamily: 'Inter, system-ui, sans-serif', fontSize: 18 },
+    TYPE_MONO: { fontFamily: 'SF Mono, monospace', fontSize: 9, letterSpacing: 1 }
+};
 
-    applyPhysics(
-        data: GraphData,
-        groupSystem: GroupSystem,
-        config: PhysicsConfig,
-        isGroupingEnabled: boolean,
-        groupingField: GroupingField
-    ) {
-        const { gravity, friction, stiffness } = config;
+export function createCardBg(w: number, h: number, r: number): PIXI.Graphics {
+    const bg = new PIXI.Graphics();
+    bg.roundRect(0, 0, w, h, r);
+    bg.fill({ color: 0x0f1217, alpha: 1 });
+    bg.stroke({ color: 0xffffff, alpha: 0.1, width: 1 });
+    return bg;
+}
 
-        // 1. Apply Edge Springs (Intra-group only)
-        if (isGroupingEnabled) {
-            const springLength = 100;
-            const springStrength = 0.005 * (stiffness || 1);
-
-            for (const edge of data.edges) {
-                const n1 = data.nodes[edge.source];
-                const n2 = data.nodes[edge.target];
-                if (!n1 || !n2) continue;
-                if (n1._isHidden || n2._isHidden) continue;
-
-                const v1 = n1[groupingField];
-                const v2 = n2[groupingField];
-
-                const isValid1 = v1 !== undefined && v1 !== null && v1 !== '' && String(v1) !== 'undefined';
-                const isValid2 = v2 !== undefined && v2 !== null && v2 !== '' && String(v2) !== 'undefined';
-
-                // Only apply edge forces within the same valid group
-                if (isValid1 && isValid2 && String(v1) === String(v2)) {
-                    const dx = n1.x - n2.x;
-                    const dy = n1.y - n2.y;
-                    const dist = Math.sqrt(dx * dx + dy * dy);
-
-                    if (dist === 0) continue;
-
-                    const displacement = dist - springLength;
-                    const force = displacement * springStrength;
-
-                    const fx = (dx / dist) * force;
-                    const fy = (dy / dist) * force;
-
-                    n1.vx = (n1.vx || 0) - fx;
-                    n1.vy = (n1.vy || 0) - fy;
-                    n2.vx = (n2.vx || 0) + fx;
-                    n2.vy = (n2.vy || 0) + fy;
-                }
-            }
-        }
-
-        // 2. Node Forces
-        data.nodes.forEach(node => {
-            const speedSq = (node.vx || 0) ** 2 + (node.vy || 0) ** 2;
-
-            // Sleep check or Filter check
-            if (node.isSleeping || node._isHidden) return;
-
-            // Aggressive sleep threshold
-            if (speedSq < 0.002 && speedSq > 0) {
-                node.isSleeping = true;
-                node.vx = 0;
-                node.vy = 0;
-                return;
-            }
-
-            let fx = 0;
-            let fy = 0;
-
-            let group = null;
-            if (isGroupingEnabled) {
-                const val = node[groupingField];
-                if (val !== undefined && val !== null && val !== '' && String(val) !== 'undefined') {
-                    group = groupSystem.computedGroups.get(String(val));
-                }
-            }
-
-            if (group) {
-                const dx = group.x - node.x;
-                const dy = group.y - node.y;
-                const dist = Math.sqrt(dx * dx + dy * dy);
-
-                // Centripetal: Pull to group center
-                const gForce = gravity * (config.groupingForce ?? 0.2);
-                fx += dx * gForce;
-                fy += dy * gForce;
-
-                // Tangential: Orbital Rotation
-                if (dist > 10) {
-                    const orbitSpeed = 0.003 * (config.orbitSpeed ?? 1);
-                    fx += -dy * orbitSpeed;
-                    fy += dx * orbitSpeed;
-                }
-            } else {
-                // Loose center drift if grouping off OR node is ungrouped
-                fx += -node.x * 0.001;
-                fy += -node.y * 0.001;
-
-                // Repel from all groups if grouping is enabled to keep space clear
-                if (isGroupingEnabled) {
-                    for (const g of groupSystem.computedGroups.values()) {
-                        if (!g.visible) continue;
-                        const dx = node.x - g.x;
-                        const dy = node.y - g.y;
-                        const distSq = dx * dx + dy * dy;
-                        const avoidR = g.radius + 150; // Soft buffer (Increased to prevent visual crowding)
-
-                        if (distSq < avoidR * avoidR) {
-                             const dist = Math.sqrt(distSq);
-                             const force = (avoidR - dist) * 0.05; // Stronger repulsion force
-                             const nx = dist > 0 ? dx / dist : 1;
-                             const ny = dist > 0 ? dy / dist : 0;
-                             fx += nx * force;
-                             fy += ny * force;
-                        }
-                    }
-                }
-            }
-
-            const appliedFriction = isGroupingEnabled ? friction * 0.96 : friction;
-
-            node.vx = (node.vx || 0) * appliedFriction + fx;
-            node.vy = (node.vy || 0) * appliedFriction + fy;
-
-            // Speed Limit
-            const speed = Math.hypot(node.vx, node.vy);
-            const maxSpeed = 15;
-            if (speed > maxSpeed) {
-                node.vx = (node.vx / speed) * maxSpeed;
-                node.vy = (node.vy / speed) * maxSpeed;
-            }
-
-            node.x += node.vx;
-            node.y += node.vy;
-
-            // Hard Group Boundary Constraint
-            if (group) {
-                const dx = node.x - group.x;
-                const dy = node.y - group.y;
-                const distSq = dx * dx + dy * dy;
-                const limitRadius = group.radius;
-
-                if (distSq > limitRadius * limitRadius) {
-                    const angle = Math.atan2(dy, dx);
-                    node.x = group.x + Math.cos(angle) * limitRadius;
-                    node.y = group.y + Math.sin(angle) * limitRadius;
-
-                    const nx = Math.cos(angle);
-                    const ny = Math.sin(angle);
-                    const nodeVX: number = node.vx || 0;
-                    const nodeVY: number = node.vy || 0;
-                    const vRadial: number = nodeVX * nx + nodeVY * ny;
-
-                    if (vRadial > 0) {
-                        node.vx = nodeVX - vRadial * nx;
-                        node.vy = nodeVY - vRadial * ny;
-                    }
-                }
-            } else if (isGroupingEnabled) {
-                // Hard keep-out for ungrouped nodes
-                 for (const g of groupSystem.computedGroups.values()) {
-                    if (!g.visible) continue;
-                    const dx = node.x - g.x;
-                    const dy = node.y - g.y;
-                    const distSq = dx * dx + dy * dy;
-                    const limitR = g.radius + 60; // Hard buffer (Strict visual separation)
-
-                    if (distSq < limitR * limitR) {
-                        const dist = Math.sqrt(distSq);
-                        const penetration = limitR - dist;
-                        const nx = dist > 0 ? dx / dist : 1;
-                        const ny = dist > 0 ? dy / dist : 0;
-
-                        node.x += nx * penetration;
-                        node.y += ny * penetration;
-
-                        const nodeVX: number = node.vx || 0;
-                        const nodeVY: number = node.vy || 0;
-                        const vRadial: number = nodeVX * nx + nodeVY * ny;
-                        if (vRadial < 0) {
-                            node.vx = nodeVX - vRadial * nx;
-                            node.vy = nodeVY - vRadial * ny;
-                        }
-                    }
-                 }
-            }
-        });
+export function createMaskedBar(w: number, h: number, r: number, color: number, isVertical: boolean): PIXI.Container {
+    const container = new PIXI.Container();
+    const bar = new PIXI.Graphics();
+    
+    if (isVertical) {
+        bar.rect(0, 0, 4, h);
+    } else {
+        bar.rect(0, 0, w, 4);
     }
+    bar.fill({ color });
 
-    resolveCollisions(data: GraphData, config: PhysicsConfig) {
-        const r = config.collisionRadius;
-        const nodes = data.nodes;
-        const gridSize = r * 2;
-        const iterations = 3;
-
-        for (let iter = 0; iter < iterations; iter++) {
-            const grid = new Map<string, number[]>();
-
-            for (let i = 0; i < nodes.length; i++) {
-                const node = nodes[i];
-                if (node.isSleeping || node._isHidden) continue;
-
-                const key = `${Math.floor(node.x / gridSize)},${Math.floor(node.y / gridSize)}`;
-                if (!grid.has(key)) grid.set(key, []);
-                grid.get(key)!.push(i);
-            }
-
-            const repulsionForce = config.repulsion;
-
-            for (let i = 0; i < nodes.length; i++) {
-                const n1 = nodes[i];
-                if (n1.isSleeping || n1._isHidden) continue;
-
-                const gx = Math.floor(n1.x / gridSize);
-                const gy = Math.floor(n1.y / gridSize);
-
-                for (let x = -1; x <= 1; x++) {
-                    for (let y = -1; y <= 1; y++) {
-                        const key = `${gx + x},${gy + y}`;
-                        const cell = grid.get(key);
-                        if (!cell) continue;
-
-                        for (const j of cell) {
-                            if (i === j) continue;
-                            const n2 = nodes[j];
-
-                            const dx = n1.x - n2.x;
-                            const dy = n1.y - n2.y;
-                            const distSq = dx * dx + dy * dy;
-                            const minDist = r * 2;
-
-                            if (distSq > 0 && distSq < minDist * minDist) {
-                                const dist = Math.sqrt(distSq);
-                                const overlap = minDist - dist;
-                                const nx = dx / dist;
-                                const ny = dy / dist;
-
-                                const move = overlap * 0.5 * repulsionForce;
-                                n1.x += nx * move;
-                                n1.y += ny * move;
-                                n2.x -= nx * move;
-                                n2.y -= ny * move;
-
-                                n1.vx = (n1.vx || 0) + nx * move * 0.1;
-                                n1.vy = (n1.vy || 0) + ny * move * 0.1;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    const mask = new PIXI.Graphics();
+    mask.roundRect(0, 0, w, h, r);
+    mask.fill(0xffffff);
+    
+    bar.mask = mask;
+    container.addChild(mask);
+    container.addChild(bar);
+    
+    return container;
 }
 ```
 
-## File: packages/axura-core/src/utils/constants.ts
+## File: packages/axura-renderer-pixi/src/engine/systems/agent/AgentRenderer.ts
 ```typescript
-export const COLORS = {
-  bg: 0x0a0c0f,
-  bgLight: 0x1e293b,
+import * as PIXI from 'pixi.js';
+import { AgentData } from '../../../types/agent';
+import { NodeData } from '../../../types';
+import { ParallaxSystem } from '@axura/core';
 
-  // Node type colors
-  project: 0x38bdba,    // Teal
-  task: 0xf59e42,       // Amber
-  person: 0xa78bfa,     // Purple
-  milestone: 0x34d399,  // Green
-  blocker: 0xef4444,    // Red
-
-  // UI colors
-  edge: 0x2a3441,
-  edgeActive: 0x38bdba,
-  guide: 0xffffff,
-  text: 0xe8f4f3,
-  textMuted: 0x6b7280,
-
-  // Heat map gradient
-  heatLow: 0x1e3a5f,
-  heatMid: 0x38bdba,
-  heatHigh: 0xf59e42
-};
-
-export const NEBULA_COLORS = {
-  void: 0x050505,       // Deepest background
-  dust: 0x1e293b,       // Subtle particulate
-  nebulaPrimary: 0x312e81, // Deep Indigo
-  nebulaSecondary: 0x115e59 // Deep Teal
-};
-
-export const CARD_DIMENSIONS = {
-  MINI: { w: 140, h: 48, r: 8 },
-  FULL: { w: 200, h: 100, r: 8 }
-};
-
-export const NODE_HIT_RADII = {
-  HEAT: 15,
-  DOTS: 25,
-  BADGES: 28,
-  PADDING: 15
-};
-
-import type { ZoomLevelDef } from '@axura/schema';
-
-export interface ZoomLevelDefTyped extends ZoomLevelDef {}
-
-export const ZOOM_LEVELS: Record<string, ZoomLevelDefTyped> = {
-  // Adjusted zoom thresholds to allow seeing stable clusters before details pop in
-  HEAT: { min: 0.05, max: 0.2, name: 'HEAT MAP', detail: 1 },
-  DOTS: { min: 0.2, max: 0.4, name: 'CLUSTERS', detail: 2 },
-  BADGES: { min: 0.4, max: 0.8, name: 'BADGES', detail: 3 },
-  CARDS_MINI: { min: 0.8, max: 1.5, name: 'MINI CARDS', detail: 4 },
-  CARDS_FULL: { min: 1.5, max: 5.0, name: 'FULL DETAILS', detail: 5 }
-};
-
-export const DEFAULT_CAMERA_CONFIG: import('@axura/schema').CameraConfig = {
-  zoomSensitivity: 0.15,
-  panMomentum: true,
-  panFriction: 0.88,
-  panning: {
-    enabled: true,
-    mode: 'cursor',           // Defaulting to the requested "Cursor/Touchpad" feel
-    activeMode: 'always',     // 'always', 'keyhold', 'keytoggle'
-    activationKey: 'Control', // 'Control', 'Shift', 'Alt', 'Space', 'Meta'
-    speed: 12,                // Maximum pan speed
-    minSpeed: 1,              // Minimum pan speed (for fine control)
-    zoneSize: 100,            // Pixel distance for Edge mode
-    deadzone: 0.15,           // 15% center deadzone for cursor mode
-    smoothing: 0.08,          // Low value = high momentum/smoothness (0.01 - 0.5)
-    speedCurve: 2.5,          // Exponential curve for precision control (1.0 - 5.0)
-    edgePower: 2,             // Easing power for edge panning (1.0 - 4.0)
-    cursorResponse: 'exponential', // Response curve: 'linear', 'exponential', 'sigmoid'
-    invertX: false,
-    invertY: false
-  }
-};
-
-export const DEFAULT_PARALLAX_CONFIG: import('@axura/schema').ParallaxConfig = {
-  enabled: true,
-  strength: 3.0,              // How much z-depth affects visual position (0-10)
-  scaleStrength: 2.0,         // How much z-depth affects scale (0-10)
-  nodeDepthEnabled: true,     // Enable parallax for nodes
-  agentDepthEnabled: true,    // Enable parallax for agents
-  groupDepthEnabled: true,    // Enable parallax for groups
-  edgeDepthEnabled: true      // Enable parallax for edges
-};
-```
-
-## File: packages/axura-core/src/utils/helpers.ts
-```typescript
-import { COLORS } from './constants';
-import { NodeData } from '@axura/schema';
-
-export function getTypeIcon(type: string): string {
-    const icons: Record<string, string> = {
-        project: '◆',
-        task: '▣',
-        person: '●',
-        milestone: '★',
-        blocker: '⚠'
+export interface AgentRendererConfig {
+    colors: {
+        human: number;
+        ai: number;
+        beamHuman: number;
+        beamAI: number;
+        beamCore: number;
+        impactGlow: number;
     };
-    return icons[type] || '●';
+    sizeMultiplier: number;
+    entranceDuration: number;
+    exitDuration: number;
+    beamEnabled: boolean;
+    beamWidthBase: number;
+    beamCoreWidth: number;
+    impactRippleCount: number;
+    impactRippleSpeed: number;
 }
 
-export function truncate(str: string, len: number): string {
-    return str.length > len ? str.slice(0, len) + '…' : str;
-}
+export class AgentRenderer {
+    // Pools
+    private haloPool: PIXI.Graphics[] = [];
+    private bodyPool: PIXI.Graphics[] = [];
+    private corePool: PIXI.Graphics[] = [];
+    private ringPool: PIXI.Graphics[] = [];
+    private labelPool: PIXI.Text[] = [];
 
-export function lerpColor(c1: number, c2: number, t: number): number {
-    const r1 = (c1 >> 16) & 0xff;
-    const g1 = (c1 >> 8) & 0xff;
-    const b1 = c1 & 0xff;
-    const r2 = (c2 >> 16) & 0xff;
-    const g2 = (c2 >> 8) & 0xff;
-    const b2 = c2 & 0xff;
-    const r = Math.round(r1 + (r2 - r1) * t);
-    const g = Math.round(g1 + (g2 - g1) * t);
-    const b = Math.round(b1 + (b2 - b1) * t);
-    return (r << 16) | (g << 8) | b;
-}
+    private parallaxSystem?: ParallaxSystem;
 
-export function getHashColor(str: string, colors: number[] = [COLORS.project, COLORS.task, COLORS.person, COLORS.milestone, COLORS.blocker]): number {
-    let hash = 0;
-    for (let j = 0; j < str.length; j++) hash = str.charCodeAt(j) + ((hash << 5) - hash);
-    return colors[Math.abs(hash) % colors.length];
-}
+    constructor(private config: AgentRendererConfig) {}
 
-// Monotone Chain Convex Hull Algorithm
-export function getConvexHull(points: {x: number, y: number}[]): {x: number, y: number}[] {
-    points.sort((a, b) => a.x === b.x ? a.y - b.y : a.x - b.x);
-
-    const cross = (o: {x: number, y: number}, a: {x: number, y: number}, b: {x: number, y: number}) => {
-        return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-    };
-
-    const lower: {x: number, y: number}[] = [];
-    for (const p of points) {
-        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
-            lower.pop();
-        }
-        lower.push(p);
-    }
-
-    const upper: {x: number, y: number}[] = [];
-    for (let i = points.length - 1; i >= 0; i--) {
-        const p = points[i];
-        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
-            upper.pop();
-        }
-        upper.push(p);
-    }
-
-    upper.pop();
-    lower.pop();
-    return lower.concat(upper);
-}
-
-export function getColorHex(type: string): number {
-    return (COLORS as Record<string, number>)[type] || COLORS.task;
-}
-
-export function getColorString(type: string): string {
-    const hex = getColorHex(type);
-    return `#${hex.toString(16).padStart(6, '0')}`;
-}
-
-export function searchNodes(nodes: NodeData[], query: string): NodeData[] {
-    if (!query || query.length < 2) return [];
-
-    const lowerQuery = query.toLowerCase();
-
-    return nodes
-        .filter(n => {
-            const nameMatch = n.name.toLowerCase().includes(lowerQuery);
-            const typeMatch = n.type.toLowerCase().includes(lowerQuery);
-            return nameMatch || typeMatch;
-        })
-        .sort((a, b) => {
-            // Prioritize Exact Matches or "Starts With"
-            const aName = a.name.toLowerCase();
-            const bName = b.name.toLowerCase();
-            const aStarts = aName.startsWith(lowerQuery);
-            const bStarts = bName.startsWith(lowerQuery);
-
-            if (aStarts && !bStarts) return -1;
-            if (!aStarts && bStarts) return 1;
-            return 0;
-        })
-        .slice(0, 8); // Max 8 results
-}
-```
-
-## File: packages/axura-react/src/store/filterStore.ts
-```typescript
-export * from '@axura/renderer-pixi';
-```
-
-## File: packages/axura-react/src/store/graphStore.ts
-```typescript
-export * from '@axura/renderer-pixi';
-```
-
-## File: packages/axura-react/src/types/agent.ts
-```typescript
-export * from '@axura/renderer-pixi';
-```
-
-## File: packages/axura-react/src/types/filter.ts
-```typescript
-export * from '@axura/renderer-pixi';
-```
-
-## File: packages/axura-react/src/types/index.ts
-```typescript
-export * from '@axura/renderer-pixi';
-```
-
-## File: packages/axura-renderer-pixi/src/engine/core/events.ts
-```typescript
-export const EVENTS = {
-    APP: {
-        INIT: 'APP:INIT',
-        RESIZE: 'APP:RESIZE',
-        DESTROY: 'APP:DESTROY',
-        TICK: 'APP:TICK'
-    },
-    GRAPH: {
-        DATA_SET: 'GRAPH:DATA_SET',
-        DATA_UPDATED: 'GRAPH:DATA_UPDATED',
-        NODE_SELECTED: 'GRAPH:NODE_SELECTED',
-        NODE_HOVERED: 'GRAPH:NODE_HOVERED',
-        FILTERS_UPDATED: 'GRAPH:FILTERS_UPDATED'
-    },
-    INPUT: {
-        TAP: 'INPUT:TAP',
-        DRAG_START: 'INPUT:DRAG_START',
-        DRAG_END: 'INPUT:DRAG_END',
-        ZOOM: 'INPUT:ZOOM',
-        PAN: 'INPUT:PAN'
-    },
-    CAMERA: {
-        PAN: 'CAMERA:PAN',
-        ZOOM_SET: 'CAMERA:ZOOM_SET',
-        ZOOM_SCALE: 'CAMERA:ZOOM_SCALE',
-        ZOOM_STEP: 'CAMERA:ZOOM_STEP',
-        MOMENTUM: 'CAMERA:MOMENTUM',
-        STOP_TRACKING: 'CAMERA:STOP_TRACKING'
-    },
-    SYSTEM: {
-        PHYSICS_CONFIG_UPDATE: 'SYSTEM:PHYSICS_CONFIG_UPDATE',
-        RENDER_CONFIG_UPDATE: 'SYSTEM:RENDER_CONFIG_UPDATE',
-        INPUT_CONFIG_UPDATE: 'SYSTEM:INPUT_CONFIG_UPDATE',
-        AGENT_CONFIG_UPDATE: 'SYSTEM:AGENT_CONFIG_UPDATE',
-        BACKGROUND_CONFIG_UPDATE: 'SYSTEM:BACKGROUND_CONFIG_UPDATE'
-    }
-} as const;
-
-export type EventType = typeof EVENTS[keyof typeof EVENTS][keyof typeof EVENTS[keyof typeof EVENTS]];
-```
-
-## File: packages/axura-renderer-pixi/src/engine/core/SignalBus.ts
-```typescript
-type Listener = (...args: unknown[]) => void;
-
-export class SignalBus {
-    private listeners: Map<string, Listener[]> = new Map();
-
-    on(event: string, fn: Listener): this {
-        if (!this.listeners.has(event)) {
-            this.listeners.set(event, []);
-        }
-        this.listeners.get(event)!.push(fn);
-        return this;
-    }
-
-    off(event: string, fn: Listener): this {
-        const list = this.listeners.get(event);
-        if (!list) return this;
-        
-        const index = list.indexOf(fn);
-        if (index !== -1) {
-            list.splice(index, 1);
-        }
-        return this;
-    }
-
-    emit(event: string, ...args: unknown[]): boolean {
-        const list = this.listeners.get(event);
-        if (list && list.length > 0) {
-            // Copy list to ensure safety if listeners are removed during emit
-            [...list].forEach(fn => fn(...args));
-            return true;
-        }
-        return false;
-    }
-
-    removeAllListeners(event?: string): this {
-        if (event) {
-            this.listeners.delete(event);
-        } else {
-            this.listeners.clear();
-        }
-        return this;
-    }
-}
-```
-
-## File: packages/axura-renderer-pixi/src/engine/core/System.ts
-```typescript
-import { SignalBus } from './SignalBus';
-
-export interface ISystem {
-    init?(): void;
-    update?(delta: number, time: number): void;
-    resize?(width: number, height: number): void;
-    destroy?(): void;
-}
-
-export abstract class BaseSystem implements ISystem {
-    protected bus: SignalBus;
-
-    constructor(bus: SignalBus) {
-        this.bus = bus;
-    }
-
-    init(): void {}
-    update(_delta: number, _time: number): void {}
-    resize(_width: number, _height: number): void {}
-    destroy(): void {}
-}
-```
-
-## File: packages/axura-renderer-pixi/src/engine/systems/GroupSystem.ts
-```typescript
-import { GraphData, NodeData, PhysicsConfig, GroupingField } from '../../types';
-import { COLORS } from '../../utils/constants';
-import { getHashColor } from '../../utils/helpers';
-
-export interface ComputedGroup {
-    id: string;
-    label: string;
-    color: number;
-    x: number;
-    y: number;
-    vx: number;
-    vy: number;
-    radius: number;
-    visible: boolean;
-    nodes: NodeData[];
-    zDepth?: number; // 3D depth for parallax effect (0-1, higher = closer to camera)
-}
-
-export class GroupSystem {
-    computedGroups: Map<string, ComputedGroup> = new Map();
-    visualGroupBounds: Map<string, { x: number, y: number, radius: number }> = new Map();
-
-    recomputeGroups(data: GraphData, groupingField: GroupingField, isGroupingEnabled: boolean, collisionRadius: number) {
-        this.computedGroups.clear();
-        this.visualGroupBounds.clear();
-
-        if (!isGroupingEnabled) return;
-
-        // 1. Determine all potential groups from the full dataset (ignoring visibility)
-        // This ensures the macro-layout (circle slots) remains stable during filtering
-        const allKeys = new Set<string>();
-        data.nodes.forEach(node => {
-            const val = node[groupingField];
-            if (val === undefined || val === null || val === '' || String(val) === 'undefined') return;
-            allKeys.add(String(val));
-        });
-        const sortedKeys = Array.from(allKeys).sort();
-
-        // 2. Group *visible* nodes by the selected field
-        const tempGroups = new Map<string, NodeData[]>();
-        sortedKeys.forEach(k => tempGroups.set(k, []));
-
-        data.nodes.forEach(node => {
-            if (node._isHidden) return;
-
-            const val = node[groupingField];
-            if (val === undefined || val === null || val === '' || String(val) === 'undefined') return;
-            const key = String(val);
-            
-            tempGroups.get(key)?.push(node);
-        });
-
-        // 3. Calculate Group Centers based on the stable keys
-        const groupCount = sortedKeys.length;
-        // Increased layout radius to ensure non-overlapping groups with large cards
-        const layoutRadius = groupCount > 1 ? Math.max(600, groupCount * 300) : 0;
-
-        sortedKeys.forEach((key, i) => {
-            const nodes = tempGroups.get(key)!;
-
-            // Determine Color
-            let color = COLORS.project;
-            if (groupingField === 'groupId') {
-                const def = data.groups.find(g => g.id === key);
-                if (def) color = def.color;
-            } else if (groupingField === 'type') {
-                color = (COLORS as Record<string, number>)[key] || COLORS.task;
-            } else {
-                color = getHashColor(key);
-            }
-
-            // Calculate Group Position (Circular Layout)
-            const angle = (i / groupCount) * Math.PI * 2;
-            const cx = groupCount === 1 ? 0 : Math.cos(angle) * layoutRadius;
-            const cy = groupCount === 1 ? 0 : Math.sin(angle) * layoutRadius;
-
-            // Use current collision radius to determine group size
-            const nodeRadius = collisionRadius || 80;
-            // Keep a minimal radius for empty groups to maintain the force graph structure
-            // This prevents "collapse" of the slot
-            const requiredRadius = nodes.length > 0 
-                ? Math.max(250, Math.sqrt(nodes.length) * nodeRadius * 1.1) 
-                : 100;
-
-            this.computedGroups.set(key, {
-                id: key,
-                label: key,
-                color,
-                x: cx,
-                y: cy,
-                vx: 0,
-                vy: 0,
-                radius: requiredRadius,
-                visible: nodes.length > 0,
-                nodes
-            });
-        });
-    }
-
-    applyGroupForces(physicsConfig: PhysicsConfig) {
-        const groups = Array.from(this.computedGroups.values());
-        // Stronger center pull (0.005 base), scaled by gravity to allow warmup boost
-        const centerStrength = 0.005 * (physicsConfig.gravity || 1);
-        const spacingPadding = physicsConfig.groupDistance ?? 100;
-
-        // 1. Apply Forces
-        groups.forEach(g1 => {
-            let fx = 0;
-            let fy = 0;
-
-            // Solar Gravity (Attract to World Center 0,0)
-            fx -= g1.x * centerStrength;
-            fy -= g1.y * centerStrength;
-
-            // Gentle Orbital Motion
-            const distFromCenter = Math.hypot(g1.x, g1.y);
-            if (distFromCenter > 50) {
-                const orbitSpeed = 0.0005 * (physicsConfig.gravity || 0.5) * (physicsConfig.orbitSpeed ?? 1);
-                fx += -g1.y * orbitSpeed;
-                fy += g1.x * orbitSpeed;
-            }
-
-            const friction = physicsConfig.friction ?? 0.9;
-            g1.vx = (g1.vx * friction) + fx;
-            g1.vy = (g1.vy * friction) + fy;
-
-            g1.x += g1.vx;
-            g1.y += g1.vy;
-        });
-
-        // 2. Resolve Hard Collisions (Groups never overlap)
-        const iterations = 3;
-        for (let k = 0; k < iterations; k++) {
-            for (let i = 0; i < groups.length; i++) {
-                const g1 = groups[i];
-                for (let j = i + 1; j < groups.length; j++) {
-                    const g2 = groups[j];
-
-                    const dx = g1.x - g2.x;
-                    const dy = g1.y - g2.y;
-                    const distSq = dx * dx + dy * dy;
-                    const dist = Math.sqrt(distSq);
-
-                    const r1 = this.visualGroupBounds.get(g1.id)?.radius || g1.radius;
-                    const r2 = this.visualGroupBounds.get(g2.id)?.radius || g2.radius;
-
-                    const minDist = r1 + r2 + spacingPadding;
-
-                    if (dist < minDist) {
-                        const penetration = minDist - dist;
-                        const nx = dist > 0 ? dx / dist : 1;
-                        const ny = dist > 0 ? dy / dist : 0;
-
-                        const moveFactor = 0.5 * 0.8;
-                        const tx = nx * penetration * moveFactor;
-                        const ty = ny * penetration * moveFactor;
-
-                        g1.x += tx;
-                        g1.y += ty;
-                        g2.x -= tx;
-                        g2.y -= ty;
-
-                        g1.vx *= 0.9;
-                        g1.vy *= 0.9;
-                        g2.vx *= 0.9;
-                        g2.vy *= 0.9;
-                    }
-                }
-            }
-        }
+    updateConfig(config: AgentRendererConfig) {
+        this.config = config;
     }
 
     /**
-     * Calculate z-depth for a group based on its properties
-     * Groups with more nodes or larger radius appear closer to camera
+     * Calculate z-depth for an agent based on its properties
+     * Returns a value between 0 (farthest) and 1 (closest to camera)
      */
-    calculateGroupZDepth(group: ComputedGroup): number {
-        // Base depth on node count (more nodes = closer)
-        const nodeCountFactor = Math.min(group.nodes.length / 20, 1) * 0.4;
-        
-        // Base depth on radius (larger groups = closer)
-        const radiusFactor = Math.min(group.radius / 500, 1) * 0.3;
-        
-        // Base depth on distance from center (center groups = closer)
-        const distFromCenter = Math.hypot(group.x, group.y);
-        const centerFactor = Math.max(0, 1 - distFromCenter / 1000) * 0.3;
-        
-        // Combine factors (0-1 range)
-        return Math.min(1, Math.max(0, nodeCountFactor + radiusFactor + centerFactor + 0.2));
-    }
-}
-```
+    private calculateAgentZDepth(agent: AgentData): number {
+        // Base depth from energy (higher energy = closer)
+        let depth = agent.energy * 0.5;
 
-## File: packages/axura-renderer-pixi/src/engine/systems/PhysicsSystem.ts
-```typescript
-import { GraphData, PhysicsConfig, GroupingField } from '../../types';
-import { GroupSystem } from './GroupSystem';
+        // Type-based depth adjustment (AI agents appear closer)
+        const typeDepthBonus = agent.type === 'ai' ? 0.2 : 0.1;
+        depth += typeDepthBonus;
 
-export class PhysicsSystem {
+        // Size-based depth (larger agents appear closer)
+        depth += (agent.size / 15) * 0.2;
 
-    applyPhysics(
-        data: GraphData,
-        groupSystem: GroupSystem,
-        config: PhysicsConfig,
-        isGroupingEnabled: boolean,
-        groupingField: GroupingField
-    ) {
-        const { gravity, friction, stiffness } = config;
+        // Interaction state bonus (hovered/selected agents appear closer)
+        if (agent.isSelected) depth += 0.15;
+        if (agent.isHovered) depth += 0.1;
 
-        // 1. Apply Edge Springs (Intra-group only)
-        if (isGroupingEnabled) {
-            const springLength = 100;
-            const springStrength = 0.005 * (stiffness || 1);
-
-            for (const edge of data.edges) {
-                const n1 = data.nodes[edge.source];
-                const n2 = data.nodes[edge.target];
-                if (!n1 || !n2) continue;
-                if (n1._isHidden || n2._isHidden) continue;
-
-                const v1 = n1[groupingField];
-                const v2 = n2[groupingField];
-                
-                const isValid1 = v1 !== undefined && v1 !== null && v1 !== '' && String(v1) !== 'undefined';
-                const isValid2 = v2 !== undefined && v2 !== null && v2 !== '' && String(v2) !== 'undefined';
-
-                // Only apply edge forces within the same valid group
-                if (isValid1 && isValid2 && String(v1) === String(v2)) {
-                    const dx = n1.x - n2.x;
-                    const dy = n1.y - n2.y;
-                    const dist = Math.sqrt(dx * dx + dy * dy);
-
-                    if (dist === 0) continue;
-
-                    const displacement = dist - springLength;
-                    const force = displacement * springStrength;
-
-                    const fx = (dx / dist) * force;
-                    const fy = (dy / dist) * force;
-
-                    n1.vx = (n1.vx || 0) - fx;
-                    n1.vy = (n1.vy || 0) - fy;
-                    n2.vx = (n2.vx || 0) + fx;
-                    n2.vy = (n2.vy || 0) + fy;
-                }
-            }
-        }
-
-        // 2. Node Forces
-        data.nodes.forEach(node => {
-            const speedSq = (node.vx || 0) ** 2 + (node.vy || 0) ** 2;
-
-            // Sleep check or Filter check
-            if (node.isSleeping || node._isHidden) return;
-
-            // Aggressive sleep threshold
-            if (speedSq < 0.002 && speedSq > 0) {
-                node.isSleeping = true;
-                node.vx = 0;
-                node.vy = 0;
-                return;
-            }
-
-            let fx = 0;
-            let fy = 0;
-
-            let group = null;
-            if (isGroupingEnabled) {
-                const val = node[groupingField];
-                if (val !== undefined && val !== null && val !== '' && String(val) !== 'undefined') {
-                    group = groupSystem.computedGroups.get(String(val));
-                }
-            }
-
-            if (group) {
-                const dx = group.x - node.x;
-                const dy = group.y - node.y;
-                const dist = Math.sqrt(dx * dx + dy * dy);
-
-                // Centripetal: Pull to group center
-                const gForce = gravity * (config.groupingForce ?? 0.2);
-                fx += dx * gForce;
-                fy += dy * gForce;
-
-                // Tangential: Orbital Rotation
-                if (dist > 10) {
-                    const orbitSpeed = 0.003 * (config.orbitSpeed ?? 1);
-                    fx += -dy * orbitSpeed;
-                    fy += dx * orbitSpeed;
-                }
-            } else {
-                // Loose center drift if grouping off OR node is ungrouped
-                fx += -node.x * 0.001;
-                fy += -node.y * 0.001;
-
-                // Repel from all groups if grouping is enabled to keep space clear
-                if (isGroupingEnabled) {
-                    for (const g of groupSystem.computedGroups.values()) {
-                        if (!g.visible) continue;
-                        const dx = node.x - g.x;
-                        const dy = node.y - g.y;
-                        const distSq = dx * dx + dy * dy;
-                        const avoidR = g.radius + 150; // Soft buffer (Increased to prevent visual crowding)
-
-                        if (distSq < avoidR * avoidR) {
-                             const dist = Math.sqrt(distSq);
-                             const force = (avoidR - dist) * 0.05; // Stronger repulsion force
-                             const nx = dist > 0 ? dx / dist : 1;
-                             const ny = dist > 0 ? dy / dist : 0;
-                             fx += nx * force;
-                             fy += ny * force;
-                        }
-                    }
-                }
-            }
-
-            const appliedFriction = isGroupingEnabled ? friction * 0.96 : friction;
-
-            node.vx = (node.vx || 0) * appliedFriction + fx;
-            node.vy = (node.vy || 0) * appliedFriction + fy;
-
-            // Speed Limit
-            const speed = Math.hypot(node.vx, node.vy);
-            const maxSpeed = 15;
-            if (speed > maxSpeed) {
-                node.vx = (node.vx / speed) * maxSpeed;
-                node.vy = (node.vy / speed) * maxSpeed;
-            }
-
-            node.x += node.vx;
-            node.y += node.vy;
-
-            // Hard Group Boundary Constraint
-            if (group) {
-                const dx = node.x - group.x;
-                const dy = node.y - group.y;
-                const distSq = dx * dx + dy * dy;
-                const limitRadius = group.radius;
-
-                if (distSq > limitRadius * limitRadius) {
-                    const angle = Math.atan2(dy, dx);
-                    node.x = group.x + Math.cos(angle) * limitRadius;
-                    node.y = group.y + Math.sin(angle) * limitRadius;
-
-                    const nx = Math.cos(angle);
-                    const ny = Math.sin(angle);
-                    const nodeVX: number = node.vx || 0;
-                    const nodeVY: number = node.vy || 0;
-                    const vRadial: number = nodeVX * nx + nodeVY * ny;
-
-                    if (vRadial > 0) {
-                        node.vx = nodeVX - vRadial * nx;
-                        node.vy = nodeVY - vRadial * ny;
-                    }
-                }
-            } else if (isGroupingEnabled) {
-                // Hard keep-out for ungrouped nodes
-                 for (const g of groupSystem.computedGroups.values()) {
-                    if (!g.visible) continue;
-                    const dx = node.x - g.x;
-                    const dy = node.y - g.y;
-                    const distSq = dx * dx + dy * dy;
-                    const limitR = g.radius + 60; // Hard buffer (Strict visual separation)
-
-                    if (distSq < limitR * limitR) {
-                        const dist = Math.sqrt(distSq);
-                        const penetration = limitR - dist;
-                        const nx = dist > 0 ? dx / dist : 1;
-                        const ny = dist > 0 ? dy / dist : 0;
-                        
-                        node.x += nx * penetration;
-                        node.y += ny * penetration;
-                        
-                        const nodeVX: number = node.vx || 0;
-                        const nodeVY: number = node.vy || 0;
-                        const vRadial: number = nodeVX * nx + nodeVY * ny;
-                        if (vRadial < 0) {
-                            node.vx = nodeVX - vRadial * nx;
-                            node.vy = nodeVY - vRadial * ny;
-                        }
-                    }
-                 }
-            }
-        });
+        // Clamp to 0-1 range
+        return Math.max(0, Math.min(1, depth));
     }
 
-    resolveCollisions(data: GraphData, config: PhysicsConfig) {
-        const r = config.collisionRadius;
-        const nodes = data.nodes;
-        const gridSize = r * 2;
-        const iterations = 3;
+    /**
+     * Calculate parallax offset for an agent based on its z-depth and screen position
+     * Returns {x, y} offset in world coordinates
+     */
+    public calculateParallaxOffset(agent: AgentData, screenCenter: { x: number; y: number }, worldScale: number): { x: number; y: number } {
+        if (!this.parallaxSystem?.config.enabled || !this.parallaxSystem?.config.agentDepthEnabled) return { x: 0, y: 0 };
 
-        for (let iter = 0; iter < iterations; iter++) {
-            const grid = new Map<string, number[]>();
+        const zDepth = agent.zDepth ?? this.calculateAgentZDepth(agent);
 
-            for (let i = 0; i < nodes.length; i++) {
-                const node = nodes[i];
-                if (node.isSleeping || node._isHidden) continue;
+        // Calculate agent's screen position
+        const screenX = agent.x * worldScale + screenCenter.x;
+        const screenY = agent.y * worldScale + screenCenter.y;
 
-                const key = `${Math.floor(node.x / gridSize)},${Math.floor(node.y / gridSize)}`;
-                if (!grid.has(key)) grid.set(key, []);
-                grid.get(key)!.push(i);
-            }
+        // Distance from center (normalized -1 to 1)
+        const distX = (screenX - screenCenter.x) / screenCenter.x;
+        const distY = (screenY - screenCenter.y) / screenCenter.y;
 
-            const repulsionForce = config.repulsion;
-
-            for (let i = 0; i < nodes.length; i++) {
-                const n1 = nodes[i];
-                if (n1.isSleeping || n1._isHidden) continue;
-
-                const gx = Math.floor(n1.x / gridSize);
-                const gy = Math.floor(n1.y / gridSize);
-
-                for (let x = -1; x <= 1; x++) {
-                    for (let y = -1; y <= 1; y++) {
-                        const key = `${gx + x},${gy + y}`;
-                        const cell = grid.get(key);
-                        if (!cell) continue;
-
-                        for (const j of cell) {
-                            if (i === j) continue;
-                            const n2 = nodes[j];
-
-                            const dx = n1.x - n2.x;
-                            const dy = n1.y - n2.y;
-                            const distSq = dx * dx + dy * dy;
-                            const minDist = r * 2;
-
-                            if (distSq > 0 && distSq < minDist * minDist) {
-                                const dist = Math.sqrt(distSq);
-                                const overlap = minDist - dist;
-                                const nx = dx / dist;
-                                const ny = dy / dist;
-
-                                const move = overlap * 0.5 * repulsionForce;
-                                n1.x += nx * move;
-                                n1.y += ny * move;
-                                n2.x -= nx * move;
-                                n2.y -= ny * move;
-
-                                n1.vx = (n1.vx || 0) + nx * move * 0.1;
-                                n1.vy = (n1.vy || 0) + ny * move * 0.1;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-```
-
-## File: packages/axura-renderer-pixi/src/engine/FilterEngine.ts
-```typescript
-import { GraphData, NodeData } from '../types';
-import { FilterState, PropertyFilter } from '../types/filter';
-
-export class FilterEngine {
-    private data: GraphData | null = null;
-    private nodeIndex: Map<string, NodeData> = new Map();
-
-    constructor() { }
-
-    setData(data: GraphData) {
-        this.data = data;
-        this.nodeIndex.clear();
-        data.nodes.forEach(node => {
-            this.nodeIndex.set(String(node.id), node);
-        });
+        return this.parallaxSystem.getOffset(distX, distY, zDepth);
     }
 
-    // Main computation method
-    computeVisibleSet(state: FilterState, alwaysVisible?: Set<string | number>): { visibleNodes: Set<string | number>, visibleEdges: Set<string> } {
-        if (!this.data) return { visibleNodes: new Set(), visibleEdges: new Set() };
-
-        const { nodeFilters, composition, relationshipDepth, depthOrigin } = state;
-
-        // Filter out disabled or filters without valid values
-        const activeFilters = nodeFilters.filter(f => f.enabled && this.hasValidValue(f));
-
-        // 1. Apply Node Property Filters
-        let matchedNodes: Set<string | number>;
-
-        if (activeFilters.length === 0) {
-            // If no active filters, start with all nodes
-            matchedNodes = new Set(this.data.nodes.map(n => n.id));
-        } else {
-            matchedNodes = new Set();
-            for (const node of this.data.nodes) {
-                let matches: boolean;
-
-                if (composition === 'AND') {
-                    matches = activeFilters.every(filter => this.evaluateFilter(node, filter));
-                } else {
-                    matches = activeFilters.some(filter => this.evaluateFilter(node, filter));
-                }
-
-                if (matches) {
-                    matchedNodes.add(node.id);
-                }
-            }
-        }
-
-        // 2. Apply Depth Logic (if active)
-        if (relationshipDepth > -1 && depthOrigin !== null) {
-            const reachable = this.computeReachableNodes(depthOrigin, relationshipDepth);
-
-            // Intersection: Node must be in matched property set AND reachable
-            const intersection = new Set<string | number>();
-            for (const id of reachable) {
-                if (matchedNodes.has(id)) {
-                    intersection.add(id);
-                }
-            }
-            matchedNodes = intersection;
-
-            // Always ensure origin is visible
-            matchedNodes.add(depthOrigin);
-        }
-
-        // 3. Apply Always Visible Overrides (e.g. Selected Nodes)
-        if (alwaysVisible && alwaysVisible.size > 0) {
-            for (const id of alwaysVisible) {
-                matchedNodes.add(id);
-            }
-        }
-
-        // 4. Compute Edges that connect visible nodes
-        const visibleEdges = new Set<string>();
-        const visibleNodeIndices = new Set<number>();
-
-        this.data.nodes.forEach((node, index) => {
-            if (matchedNodes.has(node.id)) {
-                visibleNodeIndices.add(index);
-            }
-        });
-
-        this.data.edges.forEach((edge) => {
-            if (visibleNodeIndices.has(edge.source) && visibleNodeIndices.has(edge.target)) {
-                visibleEdges.add(`${edge.source}-${edge.target}`);
-            }
-        });
-
-        return { visibleNodes: matchedNodes, visibleEdges };
+    /**
+     * Set parallax system
+     */
+    setParallaxSystem(system: ParallaxSystem) {
+        this.parallaxSystem = system;
     }
 
-    private evaluateFilter(item: NodeData, filter: PropertyFilter): boolean {
-        const value = item[filter.property as keyof NodeData];
-        const filterVal = filter.value;
+    createVisual(agent: AgentData): PIXI.Container {
+        const container = new PIXI.Container();
+        container.x = agent.x;
+        container.y = agent.y;
+        container.zIndex = 1000;
 
-        switch (filter.operator) {
-            case 'eq': return value == filterVal;
-            case 'neq': return value != filterVal;
-            case 'contains':
-                return String(value).toLowerCase().includes(String(filterVal).toLowerCase());
-            case 'gt': return Number(value) > Number(filterVal);
-            case 'gte': return Number(value) >= Number(filterVal);
-            case 'lt': return Number(value) < Number(filterVal);
-            case 'lte': return Number(value) <= Number(filterVal);
-            case 'between': {
-                const [min, max] = filterVal as [number, number];
-                return Number(value) >= min && Number(value) <= max;
+        const halo = this.getFromPool(this.haloPool, () => new PIXI.Graphics());
+        this.drawHalo(halo, agent);
+        halo.name = 'halo';
+        container.addChild(halo);
+
+        const body = this.getFromPool(this.bodyPool, () => new PIXI.Graphics());
+        this.drawBody(body, agent);
+        body.name = 'body';
+        container.addChild(body);
+
+        const core = this.getFromPool(this.corePool, () => new PIXI.Graphics());
+        this.drawCore(core, agent);
+        core.name = 'core';
+        container.addChild(core);
+
+        const ring = this.getFromPool(this.ringPool, () => new PIXI.Graphics());
+        this.drawRing(ring, agent);
+        ring.name = 'ring';
+        container.addChild(ring);
+
+        const label = this.getFromPool(this.labelPool, () => new PIXI.Text({
+            text: agent.name,
+            style: {
+                fontFamily: 'Inter, system-ui, sans-serif',
+                fontSize: 10,
+                fill: agent.color,
+                align: 'center'
             }
-            case 'in':
-                return Array.isArray(filterVal) && (filterVal as (string | number)[]).includes(value as string | number);
-            case 'notIn':
-                return Array.isArray(filterVal) && !(filterVal as (string | number)[]).includes(value as string | number);
-            default: return true;
-        }
-    }
-
-    private hasValidValue(filter: PropertyFilter): boolean {
-        const v = filter.value;
-        if (v === null || v === undefined) return false;
-        if (typeof v === 'string' && v.trim() === '') return false;
-        if (Array.isArray(v) && v.length === 0) return false;
-        return true;
-    }
-
-    private computeReachableNodes(originId: string | number, maxDepth: number): Set<string | number> {
-        if (!this.data) return new Set();
-
-        const reachable = new Set<string | number>();
-        const queue: { id: string | number, depth: number }[] = [{ id: originId, depth: 0 }];
-        const visited = new Set<string | number>();
-
-        // Pre-build adjacency list for BFS
-        const idToIndex = new Map<string | number, number>();
-        const indexToId = new Map<number, string | number>();
-        const adj = new Map<number, number[]>();
-
-        this.data.nodes.forEach((n, i) => {
-            idToIndex.set(n.id, i);
-            indexToId.set(i, n.id);
-            adj.set(i, []);
-        });
-
-        this.data.edges.forEach(e => {
-            adj.get(e.source)?.push(e.target);
-            adj.get(e.target)?.push(e.source);
-        });
-
-        // BFS
-        while (queue.length > 0) {
-            const { id, depth } = queue.shift()!;
-            if (depth > maxDepth) continue;
-
-            if (!visited.has(id)) {
-                visited.add(id);
-                reachable.add(id);
-
-                if (depth < maxDepth) {
-                    const index = idToIndex.get(id);
-                    if (index !== undefined) {
-                        const neighbors = adj.get(index) || [];
-                        for (const nIndex of neighbors) {
-                            const nId = indexToId.get(nIndex);
-                            if (nId !== undefined && !visited.has(nId)) {
-                                queue.push({ id: nId, depth: depth + 1 });
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        return reachable;
-    }
-}
-```
-
-## File: packages/axura-renderer-pixi/src/types/agent.ts
-```typescript
-export * from '@axura/schema';
-```
-
-## File: packages/axura-renderer-pixi/src/types/filter.ts
-```typescript
-export * from '@axura/schema';
-```
-
-## File: packages/axura-renderer-pixi/src/types/index.ts
-```typescript
-export * from '@axura/schema';
-```
-
-## File: packages/axura-renderer-pixi/src/utils/constants.ts
-```typescript
-export const COLORS = {
-  bg: 0x0a0c0f,
-  bgLight: 0x1e293b,
-  
-  // Node type colors
-  project: 0x38bdba,    // Teal
-  task: 0xf59e42,       // Amber
-  person: 0xa78bfa,     // Purple
-  milestone: 0x34d399,  // Green
-  blocker: 0xef4444,    // Red
-  
-  // UI colors
-  edge: 0x2a3441,
-  edgeActive: 0x38bdba,
-  guide: 0xffffff,
-  text: 0xe8f4f3,
-  textMuted: 0x6b7280,
-  
-  // Heat map gradient
-  heatLow: 0x1e3a5f,
-  heatMid: 0x38bdba,
-  heatHigh: 0xf59e42
-};
-
-export const NEBULA_COLORS = {
-  void: 0x050505,       // Deepest background
-  dust: 0x1e293b,       // Subtle particulate
-  nebulaPrimary: 0x312e81, // Deep Indigo
-  nebulaSecondary: 0x115e59 // Deep Teal
-};
-
-export const CARD_DIMENSIONS = {
-  MINI: { w: 140, h: 48, r: 8 },
-  FULL: { w: 200, h: 100, r: 8 }
-};
-
-export const NODE_HIT_RADII = {
-  HEAT: 15,
-  DOTS: 25,
-  BADGES: 28,
-  PADDING: 15
-};
-
-export const ZOOM_LEVELS: Record<string, import('../types').ZoomLevelDef> = {
-  // Adjusted zoom thresholds to allow seeing stable clusters before details pop in
-  HEAT: { min: 0.05, max: 0.2, name: 'HEAT MAP', detail: 1 },
-  DOTS: { min: 0.2, max: 0.4, name: 'CLUSTERS', detail: 2 },
-  BADGES: { min: 0.4, max: 0.8, name: 'BADGES', detail: 3 },
-  CARDS_MINI: { min: 0.8, max: 1.5, name: 'MINI CARDS', detail: 4 },
-  CARDS_FULL: { min: 1.5, max: 5.0, name: 'FULL DETAILS', detail: 5 }
-};
-
-export const DEFAULT_CAMERA_CONFIG: import('../types').CameraConfig = {
-  zoomSensitivity: 0.15,
-  panMomentum: true,
-  panFriction: 0.88,
-  panning: {
-    enabled: true,
-    mode: 'cursor',           // Defaulting to the requested "Cursor/Touchpad" feel
-    activeMode: 'always',     // 'always', 'keyhold', 'keytoggle'
-    activationKey: 'Control', // 'Control', 'Shift', 'Alt', 'Space', 'Meta'
-    speed: 12,                // Maximum pan speed
-    minSpeed: 1,              // Minimum pan speed (for fine control)
-    zoneSize: 100,            // Pixel distance for Edge mode
-    deadzone: 0.15,           // 15% center deadzone for cursor mode
-    smoothing: 0.08,          // Low value = high momentum/smoothness (0.01 - 0.5)
-    speedCurve: 2.5,          // Exponential curve for precision control (1.0 - 5.0)
-    edgePower: 2,             // Easing power for edge panning (1.0 - 4.0)
-    cursorResponse: 'exponential', // Response curve: 'linear', 'exponential', 'sigmoid'
-    invertX: false,
-    invertY: false
-  }
-};
-
-export const DEFAULT_PARALLAX_CONFIG: import('../types').ParallaxConfig = {
-  enabled: true,
-  strength: 3.0,              // How much z-depth affects visual position (0-10)
-  scaleStrength: 2.0,         // How much z-depth affects scale (0-10)
-  nodeDepthEnabled: true,     // Enable parallax for nodes
-  agentDepthEnabled: true,    // Enable parallax for agents
-  groupDepthEnabled: true,    // Enable parallax for groups
-  edgeDepthEnabled: true      // Enable parallax for edges
-};
-```
-
-## File: packages/axura-renderer-pixi/src/utils/helpers.ts
-```typescript
-import { COLORS } from './constants';
-import { NodeData } from '../types';
-
-export function getTypeIcon(type: string): string {
-    const icons: Record<string, string> = {
-        project: '◆',
-        task: '▣',
-        person: '●',
-        milestone: '★',
-        blocker: '⚠'
-    };
-    return icons[type] || '●';
-}
-
-export function truncate(str: string, len: number): string {
-    return str.length > len ? str.slice(0, len) + '…' : str;
-}
-
-export function lerpColor(c1: number, c2: number, t: number): number {
-    const r1 = (c1 >> 16) & 0xff;
-    const g1 = (c1 >> 8) & 0xff;
-    const b1 = c1 & 0xff;
-    const r2 = (c2 >> 16) & 0xff;
-    const g2 = (c2 >> 8) & 0xff;
-    const b2 = c2 & 0xff;
-    const r = Math.round(r1 + (r2 - r1) * t);
-    const g = Math.round(g1 + (g2 - g1) * t);
-    const b = Math.round(b1 + (b2 - b1) * t);
-    return (r << 16) | (g << 8) | b;
-}
-
-export function getHashColor(str: string, colors: number[] = [COLORS.project, COLORS.task, COLORS.person, COLORS.milestone, COLORS.blocker]): number {
-    let hash = 0;
-    for (let j = 0; j < str.length; j++) hash = str.charCodeAt(j) + ((hash << 5) - hash);
-    return colors[Math.abs(hash) % colors.length];
-}
-
-// Monotone Chain Convex Hull Algorithm
-export function getConvexHull(points: {x: number, y: number}[]): {x: number, y: number}[] {
-    points.sort((a, b) => a.x === b.x ? a.y - b.y : a.x - b.x);
-
-    const cross = (o: {x: number, y: number}, a: {x: number, y: number}, b: {x: number, y: number}) => {
-        return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-    };
-
-    const lower: {x: number, y: number}[] = [];
-    for (const p of points) {
-        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
-            lower.pop();
-        }
-        lower.push(p);
-    }
-
-    const upper: {x: number, y: number}[] = [];
-    for (let i = points.length - 1; i >= 0; i--) {
-        const p = points[i];
-        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
-            upper.pop();
-        }
-        upper.push(p);
-    }
-
-    upper.pop();
-    lower.pop();
-    return lower.concat(upper);
-}
-
-export function getColorHex(type: string): number {
-    return (COLORS as Record<string, number>)[type] || COLORS.task;
-}
-
-export function getColorString(type: string): string {
-    const hex = getColorHex(type);
-    return `#${hex.toString(16).padStart(6, '0')}`;
-}
-
-export function searchNodes(nodes: NodeData[], query: string): NodeData[] {
-    if (!query || query.length < 2) return [];
-    
-    const lowerQuery = query.toLowerCase();
-    
-    return nodes
-        .filter(n => {
-            const nameMatch = n.name.toLowerCase().includes(lowerQuery);
-            const typeMatch = n.type.toLowerCase().includes(lowerQuery);
-            return nameMatch || typeMatch;
-        })
-        .sort((a, b) => {
-            // Prioritize Exact Matches or "Starts With"
-            const aName = a.name.toLowerCase();
-            const bName = b.name.toLowerCase();
-            const aStarts = aName.startsWith(lowerQuery);
-            const bStarts = bName.startsWith(lowerQuery);
-            
-            if (aStarts && !bStarts) return -1;
-            if (!aStarts && bStarts) return 1;
-            return 0;
-        })
-        .slice(0, 8); // Max 8 results
-}
-```
-
-## File: packages/schema/src/agent.ts
-```typescript
-export interface AgentData {
-  id: string;
-  x: number;
-  y: number;
-  zDepth?: number; // 3D depth for parallax effect (0-1, higher = closer to camera)
-  vx: number;
-  vy: number;
-  type: 'human' | 'ai';
-  name: string;
-  energy: number;
-  targetNodeId?: string | number | null;
-  isBeaming: boolean;
-  beamProgress: number;
-  color: number;
-  size: number;
-  pulsePhase: number;
-  rotation: number;
-  rotationSpeed: number;
-  orbitCenterX: number;
-  orbitCenterY: number;
-  orbitRadius: number;
-  orbitAngle: number;
-  orbitSpeed: number;
-  floatOffset: number;
-  floatSpeed: number;
-  trail: { x: number; y: number; alpha: number }[];
-  // Edge entrance/exit
-  isEntering: boolean;
-  isExiting: boolean;
-  entranceProgress: number;
-  exitProgress: number;
-  entranceEdge: 'top' | 'bottom' | 'left' | 'right';
-  exitEdge: 'top' | 'bottom' | 'left' | 'right';
-  // Collision avoidance
-  avoidanceVector: { x: number; y: number };
-  avoidanceStrength: number;
-  // Target approach behavior
-  isApproaching: boolean;
-  approachProgress: number;
-  approachOffset: { x: number; y: number };
-  // Beam effects
-  beamIntensity: number;
-  beamPulsePhase: number;
-  // Idle behavior after beaming
-  lastTargetNodeId?: string | number | null;
-  idleStartTime?: number;
-  // Interaction state
-  isHovered: boolean;
-  isSelected: boolean;
-  // Runtime properties
-  entranceEdgePosition?: { x: number; y: number } | null;
-  exitEdgePosition?: { x: number; y: number } | null;
-  exitStartPosition?: { x: number; y: number } | null;
-  approachPosition?: { x: number; y: number } | null;
-  approachStartPosition?: { x: number; y: number } | null;
-  hasReachedApproach?: boolean;
-}
-```
-
-## File: packages/schema/src/filter.ts
-```typescript
-export type FilterOperator =
-    | 'eq'
-    | 'neq'
-    | 'contains'
-    | 'between'
-    | 'gt'
-    | 'gte'
-    | 'lt'
-    | 'lte'
-    | 'in'
-    | 'notIn';
-
-export type FilterValue = string | number | boolean | Date | [number, number] | [Date, Date] | (string | number)[];
-
-export interface PropertyFilter {
-    id: string;
-    property: string; // e.g., 'type', 'status', 'heat', 'progress'
-    operator: FilterOperator;
-    value: FilterValue;
-    enabled: boolean;
-    label?: string; // Optional custom label
-}
-
-export interface FilterPreset {
-    id: string;
-    name: string;
-    filters: PropertyFilter[];
-    relationshipDepth: number;
-    composition: 'AND' | 'OR';
-}
-
-export interface FilterState {
-    nodeFilters: PropertyFilter[];
-    edgeFilters: PropertyFilter[];
-
-    // Depth settings
-    relationshipDepth: number; // -1 for infinite/all, 0 for none, 1, 2, ...
-    depthOrigin: string | number | null; // Node ID to calculate depth from
-
-    // Logic
-    composition: 'AND' | 'OR';
-
-    // Presets
-    presets: FilterPreset[];
-
-    // Counts (managed by engine, read by UI)
-    visibleCount: number;
-    totalCount: number;
-}
-```
-
-## File: packages/schema/src/index.ts
-```typescript
-export * from './graph';
-export * from './agent';
-export * from './filter';
-export * from './config';
-```
-
-## File: packages/axura-renderer-pixi/src/store/filterStore.ts
-```typescript
-import { create } from 'zustand';
-import { FilterState, PropertyFilter } from '@axura/schema';
-
-interface FilterStoreActions {
-    // Filter Management
-    addNodeFilter: (filter: Omit<PropertyFilter, 'id' | 'enabled'>) => string; // Returns new ID
-    removeNodeFilter: (id: string) => void;
-    toggleNodeFilter: (id: string) => void;
-    updateNodeFilter: (id: string, updates: Partial<PropertyFilter>) => void;
-
-    addEdgeFilter: (filter: Omit<PropertyFilter, 'id' | 'enabled'>) => string;
-    removeEdgeFilter: (id: string) => void;
-    toggleEdgeFilter: (id: string) => void; // Fixed: was toggleNodeFilter in comment reference
-
-    // Depth Management
-    setRelationshipDepth: (depth: number) => void;
-    setDepthOrigin: (nodeId: string | number | null) => void;
-
-    // Global Logic
-    setComposition: (composition: 'AND' | 'OR') => void;
-
-    // Presets
-    loadPreset: (presetId: string) => void;
-    savePreset: (name: string) => void;
-
-    // Reset
-    resetFilters: () => void;
-
-    // Counts (set by engine)
-    setVisibleCount: (visible: number, total: number) => void;
-}
-
-type FilterStore = FilterState & FilterStoreActions;
-
-const generateId = () => Math.random().toString(36).substring(2, 9);
-
-// Generic Reducers
-const addItem = <T>(list: T[], item: Omit<T, 'id' | 'enabled'>): { list: T[], id: string } => {
-    const id = generateId();
-    return { list: [...list, { ...item, id, enabled: true } as unknown as T], id };
-};
-const removeItem = <T extends { id: string }>(list: T[], id: string) => list.filter(i => i.id !== id);
-const toggleItem = <T extends { id: string, enabled: boolean }>(list: T[], id: string) => list.map(i => i.id === id ? { ...i, enabled: !i.enabled } : i);
-const updateItem = <T extends { id: string }>(list: T[], id: string, u: Partial<T>) => list.map(i => i.id === id ? { ...i, ...u } : i);
-
-export const useFilterStore = create<FilterStore>((set, get) => ({
-    // Initial State
-    nodeFilters: [],
-    edgeFilters: [],
-    relationshipDepth: -1, 
-    depthOrigin: null,
-    composition: 'AND',
-    presets: [],
-    visibleCount: 0,
-    totalCount: 0,
-
-    // Node Filters Actions
-    addNodeFilter: (f) => {
-        const { list, id } = addItem(get().nodeFilters, f);
-        set({ nodeFilters: list });
-        return id;
-    },
-    removeNodeFilter: (id) => set(s => ({ nodeFilters: removeItem(s.nodeFilters, id) })),
-    toggleNodeFilter: (id) => set(s => ({ nodeFilters: toggleItem(s.nodeFilters, id) })),
-    updateNodeFilter: (id, u) => set(s => ({ nodeFilters: updateItem(s.nodeFilters, id, u) })),
-
-    // Edge Filters Actions
-    addEdgeFilter: (f) => {
-        const { list, id } = addItem(get().edgeFilters, f);
-        set({ edgeFilters: list });
-        return id;
-    },
-    removeEdgeFilter: (id) => set(s => ({ edgeFilters: removeItem(s.edgeFilters, id) })),
-    toggleEdgeFilter: (id) => set(s => ({ edgeFilters: toggleItem(s.edgeFilters, id) })),
-
-    // Depth
-    setRelationshipDepth: (depth) => set({ relationshipDepth: depth }),
-    setDepthOrigin: (nodeId) => set({ depthOrigin: nodeId }),
-
-    // Logic
-    setComposition: (composition) => set({ composition }),
-
-    // Presets
-    loadPreset: (presetId) => {
-        const preset = get().presets.find(p => p.id === presetId);
-        if (preset) {
-            set({
-                nodeFilters: [...preset.filters], // Clone to avoid ref issues
-                relationshipDepth: preset.relationshipDepth,
-                composition: preset.composition
-            });
-        }
-    },
-
-    savePreset: (name) => {
-        const { nodeFilters, edgeFilters, relationshipDepth, composition } = get();
-        const newPreset = {
-            id: generateId(),
-            name,
-            filters: [...nodeFilters, ...edgeFilters],
-            relationshipDepth,
-            composition
-        };
-        set((state) => ({
-            presets: [...state.presets, newPreset]
         }));
-    },
+        label.anchor.set(0.5, 0);
+        label.y = agent.size + 8;
+        label.alpha = 0;
+        label.name = 'label';
+        container.addChild(label);
 
-    resetFilters: () => set({
-        nodeFilters: [],
-        edgeFilters: [],
-        relationshipDepth: -1,
-        depthOrigin: null
-    }),
+        container.scale.set(0);
+        container.alpha = 0;
+        return container;
+    }
 
-    setVisibleCount: (visible, total) => set({ visibleCount: visible, totalCount: total })
-}));
-```
+    updateVisual(agent: AgentData, sprite: PIXI.Container, time: number, screenCenter?: { x: number; y: number }, worldScale?: number) {
+        // Calculate and store z-depth if not already set
+        if (agent.zDepth === undefined) {
+            agent.zDepth = this.calculateAgentZDepth(agent);
+        }
 
-## File: packages/axura-renderer-pixi/src/store/graphStore.ts
-```typescript
-import { create } from 'zustand';
-import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField, CardScaleConfig, BackgroundConfig, CameraConfig, AgentConfig, ParallaxConfig, GraphLayer, LayerType } from '@axura/schema';
-import { ZOOM_LEVELS, DEFAULT_CAMERA_CONFIG, DEFAULT_PARALLAX_CONFIG } from '@axura/core';
-import type { GraphEngine } from '../engine/GraphEngine';
+        const { enabled, agentDepthEnabled } = this.parallaxSystem?.config || { enabled: false, agentDepthEnabled: false };
 
-interface GraphState {
-  // Data
-  data: GraphData;
-  setData: (data: GraphData) => void;
+        // Unified parallax offset calculation
+        let parallaxOffset = { x: 0, y: 0 };
+        if (enabled && agentDepthEnabled && screenCenter && worldScale && this.parallaxSystem) {
+            parallaxOffset = this.parallaxSystem.getWorldOffset(
+                agent.x, 
+                agent.y, 
+                agent.zDepth, 
+                { x: screenCenter.x, y: screenCenter.y, scale: worldScale }, 
+                { width: screenCenter.x * 2, height: screenCenter.y * 2 }
+            );
+        }
 
-  // Engine Reference
-  engine: GraphEngine | null;
-  setEngine: (engine: GraphEngine | null) => void;
+        // Optimized parallax scale calculation (inline for performance)
+        const zDepth = agent.zDepth;
+        // Increased scale strength for much stronger depth perception
+        // Clamp to minimum 0.3 to prevent negative scale (mirroring effect)
+        let parallaxScale = 1;
+        if (enabled && agentDepthEnabled && this.parallaxSystem) {
+            parallaxScale = this.parallaxSystem.getScale(zDepth, 4);
+        }
 
-  // Viewport State
-  zoomLevel: number;
-  currentLevelDef: ZoomLevelDef;
-  setZoomLevel: (level: number) => void;
-  
-  // Visual Sync
-  visualVersion: number;
-  triggerVisualUpdate: () => void;
+        // Calculate base scale with hover/selection effects
+        let targetScale = (agent.isBeaming ? 1.2 : 1) * this.config.sizeMultiplier * parallaxScale;
+        if (agent.isHovered) targetScale *= 1.3;
+        if (agent.isSelected) targetScale *= 1.5;
 
-  // Selection & Interaction
-  selectedNodeId: string | number | null;
-  hoveredNodeId: string | number | null;
-  setSelectedNode: (id: string | number | null) => void;
-  setHoveredNode: (id: string | number | null) => void;
+        if (agent.isEntering) {
+            const progress = Math.min(1, agent.entranceProgress / this.config.entranceDuration);
+            sprite.alpha = Math.min(1, progress * 3);
+            sprite.scale.set(targetScale * Math.min(1, progress * 2));
+        } else if (agent.isExiting) {
+            const progress = Math.min(1, agent.exitProgress / this.config.exitDuration);
+            sprite.alpha = Math.max(0, 1 - progress * 1.5);
+            sprite.scale.set(targetScale * (1 - progress * 0.5));
+        } else {
+            sprite.scale.x += (targetScale - sprite.scale.x) * 0.1;
+            sprite.scale.y += (targetScale - sprite.scale.y) * 0.1;
+            sprite.alpha += (1 - sprite.alpha) * 0.1;
+            sprite.rotation += (agent.rotation - sprite.rotation) * 0.1;
+        }
 
-  // Controls
-  isGroupingEnabled: boolean;
-  toggleGrouping: () => void;
-  isTunnelVisionEnabled: boolean;
-  toggleTunnelVision: () => void;
-  renderMode: import('../types').RenderMode;
-  setRenderMode: (mode: import('../types').RenderMode) => void;
-    activePanel: 'none' | 'settings' | 'filters' | 'group' | 'layers';
-    setActivePanel: (panel: 'none' | 'settings' | 'filters' | 'group' | 'layers') => void;
+        // Apply parallax offset to position
+        sprite.x = agent.x + parallaxOffset.x;
+        sprite.y = agent.y + parallaxOffset.y;
 
-  // Physics & Advanced Controls
-  physicsConfig: PhysicsConfig;
-  groupingField: GroupingField;
-  setPhysicsConfig: (config: Partial<PhysicsConfig>) => void;
-  setGroupingField: (field: GroupingField) => void;
-  
-  // Card Settings
-  cardScale: CardScaleConfig;
-  setCardScale: (scale: Partial<CardScaleConfig>) => void;
+        const halo = sprite.getChildByName('halo') as PIXI.Graphics;
+        if (halo) {
+            // Enhanced halo for hover/selection
+            const baseHaloScale = 1 + Math.sin(agent.pulsePhase) * 0.1;
+            const hoverMultiplier = agent.isHovered ? 1.5 : 1;
+            const selectMultiplier = agent.isSelected ? 2 : 1;
+            halo.scale.set(baseHaloScale * hoverMultiplier * selectMultiplier);
+            halo.alpha = agent.energy * (agent.isHovered || agent.isSelected ? 0.8 : 0.5);
+            
+            // Change halo color for selection
+            if (agent.isSelected) {
+                halo.clear();
+                halo.circle(0, 0, agent.size * 3);
+                halo.fill({ color: 0xffd700, alpha: 0.3 }); // Gold glow for selected
+                const blur = new PIXI.BlurFilter();
+                blur.strength = 12;
+                halo.filters = [blur];
+            } else if (agent.isHovered) {
+                halo.clear();
+                halo.circle(0, 0, agent.size * 3);
+                halo.fill({ color: agent.color, alpha: 0.4 });
+                const blur = new PIXI.BlurFilter();
+                blur.strength = 10;
+                halo.filters = [blur];
+            }
+        }
 
-  // Background Settings
-  backgroundConfig: BackgroundConfig;
-  setBackgroundConfig: (config: Partial<BackgroundConfig>) => void;
+        const ring = sprite.getChildByName('ring') as PIXI.Graphics;
+        if (ring) {
+            ring.rotation = -time * 0.001;
+            // Make ring more visible on hover/selection
+            ring.alpha = agent.isHovered ? 0.8 : (agent.isSelected ? 1 : 0.4);
+        }
 
-  // Camera Settings
-  cameraConfig: CameraConfig;
-  setCameraConfig: (config: Partial<CameraConfig> | ((prev: CameraConfig) => Partial<CameraConfig>)) => void;
+        const core = sprite.getChildByName('core') as PIXI.Graphics;
+        if (core) {
+            core.alpha = 0.7 + agent.energy * 0.3;
+            // Brighten core on hover/selection
+            if (agent.isHovered || agent.isSelected) {
+                core.alpha = 1;
+            }
+        }
 
-  // Agent Settings
-  agentConfig: AgentConfig;
-  setAgentConfig: (config: Partial<AgentConfig>) => void;
-
-  // Parallax Settings
-  parallaxConfig: ParallaxConfig;
-  setParallaxConfig: (config: Partial<ParallaxConfig>) => void;
-
-  // Layer Management
-  layers: GraphLayer[];
-  toggleLayer: (type: LayerType) => void;
-  moveLayer: (type: LayerType, direction: 'up' | 'down') => void;
-
-  // Agent Demo Actions
-  assignRandomTargets: () => void;
-  clearAllTargets: () => void;
-  exitRandomAgents: (count?: number) => void;
-  exitAllAgents: () => void;
-
-  // Engine Actions (Proxies)
-  zoomIn: () => void;
-  zoomOut: () => void;
-  fitView: () => void;
-  fitToFocusedNode: () => void;
-}
-
-const withEngine = (get: () => GraphState, fn: (engine: GraphEngine) => void) => {
-    const engine = get().engine;
-    if (engine) fn(engine);
-};
-
-export const useGraphStore = create<GraphState>((set, get) => ({
-  data: { nodes: [], edges: [], groups: [] },
-  
-  setData: (data) => {
-    set({ data });
-    withEngine(get, (e) => e.setData(data));
-  },
-
-  engine: null,
-  setEngine: (engine) => set({ engine }),
-
-  zoomLevel: 0.5,
-  currentLevelDef: ZOOM_LEVELS.BADGES, // Default
-  setZoomLevel: (level) => {
-    // Calculate new level definition
-    let currentDef = ZOOM_LEVELS.CARDS_FULL;
-    for (const def of Object.values(ZOOM_LEVELS)) {
-        if (level >= def.min && level < def.max) {
-            currentDef = def;
-            break;
+        const label = sprite.getChildByName('label') as PIXI.Text;
+        if (label) {
+            // Show label on hover or selection
+            const targetLabelAlpha = (agent.isHovered || agent.isSelected) ? 1 : 0;
+            label.alpha += (targetLabelAlpha - label.alpha) * 0.2;
         }
     }
-    set({ zoomLevel: level, currentLevelDef: currentDef });
-  },
 
-  visualVersion: 0,
-  triggerVisualUpdate: () => set((state) => ({ visualVersion: state.visualVersion + 1 })),
+    renderTrails(graphics: PIXI.Graphics, agents: AgentData[], screenCenter?: { x: number; y: number }, worldScale?: number) {
+        graphics.clear();
+        agents.forEach(agent => {
+            // Render trails for all states including entrance/exit for comet effect
+            // Skip only during approach phase to prevent artifacts
+            if (!agent.isApproaching && agent.trail.length >= 2) {
+                const isWarping = agent.isEntering || agent.isExiting;
+                const trailLength = agent.trail.length;
 
-  selectedNodeId: null,
-  hoveredNodeId: null,
+                // Unified parallax offset calculation
+                let parallaxOffset = { x: 0, y: 0 };
+                if (this.parallaxSystem?.config.enabled && this.parallaxSystem?.config.agentDepthEnabled && screenCenter && worldScale) {
+                    parallaxOffset = this.parallaxSystem.getWorldOffset(
+                        agent.x, 
+                        agent.y, 
+                        agent.zDepth ?? this.calculateAgentZDepth(agent),
+                        { x: screenCenter.x, y: screenCenter.y, scale: worldScale }, 
+                        { width: screenCenter.x * 2, height: screenCenter.y * 2 }
+                    );
+                }
+
+                for (let i = 0; i < trailLength - 1; i++) {
+                    const t1 = agent.trail[i];
+                    const t2 = agent.trail[i + 1];
+                    // Apply parallax offset to trail positions
+                    graphics.moveTo(t1.x + parallaxOffset.x, t1.y + parallaxOffset.y);
+                    graphics.lineTo(t2.x + parallaxOffset.x, t2.y + parallaxOffset.y);
+
+                    // Comet effect: longer, more visible trails during warp
+                    const progress = i / trailLength;
+                    const baseWidth = isWarping ? 6 : 2;
+                    const baseAlpha = isWarping ? 0.6 : 0.3;
+                    const width = baseWidth * (1 - progress * 0.8);
+                    const alpha = baseAlpha * t1.alpha * (1 - progress * 0.5);
+
+                    graphics.stroke({
+                        color: agent.color,
+                        width: width,
+                        alpha: alpha
+                    });
+                }
+
+                // Add glow effect for comet tail during warp
+                if (isWarping && trailLength >= 3) {
+                    for (let i = 2; i < trailLength; i += 2) {
+                        const t = agent.trail[i];
+                        const progress = i / trailLength;
+                        const size = 4 * (1 - progress);
+                        // Apply parallax offset to glow positions
+                        graphics.circle(t.x + parallaxOffset.x, t.y + parallaxOffset.y, size);
+                        graphics.fill({ color: agent.color, alpha: 0.2 * (1 - progress) });
+                    }
+                }
+            }
+        });
+    }
+
+    renderBeams(graphics: PIXI.Graphics, agents: AgentData[], nodes: NodeData[], time: number, screenCenter?: { x: number; y: number }, worldScale?: number) {
+        graphics.clear();
+        if (!this.config.beamEnabled) return;
+
+        agents.forEach(agent => {
+            if (!agent.isBeaming || !agent.targetNodeId || agent.beamProgress <= 0) return;
+            const target = nodes.find(n => n.id === agent.targetNodeId);
+            if (!target) return;
+
+            const color = agent.type === 'human' ? this.config.colors.beamHuman : this.config.colors.beamAI;
+            const progress = agent.beamProgress;
+            const intensity = agent.beamIntensity;
+            const pulse = Math.sin(agent.beamPulsePhase) * 0.3 + 0.7;
+
+            // Calculate parallax offset for agent
+            const agentParallaxOffset = screenCenter && worldScale
+                ? this.calculateParallaxOffset(agent, screenCenter, worldScale)
+                : { x: 0, y: 0 };
+
+            // Calculate parallax offset for target node (using node's z-depth)
+            const targetZDepth = target.zDepth ?? 0.5;
+            const targetParallaxOffset = screenCenter && worldScale
+                ? this.calculateNodeParallaxOffset(target, screenCenter, worldScale, targetZDepth)
+                : { x: 0, y: 0 };
+
+            const agentX = agent.x + agentParallaxOffset.x;
+            const agentY = agent.y + agentParallaxOffset.y;
+            const targetX = target.x + targetParallaxOffset.x;
+            const targetY = target.y + targetParallaxOffset.y;
+
+            const endX = agentX + (targetX - agentX) * progress;
+            const endY = agentY + (targetY - agentY) * progress;
+            const dx = targetX - agentX;
+            const dy = targetY - agentY;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            // Glow
+            graphics.moveTo(agentX, agentY);
+            graphics.lineTo(endX, endY);
+            graphics.stroke({ color, width: this.config.beamWidthBase * 4 * intensity * pulse, alpha: 0.15 * intensity });
+
+            // Core
+            graphics.moveTo(agentX, agentY);
+            graphics.lineTo(endX, endY);
+            graphics.stroke({ color: this.config.colors.beamCore, width: this.config.beamCoreWidth * intensity * pulse, alpha: intensity });
+
+            // Particles
+            const count = Math.floor(dist / 50);
+            for (let i = 0; i < count; i++) {
+                const t = (i / count + time * 0.002) % 1;
+                graphics.circle(agentX + dx * t, agentY + dy * t, (2 + Math.sin(time * 0.01 + i)) * intensity);
+                graphics.fill({ color: this.config.colors.beamCore, alpha: 0.6 * intensity });
+            }
+
+            // Impact
+            if (progress > 0.5) {
+                const ip = (progress - 0.5) * 2;
+                const size = 25 * ip * intensity * pulse;
+                graphics.circle(targetX, targetY, size * 1.5);
+                graphics.fill({ color, alpha: 0.2 * ip * intensity });
+
+                // Ripples
+                for (let i = 0; i < this.config.impactRippleCount; i++) {
+                    const rp = (time * this.config.impactRippleSpeed + i / this.config.impactRippleCount) % 1;
+                    graphics.circle(targetX, targetY, size * (0.5 + rp * 1.5));
+                    graphics.stroke({ color, width: 2, alpha: (1 - rp) * 0.5 * ip * intensity });
+                }
+            }
+        });
+    }
+
+    /**
+     * Calculate parallax offset for a node (used by beam rendering)
+     */
+    private calculateNodeParallaxOffset(node: NodeData, screenCenter: { x: number; y: number }, worldScale: number, zDepth: number): { x: number; y: number } {
+        if (!this.parallaxSystem?.config.enabled || !this.parallaxSystem?.config.nodeDepthEnabled) return { x: 0, y: 0 };
+
+        // Calculate node's screen position
+        const screenX = node.x * worldScale + screenCenter.x;
+        const screenY = node.y * worldScale + screenCenter.y;
+
+        // Distance from center (normalized -1 to 1)
+        const distX = (screenX - screenCenter.x) / screenCenter.x;
+        const distY = (screenY - screenCenter.y) / screenCenter.y;
+
+        return this.parallaxSystem.getOffset(distX, distY, zDepth);
+    }
+
+    private getFromPool<T>(pool: T[], factory: () => T): T {
+        return pool.length > 0 ? pool.pop()! : factory();
+    }
+
+    private drawHalo(g: PIXI.Graphics, agent: AgentData) {
+        g.clear();
+        g.circle(0, 0, agent.size * 3);
+        g.fill({ color: agent.color, alpha: 0.15 });
+        const blur = new PIXI.BlurFilter();
+        blur.strength = 8;
+        g.filters = [blur];
+    }
+
+    private drawBody(g: PIXI.Graphics, agent: AgentData) {
+        g.clear();
+        if (agent.type === 'human') {
+            g.moveTo(0, -agent.size);
+            g.lineTo(agent.size * 0.7, 0);
+            g.lineTo(0, agent.size);
+            g.lineTo(-agent.size * 0.7, 0);
+        } else {
+            for (let i = 0; i < 6; i++) {
+                const angle = (i / 6) * Math.PI * 2 - Math.PI / 2;
+                const x = Math.cos(angle) * agent.size;
+                const y = Math.sin(angle) * agent.size;
+                i === 0 ? g.moveTo(x, y) : g.lineTo(x, y);
+            }
+        }
+        g.closePath();
+        g.fill({ color: agent.color, alpha: 0.3 });
+        g.stroke({ color: agent.color, width: 2, alpha: 0.8 });
+    }
+
+    private drawCore(g: PIXI.Graphics, agent: AgentData) {
+        g.clear();
+        g.circle(0, 0, agent.size * 0.4);
+        g.fill({ color: 0xffffff, alpha: 0.9 });
+        g.circle(0, 0, agent.size * 0.25);
+        g.fill({ color: agent.color, alpha: 1 });
+    }
+
+    private drawRing(g: PIXI.Graphics, agent: AgentData) {
+        g.clear();
+        const r = agent.size * 1.5;
+        for (let i = 0; i < 8; i += 2) {
+            g.arc(0, 0, r, (i/8)*Math.PI*2, ((i+1)/8)*Math.PI*2);
+        }
+        g.stroke({ color: agent.color, width: 1, alpha: 0.4 });
+    }
+}
+```
+
+## File: packages/axura-renderer-pixi/src/engine/systems/AgentSystem.ts
+```typescript
+import * as PIXI from 'pixi.js';
+import gsap from 'gsap';
+import { NodeData, AgentConfig, AgentData } from '@axura/schema';
+import { AgentLogic, BaseSystem, SignalBus } from '@axura/core';
+import { AgentRenderer } from './agent/AgentRenderer';
+
+export class AgentSystem extends BaseSystem {
+  app: PIXI.Application;
+  container: PIXI.Container;
+  agents: AgentData[] = [];
+  agentSprites: Map<string, PIXI.Container> = new Map();
+  beamGraphics: PIXI.Graphics;
+  trailGraphics: PIXI.Graphics;
   
-  setSelectedNode: (id) => {
-    if (get().selectedNodeId === id) return;
-    set({ selectedNodeId: id });
-    withEngine(get, (e) => e.handleStoreSelectionChange(id));
-  },
+  private logic: AgentLogic;
+  private renderer: AgentRenderer;
   
-  setHoveredNode: (id) => {
-    set({ hoveredNodeId: id });
-    withEngine(get, (e) => e.handleStoreHoverChange(id));
-  },
+  public get agentRenderer(): AgentRenderer { return this.renderer; }
+  
+  private config = {
+    // Defaults matching logic config
+    humanRatio: 0.5,
+    colors: {
+      human: 0x38bdf8,
+      ai: 0xa855f7,
+      beamHuman: 0x7dd3fc,
+      beamAI: 0xd8b4fe,
+      beamCore: 0xffffff,
+      impactGlow: 0xffd700
+    },
+    // ...other base defaults used for initialization
+    orbitSpeedBase: 0.0003,
+    floatSpeedBase: 0.002,
+    worldBounds: { width: 2000, height: 2000 },
+    edgeMargin: 100
+  };
 
-  isGroupingEnabled: true,
-  toggleGrouping: () => {
-    const newState = !get().isGroupingEnabled;
-    set({ isGroupingEnabled: newState });
-    withEngine(get, (e) => e.setGroupingEnabled(newState));
-  },
+  private time = 0;
 
-  isTunnelVisionEnabled: false,
-  toggleTunnelVision: () => {
-      const nextState = !get().isTunnelVisionEnabled;
-      set({ isTunnelVisionEnabled: nextState });
-      withEngine(get, (e) => {
-          if (nextState && get().selectedNodeId) {
-              e.cameraSystem.trackNode(get().selectedNodeId);
-          }
-      });
-  },
-
-  renderMode: 'react',
-  setRenderMode: (mode) => {
-    set({ renderMode: mode });
-    withEngine(get, (e) => e.setRenderMode(mode));
-  },
-
-  activePanel: 'none',
-  setActivePanel: (panel) => set({ activePanel: panel }),
-
-  layers: [
-    { type: 'agents', label: 'Agents', visible: true },
-    { type: 'nodes', label: 'Nodes', visible: true },
-    { type: 'edges', label: 'Connections', visible: true },
-    { type: 'groups', label: 'Groups', visible: true },
-  ],
-
-  toggleLayer: (type) => {
-    set(state => ({
-      layers: state.layers.map(l => l.type === type ? { ...l, visible: !l.visible } : l)
-    }));
-    withEngine(get, (e) => e.updateLayerConfig(get().layers));
-  },
-
-  moveLayer: (type, direction) => {
-    const state = get();
-    const index = state.layers.findIndex(l => l.type === type);
-    if (index === -1) return;
-    if (direction === 'up' && index === 0) return;
-    if (direction === 'down' && index === state.layers.length - 1) return;
-
-    const newLayers = [...state.layers];
-    const swapIndex = direction === 'up' ? index - 1 : index + 1;
-    [newLayers[index], newLayers[swapIndex]] = [newLayers[swapIndex], newLayers[index]];
+  constructor(app: PIXI.Application, bus: SignalBus, worldBounds?: { width: number; height: number }) {
+    super(bus);
+    this.app = app;
+    this.container = new PIXI.Container();
+    this.container.eventMode = 'none';
     
-    set({ layers: newLayers });
-    withEngine(get, (e) => e.updateLayerConfig(newLayers));
-  },
+    if (worldBounds) this.config.worldBounds = worldBounds;
 
-  physicsConfig: {
-    gravity: 0.25,
-    friction: 0.85,
-    repulsion: 0.8,
-    stiffness: 0.05,
-    collisionRadius: 80,
-    groupingForce: 0.8,
-    groupDistance: 100,
-    orbitSpeed: 1.0
-  },
+    this.trailGraphics = new PIXI.Graphics();
+    this.beamGraphics = new PIXI.Graphics();
+    this.container.addChild(this.trailGraphics);
+    this.container.addChild(this.beamGraphics);
 
-  groupingField: 'groupId',
+    // Initialize Logic & Renderer with defaults
+    this.logic = new AgentLogic(this.createLogicConfig({}));
+    this.renderer = new AgentRenderer(this.createRendererConfig({}));
 
-  setPhysicsConfig: (config) => {
-    set((state) => ({ physicsConfig: { ...state.physicsConfig, ...config } }));
-    withEngine(get, (e) => e.updatePhysicsConfig(get().physicsConfig));
-  },
+    this.initializeAgents();
+  }
 
-  setGroupingField: (field) => {
-    set({ groupingField: field });
-    withEngine(get, (e) => e.setGroupingField(field));
-  },
+  public updateConfig(newConfig: AgentConfig) {
+      // Map store config to internal config objects
+      this.logic.updateConfig(this.createLogicConfig(newConfig));
+      this.renderer.updateConfig(this.createRendererConfig(newConfig));
 
-  cardScale: { mini: 1.0, full: 1.0 },
-
-  setCardScale: (scale) => {
-    set((state) => ({ cardScale: { ...state.cardScale, ...scale } }));
-    withEngine(get, (e) => e.updateCardScale(get().cardScale));
-  },
-
-  backgroundConfig: {
-    enabled: true,
-    speed: 1.0,
-    opacity: 1.0,
-    nebulaDensity: 0.5
-  },
-
-  setBackgroundConfig: (config) => {
-    set((state) => ({ backgroundConfig: { ...state.backgroundConfig, ...config } }));
-    withEngine(get, (e) => e.updateBackgroundConfig(get().backgroundConfig));
-  },
-
-  cameraConfig: DEFAULT_CAMERA_CONFIG,
-
-  setCameraConfig: (input) => {
-    set((state) => {
-      const newConfig = typeof input === 'function' ? input(state.cameraConfig) : input;
-      // Deep merge for panning object to prevent overwrites
-      let panning = state.cameraConfig.panning;
-      if (newConfig.panning) {
-          panning = { ...panning, ...newConfig.panning };
+      if (newConfig.count !== undefined && newConfig.count !== this.agents.length) {
+          this.reinitializeAgents(newConfig.count);
       }
       
-      const merged = { 
-          ...state.cameraConfig, 
-          ...newConfig,
-          panning 
-      };
-      return { cameraConfig: merged };
-    });
-    withEngine(get, (e) => e.updateCameraConfig(get().cameraConfig));
-  },
-
-  agentConfig: {
-    enabled: true,
-    count: 12,
-
-    // === MOVEMENT ===
-    speed: 1.5,
-    acceleration: 0.8,
-    deceleration: 0.9,
-    turnSpeed: 0.15,
-    orbitSpeed: 1.0,
-    orbitRadius: 1.0,
-    orbitTilt: 0.3,
-    orbitVariation: 0.2,
-
-    // === VISUAL ===
-    size: 1.0,
-    sizeVariation: 0.2,
-    glowIntensity: 1.0,
-    glowSize: 1.0,
-    trailLength: 8,
-    trailWidth: 1.0,
-    trailFade: 0.85,
-    pulseSpeed: 1.0,
-
-    // === COLLISION AVOIDANCE ===
-    avoidanceRadius: 150,
-    avoidanceStrength: 1.0,
-    avoidanceSmoothing: 0.9,
-    separationWeight: 1.5,
-    alignmentWeight: 0.5,
-    cohesionWeight: 0.3,
-
-    // === LASER BEAMING ===
-    beamEnabled: true,
-    beamIntensity: 1.0,
-    beamWidth: 1.0,
-    beamRange: 150,
-    beamPulseSpeed: 1.0,
-    beamColorShift: 0.3,
-    approachSpeed: 2.0,
-    approachCurve: 0.5,
-    hoverSpeed: 0.8,
-    hoverRadius: 60,
-    hoverJitter: 0.3,
-
-    // === ENTRANCE/EXIT (WARP) ===
-    warpSpeed: 1.0,
-    warpCurve: 0.6,
-    entranceSpread: 200,
-    exitSpread: 200,
-    cometTrailLength: 20,
-    cometGlowIntensity: 2.0,
-
-    // === IDLE BEHAVIOR ===
-    idleTimeout: 300,           // 5 minutes in seconds
-    idleOrbitSpeed: 0.5,
-    idleOrbitRadius: 120,
-    idleWander: 0.2,
-
-    // === AGENT TYPES ===
-    humanRatio: 0.5,
-    humanSpeedBonus: 1.2,
-    aiSpeedBonus: 1.0,
-    humanColor: '#3b82f6',
-    aiColor: '#10b981',
-
-    // === FORMATION ===
-    formationType: 'swarm',
-    formationTightness: 0.7,
-    formationSpeed: 0.9,
-
-    // === INTERACTION ===
-    hoverScale: 1.3,
-    selectedScale: 1.5,
-    hitRadius: 30
-  },
-
-  setAgentConfig: (config) => {
-    set((state) => ({ agentConfig: { ...state.agentConfig, ...config } }));
-    withEngine(get, (e) => e.updateAgentConfig(get().agentConfig));
-  },
-
-  parallaxConfig: DEFAULT_PARALLAX_CONFIG,
-
-  setParallaxConfig: (config) => {
-    set((state) => ({ parallaxConfig: { ...state.parallaxConfig, ...config } }));
-    withEngine(get, (e) => e.updateParallaxConfig(get().parallaxConfig));
-  },
-
-  // Agent Demo Actions
-  assignRandomTargets: () => {
-    withEngine(get, (e) => {
-      if (e.agentSystem) {
-        e.agentSystem.setRandomTargets(e.graphData.nodes);
-      }
-    });
-  },
-
-  clearAllTargets: () => {
-    withEngine(get, (e) => {
-      if (e.agentSystem) {
-        e.agentSystem.clearAllTargets();
-      }
-    });
-  },
-
-  exitRandomAgents: (count = 3) => {
-    withEngine(get, (e) => {
-      if (e.agentSystem) {
-        e.agentSystem.exitRandomAgents(count);
-      }
-    });
-  },
-
-  exitAllAgents: () => {
-    withEngine(get, (e) => {
-      if (e.agentSystem) {
-        e.agentSystem.exitAllAgents();
-      }
-    });
-  },
-
-  zoomIn: () => withEngine(get, (e) => e.zoomIn()),
-  zoomOut: () => withEngine(get, (e) => e.zoomOut()),
-  fitView: () => withEngine(get, (e) => e.fitView()),
-  
-  fitToFocusedNode: () => {
-    const id = get().selectedNodeId;
-    if (id) withEngine(get, (e) => e.fitToFocusedNode(id));
+      // Force update of sprite visuals immediately
+      this.agents.forEach(agent => {
+          const sprite = this.agentSprites.get(agent.id);
+          if (sprite) this.renderer.updateVisual(agent, sprite, this.time);
+      });
   }
-}));
+
+  private createLogicConfig(overrides: Partial<AgentConfig>) {
+      // Mapping logic... simplified for brevity, assumes defaults are managed
+      return {
+          humanRatio: overrides.humanRatio ?? 0.5,
+          orbitSpeedBase: 0.0003 * (overrides.orbitSpeed ?? 1),
+          floatSpeedBase: 0.002,
+          speedMultiplier: overrides.speed ?? 1,
+          orbitRadiusMultiplier: overrides.orbitRadius ?? 1,
+          worldBounds: this.config.worldBounds,
+          nodeAvoidanceRadius: overrides.avoidanceRadius ?? 120,
+          avoidanceStrength: overrides.avoidanceStrength ?? 0.5,
+          entranceDuration: 2000 / (overrides.warpSpeed ?? 1),
+          exitDuration: 1500 / (overrides.warpSpeed ?? 1),
+          edgeMargin: 100,
+          beamApproachDistance: overrides.hoverRadius ?? 80,
+          beamApproachDuration: 1500,
+          hoverDistance: overrides.hoverRadius ?? 60,
+          hoverOrbitSpeed: 0.001,
+          trailLength: overrides.trailLength ?? 8,
+          warpTrailLength: 20, // Longer trails for comet effect during warp
+          beamEnabled: overrides.beamEnabled ?? true,
+          beamIntensity: overrides.beamIntensity ?? 1.0,
+          beamPulseSpeed: 0.008
+      };
+  }
+
+  private createRendererConfig(overrides: Partial<AgentConfig>) {
+      return {
+          colors: this.config.colors,
+          sizeMultiplier: overrides.size ?? 1,
+          entranceDuration: 2000 / (overrides.warpSpeed ?? 1),
+          exitDuration: 1500 / (overrides.warpSpeed ?? 1),
+          beamEnabled: overrides.beamEnabled ?? true,
+          beamWidthBase: 4 * (overrides.beamWidth ?? 1),
+          beamCoreWidth: 1.5,
+          impactRippleCount: 3,
+          impactRippleSpeed: 0.02
+      };
+  }
+
+  private reinitializeAgents(count: number) {
+      this.agents.forEach(agent => {
+          const sprite = this.agentSprites.get(agent.id);
+          if (sprite) {
+              gsap.killTweensOf(sprite);
+              sprite.destroy({ children: true });
+          }
+      });
+      this.agentSprites.clear();
+      this.agents = [];
+      this.initializeAgents(count);
+  }
+
+  private initializeAgents(count: number = 12) {
+    const edges: ('top' | 'bottom' | 'left' | 'right')[] = ['top', 'bottom', 'left', 'right'];
+    for (let i = 0; i < count; i++) {
+      const isHuman = i < count * this.config.humanRatio;
+      const angle = (i / count) * Math.PI * 2;
+      const radius = 300 + Math.random() * 400;
+      const entranceEdge = edges[i % edges.length];
+      const edgePos = this.logic.getEdgePosition(entranceEdge);
+      
+      const agent: AgentData = {
+        id: `agent-${i}`,
+        x: edgePos.x,
+        y: edgePos.y,
+        vx: 0,
+        vy: 0,
+        type: isHuman ? 'human' : 'ai',
+        name: isHuman ? `Operator ${i + 1}` : `AI Unit ${i + 1}`,
+        energy: 0.7 + Math.random() * 0.3,
+        targetNodeId: null,
+        isBeaming: false,
+        beamProgress: 0,
+        color: isHuman ? this.config.colors.human : this.config.colors.ai,
+        size: isHuman ? 12 : 10,
+        pulsePhase: Math.random() * Math.PI * 2,
+        rotation: Math.random() * Math.PI * 2,
+        rotationSpeed: (Math.random() - 0.5) * 0.02,
+        orbitCenterX: 0,
+        orbitCenterY: 0,
+        orbitRadius: radius,
+        orbitAngle: angle,
+        orbitSpeed: 0.0003 * (0.5 + Math.random()),
+        floatOffset: Math.random() * Math.PI * 2,
+        floatSpeed: 0.002 * (0.8 + Math.random() * 0.4),
+        trail: [],
+        isEntering: true,
+        isExiting: false,
+        entranceProgress: 0,
+        exitProgress: 0,
+        entranceEdge,
+        exitEdge: 'right',
+        avoidanceVector: { x: 0, y: 0 },
+        avoidanceStrength: 0,
+        isApproaching: false,
+        approachProgress: 0,
+        approachOffset: { x: 0, y: 0 },
+        beamIntensity: 0,
+        beamPulsePhase: Math.random() * Math.PI * 2,
+        isHovered: false,
+        isSelected: false
+      };
+
+      agent.entranceEdgePosition = edgePos;
+      this.agents.push(agent);
+      this.agentSprites.set(agent.id, this.renderer.createVisual(agent));
+      this.container.addChild(this.agentSprites.get(agent.id)!);
+    }
+  }
+
+  updateAgents(delta: number, nodes: NodeData[]) {
+    this.time += delta;
+
+    // Check for idle timeout (5 minutes = 300000ms) and auto-exit
+    const now = Date.now();
+    this.agents.forEach(agent => {
+        if (agent.idleStartTime && !agent.isEntering && !agent.isExiting) {
+            const idleDuration = now - agent.idleStartTime;
+            if (idleDuration >= 300000) { // 5 minutes
+                this.exitAgent(agent);
+            }
+        }
+    });
+
+    // Get screen center and world scale for parallax calculation
+    const screenCenter = { x: this.app.screen.width / 2, y: this.app.screen.height / 2 };
+    const worldScale = this.container.worldTransform.a;
+
+    this.agents.forEach(agent => {
+        this.logic.update(agent, delta, this.time, nodes);
+        const sprite = this.agentSprites.get(agent.id);
+        if (sprite) this.renderer.updateVisual(agent, sprite, this.time, screenCenter, worldScale);
+    });
+    this.renderer.renderTrails(this.trailGraphics, this.agents, screenCenter, worldScale);
+    this.renderer.renderBeams(this.beamGraphics, this.agents, nodes, this.time, screenCenter, worldScale);
+  }
+
+  private exitAgent(agent: AgentData) {
+      agent.isExiting = true;
+      agent.exitProgress = 0;
+      agent.exitStartPosition = { x: agent.x, y: agent.y };
+      agent.exitEdgePosition = this.logic.getEdgePosition(agent.exitEdge);
+      // Clear idle state
+      agent.idleStartTime = undefined;
+      agent.lastTargetNodeId = undefined;
+      this.setAgentTarget(agent.id, null);
+  }
+
+  // Public Control API
+  setAgentTarget(agentId: string, nodeId: string | number | null) {
+      const agent = this.agents.find(a => a.id === agentId);
+      if (!agent || agent.isEntering || agent.isExiting) return;
+
+      // If clearing target and agent was beaming, save the last target for idle behavior
+      if (!nodeId && agent.targetNodeId && agent.isBeaming) {
+          agent.lastTargetNodeId = agent.targetNodeId;
+          agent.idleStartTime = Date.now();
+      }
+
+      agent.targetNodeId = nodeId;
+
+      if (nodeId) {
+          agent.isApproaching = true;
+          agent.approachProgress = 0;
+          agent.isBeaming = false;
+          agent.beamProgress = 0;
+          agent.beamIntensity = 0;
+          // Clear idle state when getting a new target
+          agent.idleStartTime = undefined;
+          // Clear trail to prevent artifacts when starting approach
+          agent.trail = [];
+          agent.approachStartPosition = null;
+          agent.hasReachedApproach = false;
+      } else {
+          agent.isApproaching = false;
+          agent.isBeaming = false;
+          agent.beamProgress = 0;
+          agent.beamIntensity = 0;
+          agent.approachStartPosition = null;
+      }
+  }
+
+  setRandomTargets(nodes: NodeData[]) {
+      const available = nodes.filter(n => n.type === 'task' || n.type === 'project');
+      if (available.length === 0) return;
+      this.agents.forEach(agent => {
+          if (!agent.isEntering && !agent.isExiting) {
+              this.setAgentTarget(agent.id, Math.random() > 0.3 ? available[Math.floor(Math.random() * available.length)].id : null);
+          }
+      });
+  }
+
+  clearAllTargets() {
+      this.agents.forEach(a => this.setAgentTarget(a.id, null));
+  }
+
+  exitRandomAgents(count: number = 3) {
+      const available = this.agents.filter(a => !a.isEntering && !a.isExiting).sort(() => Math.random() - 0.5);
+      available.slice(0, count).forEach(a => this.exitAgent(a));
+  }
+
+  exitAllAgents() {
+    this.exitRandomAgents(this.agents.length);
+  }
+
+  // Agent interaction methods
+  hitTestAgent(screenX: number, screenY: number): string | null {
+    // Convert screen coordinates to world coordinates using the container's world transform
+    const worldTransform = this.container.worldTransform;
+    const worldX = (screenX - worldTransform.tx) / worldTransform.a;
+    const worldY = (screenY - worldTransform.ty) / worldTransform.d;
+
+    // Get screen center and world scale for parallax calculation
+    const screenCenter = { x: this.app.screen.width / 2, y: this.app.screen.height / 2 };
+    const worldScale = worldTransform.a;
+
+    const hitRadius = 30; // Slightly larger than visual size for better UX
+    let closestAgent: AgentData | null = null;
+    let closestDist = Infinity;
+    
+    for (const agent of this.agents) {
+      // Calculate parallax offset for hit testing
+      const parallaxOffset = this.renderer.calculateParallaxOffset(agent, screenCenter, worldScale);
+      const agentX = agent.x + parallaxOffset.x;
+      const agentY = agent.y + parallaxOffset.y;
+
+      const dx = agentX - worldX;
+      const dy = agentY - worldY;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      
+      if (dist < hitRadius && dist < closestDist) {
+        closestDist = dist;
+        closestAgent = agent;
+      }
+    }
+    
+    return closestAgent ? closestAgent.id : null;
+  }
+
+  setAgentHovered(agentId: string | null) {
+    this.agents.forEach(agent => {
+      agent.isHovered = agent.id === agentId;
+    });
+  }
+
+  setAgentSelected(agentId: string | null) {
+    this.agents.forEach(agent => {
+      agent.isSelected = agent.id === agentId;
+    });
+  }
+
+  getHoveredAgent(): AgentData | null {
+    return this.agents.find(a => a.isHovered) || null;
+  }
+
+  getSelectedAgent(): AgentData | null {
+    return this.agents.find(a => a.isSelected) || null;
+  }
+
+  destroy() {
+      this.agentSprites.forEach(s => { gsap.killTweensOf(s); s.destroy(); });
+      this.agentSprites.clear();
+      this.container.destroy({ children: true });
+  }
+}
+```
+
+## File: packages/axura-renderer-pixi/src/engine/systems/RenderSystem.ts
+```typescript
+import * as PIXI from 'pixi.js';
+import gsap from 'gsap';
+import { GraphData, NodeData, EdgeData, RenderMode, CardScaleConfig, NodeType } from '@axura/schema';
+import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII, lerpColor, getTypeIcon, GroupSystem, ParallaxSystem, BaseSystem, SignalBus } from '@axura/core';
+import { CameraSystem } from './CameraSystem';
+import { createPixiMiniCard } from '../visuals/PixiMiniCard';
+import { createPixiFullCard } from '../visuals/PixiFullCard';
+
+// Extended type definitions for PIXI.Container with custom properties
+interface NodeSprite extends PIXI.Container {
+    nodeData: NodeData;
+    nodeIndex: number;
+    isHiding?: boolean;
+    _lastParallaxScale?: number;
+}
+
+interface GuideSprite extends PIXI.Container {
+    targetId?: string | number;
+    targetIndex?: number;
+    sourceIndex?: number;
+}
+
+interface GroupVisual {
+    x: number;
+    y: number;
+    radius: number;
+    scale: number;
+    isExiting: boolean;
+    _color?: number;
+    _label?: string;
+    _count?: number;
+}
+
+export class RenderSystem extends BaseSystem {
+    // Containers & Graphics
+    app: PIXI.Application;
+    worldContainer: PIXI.Container;
+    overlayContainer: PIXI.Container;
+    groupsContainer: PIXI.Container;
+    nodesContainer: PIXI.Container;
+    focusedNodesContainer: PIXI.Container;
+    guidesContainer: PIXI.Container;
+    edgesContainer: PIXI.Container;
+    focusedEdgesContainer: PIXI.Container;
+    edgesGraphics: PIXI.Graphics;
+    focusedEdgesGraphics: PIXI.Graphics;
+    groupsGraphics: PIXI.Graphics;
+    groupLabels: PIXI.Container;
+
+    // Visual State
+    nodeSprites: NodeSprite[] = [];
+    groupTextMap: Map<string, PIXI.Text> = new Map();
+    renderMode: RenderMode = 'react';
+    cardScale: CardScaleConfig = { mini: 1.0, full: 1.0 };
+
+    // Selection State (Synced from Engine/Store)
+    private selectedNodeSprite: NodeSprite | null = null;
+    private hoveredNodeSprite: NodeSprite | null = null;
+    private connectedNodes: Set<number> = new Set();
+
+    // Group Visuals Cache (GSAP managed)
+    private groupVisuals: Map<string, GroupVisual> = new Map();
+
+    // Guide/Navigation State
+    private activeGuides: GuideSprite[] = [];
+    private guidePool: GuideSprite[] = [];
+    private onNavigate: ((targetId: string | number) => void) | null = null;
+
+    // Caching for Optimization
+    private lastDetailLevel: number = -1;
+    private lastRenderMode: RenderMode = 'react';
+    private lastCameraSystem: CameraSystem | null = null;
+
+    // 3D Parallax System
+    private parallaxSystem: ParallaxSystem;
+
+    // Filters
+    private blurFilter: PIXI.BlurFilter;
+
+    constructor(app: PIXI.Application, worldContainer: PIXI.Container, overlayContainer: PIXI.Container, bus: SignalBus, parallaxSystem: ParallaxSystem) {
+        super(bus);
+        this.app = app;
+        this.worldContainer = worldContainer;
+        this.overlayContainer = overlayContainer;
+        this.parallaxSystem = parallaxSystem;
+
+        this.groupsContainer = new PIXI.Container();
+        this.edgesContainer = new PIXI.Container();
+        this.guidesContainer = new PIXI.Container();
+        this.nodesContainer = new PIXI.Container();
+        this.focusedNodesContainer = new PIXI.Container();
+        this.focusedEdgesContainer = new PIXI.Container();
+        this.groupLabels = new PIXI.Container();
+
+        this.edgesGraphics = new PIXI.Graphics();
+        this.focusedEdgesGraphics = new PIXI.Graphics();
+        this.groupsGraphics = new PIXI.Graphics();
+
+        this.worldContainer.addChild(this.groupsContainer);
+        this.worldContainer.addChild(this.edgesContainer);
+        this.worldContainer.addChild(this.guidesContainer);
+        this.worldContainer.addChild(this.nodesContainer);
+        this.worldContainer.addChild(this.focusedEdgesContainer);
+        this.worldContainer.addChild(this.focusedNodesContainer);
+        this.worldContainer.addChild(this.groupLabels);
+
+        this.groupsContainer.addChild(this.groupsGraphics);
+        this.edgesContainer.addChild(this.edgesGraphics);
+        this.focusedEdgesContainer.addChild(this.focusedEdgesGraphics);
+
+        this.blurFilter = new PIXI.BlurFilter();
+        this.blurFilter.strength = 5;
+    }
+
+    /**
+     * Calculate z-depth for a node based on its properties
+     * Returns a value between 0 (farthest) and 1 (closest to camera)
+     */
+    private calculateNodeZDepth(node: NodeData): number {
+        // Base depth from heat (higher heat = closer)
+        let depth = node.heat * 0.4;
+
+        // Priority adds depth (higher priority = closer)
+        depth += (node.priority / 10) * 0.3;
+
+        // Progress adds depth (more complete = closer)
+        depth += (node.progress / 100) * 0.2;
+
+        // Type-based depth adjustment
+        const typeDepthBonus: Record<NodeType, number> = {
+            project: 0.1,
+            task: 0.05,
+            person: 0.15,
+            milestone: 0.2,
+            blocker: 0.25
+        };
+        depth += typeDepthBonus[node.type] || 0;
+
+        // Clamp to 0-1 range
+        return Math.max(0, Math.min(1, depth));
+    }
+
+    /**
+     * Calculate parallax offset for a node based on its z-depth and camera position
+     * Returns {x, y} offset in world coordinates
+     */
+    public calculateParallaxOffset(node: NodeData, cameraSystem: CameraSystem): { x: number; y: number } {
+        if (!this.parallaxSystem.config.enabled || !this.parallaxSystem.config.nodeDepthEnabled) return { x: 0, y: 0 };
+
+        const zDepth = node.zDepth ?? this.calculateNodeZDepth(node);
+        return this.parallaxSystem.getWorldOffset(
+            node.x, 
+            node.y, 
+            zDepth, 
+            cameraSystem.getWorldTransform(), 
+            this.app.screen
+        );
+    }
+
+    /**
+     * Calculate scale multiplier based on z-depth
+     * Nodes closer to camera appear larger
+     */
+    public calculateParallaxScale(node: NodeData): number {
+        if (!this.parallaxSystem.config.enabled || !this.parallaxSystem.config.nodeDepthEnabled) return 1;
+
+        const zDepth = node.zDepth ?? this.calculateNodeZDepth(node);
+        return this.parallaxSystem.getScale(zDepth, 4);
+    }
+
+    setNavigationHandler(handler: (targetId: string | number) => void) {
+        this.onNavigate = handler;
+    }
+
+    private getGuideFromPool(): GuideSprite {
+        let guide = this.guidePool.pop();
+        if (!guide) {
+            guide = new PIXI.Container() as GuideSprite;
+            guide.eventMode = 'static';
+            guide.cursor = 'pointer';
+
+            // Hit Area / Background
+            const bg = new PIXI.Graphics();
+            bg.circle(0, 0, 11);
+            bg.fill({ color: COLORS.bgLight, alpha: 1 });
+            bg.stroke({ color: COLORS.edgeActive, width: 2 });
+            guide.addChild(bg);
+
+            // Arrow Icon
+            const arrow = new PIXI.Graphics();
+            arrow.moveTo(-3, -4);
+            arrow.lineTo(5, 0);
+            arrow.lineTo(-3, 4);
+            arrow.stroke({ color: COLORS.guide, width: 2, cap: 'round', join: 'round' });
+            guide.addChild(arrow);
+
+            // Use pointertap for reliable click detection
+            guide.on('pointertap', (e) => {
+                e.stopPropagation();
+                const targetId = guide!.targetId;
+                if (this.onNavigate && targetId !== undefined) {
+                    this.onNavigate(targetId);
+                }
+            });
+        }
+        guide.visible = true;
+        guide.alpha = 0; // Fade in
+        return guide;
+    }
+
+    private pendingNodes: { node: NodeData; index: number }[] = [];
+    private isBatchProcessing = false;
+    private batchSize = 10; // Process 10 nodes per frame
+
+    setData(data: GraphData, onHover: (id: string | number | null) => void) {
+        this.nodesContainer.removeChildren();
+        this.focusedNodesContainer.removeChildren();
+        this.groupLabels.removeChildren();
+        this.nodeSprites = [];
+        this.groupVisuals.clear();
+        this.groupTextMap.clear();
+        this.selectedNodeSprite = null;
+        this.hoveredNodeSprite = null;
+
+        // Store nodes for batch processing instead of creating all at once
+        this.pendingNodes = data.nodes.map((node, index) => ({ node, index }));
+        this.isBatchProcessing = true;
+        this.onHover = onHover;
+    }
+
+    private onHover: ((id: string | number | null) => void) | null = null;
+
+    processBatch(): boolean {
+        if (!this.isBatchProcessing || this.pendingNodes.length === 0) {
+            this.isBatchProcessing = false;
+            return false;
+        }
+
+        const batch = this.pendingNodes.splice(0, this.batchSize);
+        batch.forEach(({ node, index }) => {
+            const sprite = this.createNodeSprite(node, index, this.onHover!);
+            this.nodeSprites.push(sprite);
+            this.nodesContainer.addChild(sprite);
+        });
+
+        return this.pendingNodes.length > 0;
+    }
+
+    createNodeSprite(node: NodeData, index: number, onHover: (id: string | number | null) => void): NodeSprite {
+        const container = new PIXI.Container() as NodeSprite;
+        container.x = node.x;
+        container.y = node.y;
+        container.eventMode = 'static';
+        container.cursor = 'pointer';
+
+        // Start invisible/small for entrance animation
+        container.scale.set(0);
+
+        container.nodeData = node;
+        container.nodeIndex = index;
+
+        // Level 1: Heat dot
+        const heatDot = new PIXI.Graphics();
+        const heatColor = lerpColor(COLORS.heatLow, COLORS.heatHigh, node.heat);
+        heatDot.circle(0, 0, 8);
+        heatDot.fill({ color: heatColor, alpha: 0.8 });
+        heatDot.label = 'heatDot';
+        container.addChild(heatDot);
+
+        // Level 2: Glow dot
+        const glowDot = new PIXI.Graphics();
+        glowDot.circle(0, 0, 16);
+        glowDot.fill({ color: (COLORS as Record<string, number>)[node.type], alpha: 0.6 });
+        glowDot.circle(0, 0, 12);
+        glowDot.fill({ color: (COLORS as Record<string, number>)[node.type], alpha: 0.9 });
+        glowDot.label = 'glowDot';
+        glowDot.visible = false;
+        container.addChild(glowDot);
+
+        // Level 3: Badge
+        const badge = new PIXI.Container();
+        const badgeGfx = new PIXI.Graphics();
+        const badgeRadius = 24;
+        const badgeColor = (COLORS as Record<string, number>)[node.type];
+
+        // Background Circle
+        badgeGfx.circle(0, 0, badgeRadius);
+        badgeGfx.fill({ color: COLORS.bgLight });
+
+        // Progress Track (Dimmed) & Value (Active)
+        badgeGfx.stroke({ color: badgeColor, width: 3, alpha: 0.2 }); // Track
+
+        const startAngle = -Math.PI / 2;
+        const endAngle = startAngle + ((Math.PI * 2) * (node.progress / 100));
+
+        if (node.progress > 0) {
+            badgeGfx.beginPath();
+            badgeGfx.arc(0, 0, badgeRadius, startAngle, endAngle);
+            badgeGfx.stroke({ color: badgeColor, width: 3, cap: 'round' });
+        }
+
+        badge.addChild(badgeGfx);
+
+        const badgeIcon = new PIXI.Text({
+            text: getTypeIcon(node.type),
+            style: {
+                fontFamily: 'Inter, system-ui, sans-serif',
+                fontSize: 22,
+                fill: badgeColor,
+            },
+            resolution: window.devicePixelRatio * 2
+        });
+        badgeIcon.anchor.set(0.5);
+        badge.addChild(badgeIcon); // Add text on top of graphics
+
+        badge.label = 'badge';
+        badge.visible = false;
+        container.addChild(badge);
+
+        // Selection ring (Moved before cards so it renders behind them)
+        const selectionRing = new PIXI.Graphics();
+        selectionRing.label = 'selectionRing';
+        selectionRing.visible = false;
+        container.addChild(selectionRing);
+
+        // Level 4: Pixi Mini Card (Hidden by default)
+        const miniCard = createPixiMiniCard(node);
+        miniCard.label = 'miniCard';
+        miniCard.scale.set(this.cardScale.mini);
+        miniCard.visible = false;
+        container.addChild(miniCard);
+
+        // Level 5: Pixi Full Card (Hidden by default)
+        const fullCard = createPixiFullCard(node);
+        fullCard.label = 'fullCard';
+        fullCard.scale.set(this.cardScale.full);
+        fullCard.visible = false;
+        container.addChild(fullCard);
+
+        container.on('pointerover', () => {
+            onHover(node.id);
+            this.animateHover(container, true);
+        });
+        container.on('pointerout', () => {
+            onHover(null);
+            this.animateHover(container, false);
+        });
+
+        // Entrance Animation
+        gsap.to(container.scale, {
+            x: 1, y: 1,
+            duration: 0.6,
+            ease: "back.out(1.7)",
+            delay: Math.random() * 0.3 // Stagger slightly
+        });
+
+        return container;
+    }
+
+    animateHover(container: NodeSprite, isHovered: boolean) {
+        // Don't animate hidden/hiding nodes
+        if (container.isHiding) return;
+        if (container.scale.x < 0.01) return;
+
+        gsap.to(container.scale, {
+            x: isHovered ? 1.2 : 1.0,
+            y: isHovered ? 1.2 : 1.0,
+            duration: 0.3,
+            ease: "back.out(2)"
+        });
+    }
+
+    setRenderMode(mode: RenderMode, cameraSystem?: CameraSystem) {
+        this.renderMode = mode;
+        // Force refresh if we have a camera (either passed or cached)
+        const cam = cameraSystem || this.lastCameraSystem;
+        if (cam) {
+            // Reset cache to force update
+            this.lastDetailLevel = -1;
+            this.updateDetailLevel(cam, true);
+        }
+    }
+
+    syncSprites(nodes: NodeData[], groupSystem?: GroupSystem) {
+        const cameraSystem = this.lastCameraSystem!;
+        const transform = cameraSystem.getWorldTransform();
+        const screen = this.app.screen;
+        const { enabled, nodeDepthEnabled } = this.parallaxSystem.config;
+
+        nodes.forEach((node, i) => {
+            if (this.nodeSprites[i]) {
+                const sprite = this.nodeSprites[i];
+
+                if (node.zDepth === undefined) {
+                    node.zDepth = this.calculateNodeZDepth(node);
+                }
+
+                let parallaxX = 0, parallaxY = 0, parallaxScale = 1;
+
+                if (enabled && nodeDepthEnabled) {
+                    let zDepth = node.zDepth;
+                    if (node.groupId && groupSystem) {
+                        const group = groupSystem.computedGroups.get(node.groupId);
+                        if (group && group.zDepth !== undefined) zDepth = group.zDepth;
+                    }
+
+                    const offset = this.parallaxSystem.getWorldOffset(node.x, node.y, zDepth, transform, screen);
+                    parallaxX = offset.x;
+                    parallaxY = offset.y;
+                    parallaxScale = this.parallaxSystem.getScale(node.zDepth, 2);
+                }
+
+                sprite.x = node.x + parallaxX;
+                sprite.y = node.y + parallaxY;
+                
+                // Apply parallax scale to all child elements for depth effect at all levels
+                const heatDot = sprite.getChildByLabel('heatDot');
+                const glowDot = sprite.getChildByLabel('glowDot');
+                const badge = sprite.getChildByLabel('badge');
+                const miniCard = sprite.getChildByLabel('miniCard');
+                const fullCard = sprite.getChildByLabel('fullCard');
+
+                // Apply scale to individual elements for depth effect at all levels
+                if (heatDot) heatDot.scale.set(parallaxScale);
+                if (glowDot) glowDot.scale.set(parallaxScale);
+                if (badge) badge.scale.set(parallaxScale);
+                if (miniCard) miniCard.scale.set(this.cardScale.mini * parallaxScale);
+                if (fullCard) fullCard.scale.set(this.cardScale.full * parallaxScale);
+            }
+        });
+    }
+
+    updateVisibility(nodes: NodeData[]) {
+        nodes.forEach((node, i) => {
+            const sprite = this.nodeSprites[i];
+            if (!sprite) return;
+
+            const shouldBeVisible = !node._isHidden;
+
+            if (shouldBeVisible) {
+                if (!sprite.visible || sprite.isHiding) {
+                    sprite.visible = true;
+                    sprite.isHiding = false;
+                    sprite.eventMode = 'static';
+                    gsap.to(sprite.scale, { x: 1, y: 1, duration: 0.4, ease: "back.out(1.7)", overwrite: 'auto' });
+                }
+            } else {
+                if (sprite.visible && !sprite.isHiding) {
+                    sprite.isHiding = true;
+                    sprite.eventMode = 'none'; // Disable interactions immediately
+                    gsap.to(sprite.scale, {
+                        x: 0, y: 0,
+                        duration: 0.3,
+                        ease: "power2.in",
+                        overwrite: 'auto',
+                        onComplete: () => { if (sprite.isHiding) sprite.visible = false; }
+                    });
+                }
+            }
+        });
+    }
+
+    updateCardScale(scale: CardScaleConfig) {
+        this.cardScale = scale;
+        // Update existing sprites
+        this.nodeSprites.forEach(sprite => {
+            const mini = sprite.getChildByLabel('miniCard');
+            const full = sprite.getChildByLabel('fullCard');
+            if (mini) mini.scale.set(scale.mini);
+            if (full) full.scale.set(scale.full);
+        });
+        // Re-calculate hit areas immediately
+        if (this.lastCameraSystem) this.updateDetailLevel(this.lastCameraSystem, true);
+    }
+
+    updateSelectionState(selectedId: string | number | null, hoveredId: string | number | null, nodes: NodeData[], edges: EdgeData[]) {
+        this.connectedNodes.clear();
+
+        // Return old guides to pool
+        this.activeGuides.forEach(g => {
+            g.visible = false;
+            g.removeAllListeners('pointerover');
+            this.guidePool.push(g);
+        });
+        this.activeGuides = [];
+        this.guidesContainer.removeChildren();
+
+        this.selectedNodeSprite = null;
+        this.hoveredNodeSprite = null;
+
+        const isFocusMode = selectedId !== null;
+        const blurFilters = isFocusMode ? [this.blurFilter] : null;
+
+        // Apply Blur to Background Layers
+        this.groupsContainer.filters = blurFilters;
+        this.edgesContainer.filters = blurFilters;
+        this.nodesContainer.filters = blurFilters;
+        this.groupLabels.filters = blurFilters;
+
+        if (selectedId !== null) {
+            const index = nodes.findIndex(n => n.id === selectedId);
+            if (index !== -1) {
+                this.selectedNodeSprite = this.nodeSprites[index];
+                this.connectedNodes.add(index);
+                edges.forEach(edge => {
+                    if (edge.source === index) this.connectedNodes.add(edge.target);
+                    else if (edge.target === index) this.connectedNodes.add(edge.source);
+                });
+
+                // Create guides for connected nodes
+                edges.forEach(edge => {
+                    let targetIndex = -1;
+                    if (edge.source === index) targetIndex = edge.target;
+                    else if (edge.target === index) targetIndex = edge.source;
+
+                    if (targetIndex !== -1) {
+                        const targetNode = nodes[targetIndex];
+                        // Don't show guides to hidden nodes
+                        if (targetNode._isHidden) return;
+
+                        const guide = this.getGuideFromPool();
+                        guide.targetIndex = targetIndex;
+                        guide.targetId = targetNode.id;
+                        guide.sourceIndex = index;
+
+                        this.guidesContainer.addChild(guide);
+                        this.activeGuides.push(guide);
+
+                        // Fade in animation
+                        gsap.to(guide, { alpha: 1, duration: 0.3, delay: 0.1 });
+                    }
+                });
+            }
+        }
+
+        if (hoveredId !== null) {
+            const index = nodes.findIndex(n => n.id === hoveredId);
+            if (index !== -1) {
+                this.hoveredNodeSprite = this.nodeSprites[index];
+            }
+        }
+
+        // Sort nodes into focused/unfocused containers
+        if (isFocusMode) {
+            this.nodeSprites.forEach((sprite, index) => {
+                // Keep connected nodes and hovered node sharp
+                const isFocused = this.connectedNodes.has(index) || sprite === this.hoveredNodeSprite;
+                
+                if (isFocused) {
+                    if (sprite.parent !== this.focusedNodesContainer) {
+                        this.focusedNodesContainer.addChild(sprite);
+                    }
+                } else {
+                    if (sprite.parent !== this.nodesContainer) {
+                        this.nodesContainer.addChild(sprite);
+                    }
+                }
+            });
+        } else {
+            // Reset: Move everything back to nodesContainer
+            while (this.focusedNodesContainer.children.length > 0) {
+                this.nodesContainer.addChild(this.focusedNodesContainer.children[0]);
+            }
+        }
+
+        // Force update detail to refresh dimming state
+        if (this.lastCameraSystem) {
+            this.updateDetailLevel(this.lastCameraSystem, true);
+        }
+    }
+
+    render(data: GraphData, groupSystem: GroupSystem, cameraSystem: CameraSystem, isGroupingEnabled: boolean) {
+        this.drawGroups(groupSystem, cameraSystem, isGroupingEnabled);
+        this.drawEdges(data, cameraSystem, groupSystem); // Pass group system for parallax consistency
+        this.syncGuides(data.nodes, groupSystem); // Pass group system for parallax consistency
+        this.syncSprites(data.nodes, groupSystem); // Apply parallax effect with group system
+        this.updateDetailLevel(cameraSystem);
+    }
+
+    resetNodeVisuals() {
+        this.nodeSprites.forEach(sprite => {
+            if (!sprite.visible || sprite.isHiding) return;
+
+            // Pop effect: Scale to 0 then back to 1
+            gsap.killTweensOf(sprite.scale);
+            sprite.scale.set(0);
+
+            gsap.to(sprite.scale, {
+                x: 1, y: 1,
+                duration: 0.5,
+                delay: Math.random() * 0.15,
+                ease: "back.out(1.5)"
+            });
+        });
+    }
+
+    private drawGroups(groupSystem: GroupSystem, cameraSystem: CameraSystem, isGroupingEnabled: boolean) {
+        if (!isGroupingEnabled) {
+            this.groupsGraphics.clear();
+            this.groupLabels.visible = false;
+            this.groupVisuals.clear();
+            this.groupTextMap.forEach(l => l.visible = false);
+            return;
+        }
+        this.groupLabels.visible = true;
+        this.groupsGraphics.clear();
+        const zoomLevel = cameraSystem.getCurrentZoomLevelDef();
+
+        // Cache camera transform for parallax calculations
+        const transform = cameraSystem.getWorldTransform();
+        const centerX = this.app.screen.width / 2;
+        const centerY = this.app.screen.height / 2;
+        const scale = transform.scale;
+
+        const currentIds = new Set<string>();
+
+        // 1. Sync Computed Groups -> Visuals (Enter & Update)
+        groupSystem.computedGroups.forEach(group => {
+            if (group.nodes.length === 0) return;
+            currentIds.add(group.id);
+
+            // Calculate and store z-depth if not already set
+            if (group.zDepth === undefined) {
+                group.zDepth = groupSystem.calculateGroupZDepth(group);
+            }
+
+            let visual = this.groupVisuals.get(group.id);
+            if (!visual) {
+                // ENTER: "Blackhole" open
+                visual = { 
+                    x: group.x, 
+                    y: group.y, 
+                    radius: group.radius, 
+                    scale: 0, 
+                    isExiting: false 
+                };
+                this.groupVisuals.set(group.id, visual);
+            }
+
+            if (visual.isExiting) {
+                visual.isExiting = false;
+                gsap.killTweensOf(visual);
+            }
+
+            // Persist color/label data on visual for exit phase
+            visual._color = group.color;
+            visual._label = group.label;
+            visual._count = group.nodes.length;
+
+            gsap.to(visual, {
+                x: group.x,
+                y: group.y,
+                radius: group.radius,
+                scale: 1,
+                duration: 0.6,
+                overwrite: 'auto',
+                ease: "back.out(0.6)"
+            });
+        });
+
+        // 2. Handle Exits
+        this.groupVisuals.forEach((visual, id) => {
+            if (!currentIds.has(id) && !visual.isExiting) {
+                visual.isExiting = true;
+                // EXIT: "Blackhole" close
+                gsap.to(visual, {
+                    scale: 0,
+                    duration: 0.4,
+                    ease: "back.in(0.6)",
+                    onComplete: () => {
+                        this.groupVisuals.delete(id);
+                        const label = this.groupTextMap.get(id);
+                        if (label) label.visible = false;
+                    }
+                });
+            }
+        });
+
+        // 3. Draw Active Visuals with Parallax
+        this.groupVisuals.forEach((visual, id) => {
+            if (visual.scale < 0.01) return;
+
+            const group = groupSystem.computedGroups.get(id);
+            if (!group) return;
+
+            const color = visual._color || COLORS.project;
+            const labelText = visual._label || id;
+            const count = visual._count || 0;
+
+            // Calculate parallax offset for group
+            let parallaxX = 0;
+            let parallaxY = 0;
+            let parallaxScale = 1;
+
+            if (this.parallaxSystem.config.enabled && this.parallaxSystem.config.groupDepthEnabled) {
+                const zDepth = group.zDepth || 0.5;
+                const screenX = visual.x * scale + transform.x;
+                const screenY = visual.y * scale + transform.y;
+                const distX = (screenX - centerX) / centerX;
+                const distY = (screenY - centerY) / centerY;
+                
+                // Parallax offset (groups move differently based on depth)
+                const offset = this.parallaxSystem.getOffset(distX, distY, zDepth);
+                parallaxX = offset.x;
+                parallaxY = offset.y;
+                
+                // Parallax scale (closer groups appear larger) - LIMITED to prevent overlapping
+                // Use smaller multiplier (1 instead of 4) to keep groups from overlapping
+                // Clamp to minimum 0.5 to prevent negative scale (mirroring effect)
+                parallaxScale = this.parallaxSystem.getScale(zDepth, 1);
+            }
+
+            const r = visual.radius * visual.scale * parallaxScale;
+            const alphaScale = visual.scale;
+
+            const alpha = (zoomLevel.detail >= 4 ? 0.03 : 0.08) * alphaScale;
+            const borderAlpha = (zoomLevel.detail >= 4 ? 0.08 : 0.2) * alphaScale;
+
+            // Apply parallax offset to group position
+            const groupX = visual.x + parallaxX;
+            const groupY = visual.y + parallaxY;
+
+            this.groupsGraphics.beginPath();
+            this.groupsGraphics.circle(groupX, groupY, r);
+            this.groupsGraphics.fill({ color, alpha });
+            this.groupsGraphics.stroke({ color, width: 2, alpha: borderAlpha });
+            this.groupsGraphics.stroke({ color, width: r * 0.1, alpha: 0.03 * alphaScale });
+            this.groupsGraphics.closePath();
+
+            let label = this.groupTextMap.get(id);
+            if (!label) {
+                label = new PIXI.Text({
+                    text: '',
+                    style: {
+                        fontFamily: 'SF Mono, monospace',
+                        fontSize: 14,
+                        fill: color,
+                        fontWeight: 'bold',
+                        letterSpacing: 1,
+                        align: 'center'
+                    },
+                    resolution: window.devicePixelRatio * 2
+                });
+                label.anchor.set(0.5);
+                this.groupLabels.addChild(label);
+                this.groupTextMap.set(id, label);
+            }
+
+            label.visible = true;
+            label.style.fill = color;
+            // Apply parallax offset to label position
+            label.x = groupX;
+            label.y = groupY - r - 20;
+            label.text = `${labelText.toUpperCase()}\n${count}`;
+            label.alpha = (zoomLevel.detail === 5 ? 0.15 : 0.9) * alphaScale;
+        });
+    }
+
+    private drawEdges(data: GraphData, cameraSystem: CameraSystem, groupSystem?: GroupSystem) {
+        this.edgesGraphics.clear();
+        this.focusedEdgesGraphics.clear();
+        const level = cameraSystem.getCurrentZoomLevelDef();
+        const isFocusMode = this.selectedNodeSprite !== null;
+
+        // Cache camera transform for performance
+        const transform = cameraSystem.getWorldTransform();
+        const centerX = this.app.screen.width / 2;
+        const centerY = this.app.screen.height / 2;
+        const scale = transform.scale;
+
+        data.edges.forEach(edge => {
+            const source = data.nodes[edge.source];
+            const target = data.nodes[edge.target];
+
+            if (source._isHidden || target._isHidden) return;
+
+            const isHighlighted =
+                (this.selectedNodeSprite && (this.selectedNodeSprite.nodeIndex === edge.source || this.selectedNodeSprite.nodeIndex === edge.target)) ||
+                (this.hoveredNodeSprite && (this.hoveredNodeSprite.nodeIndex === edge.source || this.hoveredNodeSprite.nodeIndex === edge.target));
+
+            const targetGraphics = (isHighlighted && isFocusMode) ? this.focusedEdgesGraphics : this.edgesGraphics;
+
+            // Optimized parallax offset calculation (inline for performance)
+            let sourceX = source.x;
+            let sourceY = source.y;
+            let targetX = target.x;
+            let targetY = target.y;
+            let avgZDepth = 0.5;
+
+            if (this.parallaxSystem.config.enabled && this.parallaxSystem.config.edgeDepthEnabled) {
+                // Use group's z-depth for parallax offset if node belongs to a group
+                // This ensures edges stay consistent with group parallax
+                let sourceZ = source.zDepth ?? this.calculateNodeZDepth(source);
+                let targetZ = target.zDepth ?? this.calculateNodeZDepth(target);
+                
+                if (source.groupId && groupSystem) {
+                    const sourceGroup = groupSystem.computedGroups.get(source.groupId);
+                    if (sourceGroup && sourceGroup.zDepth !== undefined) {
+                        sourceZ = sourceGroup.zDepth;
+                    }
+                }
+                
+                if (target.groupId && groupSystem) {
+                    const targetGroup = groupSystem.computedGroups.get(target.groupId);
+                    if (targetGroup && targetGroup.zDepth !== undefined) {
+                        targetZ = targetGroup.zDepth;
+                    }
+                }
+                
+                const sourceScreenX = source.x * scale + transform.x;
+                const sourceScreenY = source.y * scale + transform.y;
+                const targetScreenX = target.x * scale + transform.x;
+                const targetScreenY = target.y * scale + transform.y;
+                
+                const sourceDistX = (sourceScreenX - centerX) / centerX;
+                const sourceDistY = (sourceScreenY - centerY) / centerY;
+                const targetDistX = (targetScreenX - centerX) / centerX;
+                const targetDistY = (targetScreenY - centerY) / centerY;
+                
+                const sourceOffset = this.parallaxSystem.getOffset(sourceDistX, sourceDistY, sourceZ);
+                const targetOffset = this.parallaxSystem.getOffset(targetDistX, targetDistY, targetZ);
+
+                sourceX = source.x + sourceOffset.x;
+                sourceY = source.y + sourceOffset.y;
+                targetX = target.x + targetOffset.x;
+                targetY = target.y + targetOffset.y;
+
+                // Calculate average z-depth for edge styling
+                avgZDepth = (sourceZ + targetZ) / 2;
+            }
+
+            // Adjust alpha and width based on z-depth (closer = more visible)
+            const depthAlpha = 0.5 + avgZDepth * 0.5;
+            const depthWidth = 1 + avgZDepth * 0.5;
+
+            const alpha = isHighlighted ? 0.8 * depthAlpha : (level.detail <= 2 ? 0.15 * depthAlpha : 0.3 * depthAlpha);
+            const color = isHighlighted ? COLORS.edgeActive : COLORS.edge;
+            const width = isHighlighted ? 2 * depthWidth : depthWidth;
+
+            targetGraphics.moveTo(sourceX, sourceY);
+            targetGraphics.lineTo(targetX, targetY);
+            targetGraphics.stroke({ color, width, alpha });
+        });
+    }
+
+    private syncGuides(nodes: NodeData[], groupSystem?: GroupSystem) {
+        if (this.activeGuides.length === 0) return;
+
+        const offsetDist = 90; // Increased distance from center
+
+        // Cache camera transform for performance
+        const cameraSystem = this.lastCameraSystem!;
+        const transform = cameraSystem.getWorldTransform();
+        const centerX = this.app.screen.width / 2;
+        const centerY = this.app.screen.height / 2;
+        const scale = transform.scale;
+
+        this.activeGuides.forEach(guide => {
+            const source = nodes[guide.sourceIndex!];
+            const target = nodes[guide.targetIndex!];
+
+            if (!source || !target) return;
+
+            const angle = Math.atan2(target.y - source.y, target.x - source.x);
+
+            // Calculate parallax offset for source node (guides should stick to the edge line)
+            let sourceX = source.x;
+            let sourceY = source.y;
+
+            if (this.parallaxSystem.config.enabled && this.parallaxSystem.config.edgeDepthEnabled) {
+                // Use group's z-depth for parallax offset if node belongs to a group
+                let sourceZ = source.zDepth ?? this.calculateNodeZDepth(source);
+                
+                if (source.groupId && groupSystem) {
+                    const sourceGroup = groupSystem.computedGroups.get(source.groupId);
+                    if (sourceGroup && sourceGroup.zDepth !== undefined) {
+                        sourceZ = sourceGroup.zDepth;
+                    }
+                }
+                
+                const sourceScreenX = source.x * scale + transform.x;
+                const sourceScreenY = source.y * scale + transform.y;
+                
+                const sourceDistX = (sourceScreenX - centerX) / centerX;
+                const sourceDistY = (sourceScreenY - centerY) / centerY;
+                
+                const sourceOffset = this.parallaxSystem.getOffset(sourceDistX, sourceDistY, sourceZ);
+
+                sourceX = source.x + sourceOffset.x;
+                sourceY = source.y + sourceOffset.y;
+            }
+
+            guide.x = sourceX + Math.cos(angle) * offsetDist;
+            guide.y = sourceY + Math.sin(angle) * offsetDist;
+            guide.rotation = angle;
+        });
+    }
+
+    private updateDetailLevel(cameraSystem: CameraSystem, forceUpdate = false) {
+        this.lastCameraSystem = cameraSystem;
+        const level = cameraSystem.getCurrentZoomLevelDef();
+        const detail = level.detail;
+        const currentZoom = cameraSystem.currentZoom;
+        const usePixiCards = this.renderMode === 'pixi';
+
+        // Check if anything significant changed to warrant a GSAP dispatch
+        // We check detail level, render mode, and per-node focus changes
+        const detailChanged = detail !== this.lastDetailLevel;
+        const modeChanged = this.renderMode !== this.lastRenderMode;
+
+        if (!detailChanged && !modeChanged && !forceUpdate) {
+            // Light update: Just selection rings and hit areas if needed (usually cheap)
+            this.updateSelectionRings(currentZoom);
+            return;
+        }
+
+        this.lastDetailLevel = detail;
+        this.lastRenderMode = this.renderMode;
+
+        // Determine Hit Area once per level
+        let currentHitArea: PIXI.Circle | PIXI.Rectangle;
+        if (detail <= 3) {
+            const radius = detail === 1 ? NODE_HIT_RADII.HEAT : (detail === 2 ? NODE_HIT_RADII.DOTS : NODE_HIT_RADII.BADGES);
+            currentHitArea = new PIXI.Circle(0, 0, radius);
+        } else if (detail === 4) {
+            const { w, h } = { w: CARD_DIMENSIONS.MINI.w * this.cardScale.mini, h: CARD_DIMENSIONS.MINI.h * this.cardScale.mini };
+            currentHitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
+        } else {
+            const { w, h } = { w: CARD_DIMENSIONS.FULL.w * this.cardScale.full, h: CARD_DIMENSIONS.FULL.h * this.cardScale.full };
+            currentHitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
+        }
+
+        this.nodeSprites.forEach((sprite, index) => {
+            sprite.hitArea = currentHitArea;
+
+            // Check focus state change
+            const isFocused = this.isNodeFocused(index);
+            const focusAlpha = isFocused ? 1.0 : 0.15;
+
+            // Only update if focus changed or global level changed
+            // For now, since we have GSAP, we can just fire "to" tweens, GSAP handles overwrites efficiently.
+
+            const heatDot = sprite.getChildByLabel('heatDot')!;
+            const glowDot = sprite.getChildByLabel('glowDot')!;
+            const badge = sprite.getChildByLabel('badge')!;
+            const miniCard = sprite.getChildByLabel('miniCard')!;
+            const fullCard = sprite.getChildByLabel('fullCard')!;
+
+            // Standard levels
+            const targetHeat = detail === 1 ? focusAlpha : 0;
+            const targetGlow = detail === 2 ? focusAlpha : 0;
+            const targetBadge = detail === 3 ? focusAlpha : 0;
+
+            // Card levels (Only if using Pixi mode)
+            const targetMini = (detail === 4 && usePixiCards) ? focusAlpha : 0;
+            const targetFull = (detail === 5 && usePixiCards) ? focusAlpha : 0;
+
+            const animateChild = (child: PIXI.Container, target: number) => {
+                const isVisible = target > 0.01;
+
+                // If aiming for invisible and already invisible, skip
+                if (!isVisible && child.alpha < 0.01) {
+                    child.visible = false;
+                    return;
+                }
+
+                // If appearing, make visible immediately
+                if (isVisible) child.visible = true;
+
+                gsap.to(child, {
+                    alpha: target,
+                    duration: 0.4,
+                    overwrite: 'auto',
+                    onComplete: () => {
+                        if (target < 0.01) child.visible = false;
+                    }
+                });
+            };
+
+            animateChild(heatDot, targetHeat);
+            animateChild(glowDot, targetGlow);
+            animateChild(badge, targetBadge);
+            animateChild(miniCard, targetMini);
+            animateChild(fullCard, targetFull);
+        });
+
+        this.updateSelectionRings(currentZoom);
+    }
+
+    private updateSelectionRings(currentZoom: number) {
+        this.nodeSprites.forEach((sprite) => {
+            const selectionRing = sprite.getChildByLabel('selectionRing') as PIXI.Graphics;
+            if (sprite === this.selectedNodeSprite || sprite === this.hoveredNodeSprite) {
+                selectionRing.visible = true;
+                const ringSize = this.getInterpolatedRingSize(currentZoom);
+                selectionRing.clear();
+                selectionRing.circle(0, 0, ringSize);
+                selectionRing.stroke({
+                    color: sprite === this.selectedNodeSprite ? COLORS.project : COLORS.textMuted,
+                    width: 2,
+                    alpha: 0.6
+                });
+            } else {
+                selectionRing.visible = false;
+            }
+        });
+    }
+
+    public isNodeFocused(nodeIndex: number): boolean {
+        if (!this.selectedNodeSprite) return true;
+        return this.connectedNodes.has(nodeIndex);
+    }
+
+    private getInterpolatedRingSize(zoom: number): number {
+        const zoomPoints = [
+            { zoom: 0.1, size: 15 },
+            { zoom: 0.25, size: 25 },
+            { zoom: 0.5, size: 35 },
+            { zoom: 1.0, size: 60 },
+            { zoom: 2.0, size: 90 },
+            { zoom: 5.0, size: 120 },
+        ];
+
+        for (let i = 0; i < zoomPoints.length - 1; i++) {
+            if (zoom >= zoomPoints[i].zoom && zoom < zoomPoints[i + 1].zoom) {
+                const t = (zoom - zoomPoints[i].zoom) / (zoomPoints[i + 1].zoom - zoomPoints[i].zoom);
+                return zoomPoints[i].size + (zoomPoints[i + 1].size - zoomPoints[i].size) * t;
+            }
+        }
+        return zoom < zoomPoints[0].zoom ? zoomPoints[0].size : zoomPoints[zoomPoints.length - 1].size;
+    }
+
+    /**
+     * Perform a hit test against all nodes, accounting for current camera and parallax
+     */
+    public hitTest(x: number, y: number, nodes: NodeData[], cameraSystem: CameraSystem): string | number | null {
+        const t = cameraSystem.getWorldTransform();
+        const wx = (x - t.x) / t.scale;
+        const wy = (y - t.y) / t.scale;
+
+        const level = cameraSystem.getCurrentZoomLevelDef();
+        const detail = level.detail;
+        const hitPadding = NODE_HIT_RADII.PADDING;
+
+        for (let i = nodes.length - 1; i >= 0; i--) {
+            const node = nodes[i];
+            if (node._isHidden) continue;
+
+            // Calculate parallax offset for hit testing
+            const parallaxOffset = this.calculateParallaxOffset(node, cameraSystem);
+            const nodeX = node.x + parallaxOffset.x;
+            const nodeY = node.y + parallaxOffset.y;
+
+            const dx = wx - nodeX;
+            const dy = wy - nodeY;
+
+            if (detail <= 3) {
+                const baseRadius = detail === 1 ? NODE_HIT_RADII.HEAT : (detail === 2 ? NODE_HIT_RADII.DOTS : NODE_HIT_RADII.BADGES);
+                const radius = baseRadius + hitPadding;
+                if (dx * dx + dy * dy <= radius * radius) return node.id;
+            } else {
+                const dim = detail === 4 ? CARD_DIMENSIONS.MINI : CARD_DIMENSIONS.FULL;
+                const s = detail === 4 ? this.cardScale.mini : this.cardScale.full;
+                const hw = (dim.w * s) / 2 + hitPadding;
+                const hh = (dim.h * s) / 2 + hitPadding;
+                if (dx >= -hw && dx <= hw && dy >= -hh && dy <= hh) return node.id;
+            }
+        }
+        return null;
+    }
+}
 ```

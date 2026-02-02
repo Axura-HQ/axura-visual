@@ -49,7 +49,6 @@ export class RenderSystem extends BaseSystem {
 
     // Visual State
     nodeSprites: NodeSprite[] = [];
-    groupTextMap: Map<string, PIXI.Text> = new Map();
     renderMode: RenderMode = 'react';
     cardScale: CardScaleConfig = { mini: 1.0, full: 1.0 };
 
@@ -91,6 +90,7 @@ export class RenderSystem extends BaseSystem {
         this.focusedNodesContainer = new PIXI.Container();
         this.focusedEdgesContainer = new PIXI.Container();
         this.groupLabels = new PIXI.Container();
+        this.groupLabels.visible = false; // Keep it hidden
 
         this.edgesGraphics = new PIXI.Graphics();
         this.focusedEdgesGraphics = new PIXI.Graphics();
@@ -218,7 +218,6 @@ export class RenderSystem extends BaseSystem {
         this.groupLabels.removeChildren();
         this.nodeSprites = [];
         this.groupVisuals.clear();
-        this.groupTextMap.clear();
         this.selectedNodeSprite = null;
         this.hoveredNodeSprite = null;
 
@@ -597,12 +596,9 @@ export class RenderSystem extends BaseSystem {
     private drawGroups(groupSystem: GroupSystem, cameraSystem: CameraSystem, isGroupingEnabled: boolean) {
         if (!isGroupingEnabled) {
             this.groupsGraphics.clear();
-            this.groupLabels.visible = false;
             this.groupVisuals.clear();
-            this.groupTextMap.forEach(l => l.visible = false);
             return;
         }
-        this.groupLabels.visible = true;
         this.groupsGraphics.clear();
         const zoomLevel = cameraSystem.getCurrentZoomLevelDef();
 
@@ -669,8 +665,6 @@ export class RenderSystem extends BaseSystem {
                     ease: "back.in(0.6)",
                     onComplete: () => {
                         this.groupVisuals.delete(id);
-                        const label = this.groupTextMap.get(id);
-                        if (label) label.visible = false;
                     }
                 });
             }
@@ -684,8 +678,6 @@ export class RenderSystem extends BaseSystem {
             if (!group) return;
 
             const color = visual._color || COLORS.project;
-            const labelText = visual._label || id;
-            const count = visual._count || 0;
 
             // Calculate parallax offset for group
             let parallaxX = 0;
@@ -726,33 +718,6 @@ export class RenderSystem extends BaseSystem {
             this.groupsGraphics.stroke({ color, width: 2, alpha: borderAlpha });
             this.groupsGraphics.stroke({ color, width: r * 0.1, alpha: 0.03 * alphaScale });
             this.groupsGraphics.closePath();
-
-            let label = this.groupTextMap.get(id);
-            if (!label) {
-                label = new PIXI.Text({
-                    text: '',
-                    style: {
-                        fontFamily: 'SF Mono, monospace',
-                        fontSize: 14,
-                        fill: color,
-                        fontWeight: 'bold',
-                        letterSpacing: 1,
-                        align: 'center'
-                    },
-                    resolution: window.devicePixelRatio * 2
-                });
-                label.anchor.set(0.5);
-                this.groupLabels.addChild(label);
-                this.groupTextMap.set(id, label);
-            }
-
-            label.visible = true;
-            label.style.fill = color;
-            // Apply parallax offset to label position
-            label.x = groupX;
-            label.y = groupY - r - 20;
-            label.text = `${labelText.toUpperCase()}\n${count}`;
-            label.alpha = (zoomLevel.detail === 5 ? 0.15 : 0.9) * alphaScale;
         });
     }
 
