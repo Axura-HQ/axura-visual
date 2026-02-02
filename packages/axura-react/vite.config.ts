@@ -16,8 +16,8 @@ export default defineConfig({
   build: {
     lib: {
       entry: path.resolve(__dirname, 'src/index.ts'),
-      name: 'AxuraVisual',
-      fileName: (format) => `axura-visual.${format}.js`
+      name: 'AxuraReact',
+      fileName: (format) => `axura-react.${format}.js`
     },
     rollupOptions: {
       external: ['react', 'react-dom', '@axura/schema', '@axura/renderer-pixi'],

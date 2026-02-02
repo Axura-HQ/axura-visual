@@ -3,7 +3,7 @@ export default {
   content: [
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
-    "../../packages/axura-visual/src/**/*.{js,ts,jsx,tsx}" // Scan package source for classes
+    "../../packages/axura-react/src/**/*.{js,ts,jsx,tsx}" // Scan package source for classes
   ],
   theme: {
     extend: {

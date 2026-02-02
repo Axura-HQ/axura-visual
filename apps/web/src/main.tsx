@@ -1,6 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { AxuraGraph } from '@axura/visual';
+import { AxuraGraph } from '@axura/react';
 import { generateGraphData } from './data';
 import './index.css';
 

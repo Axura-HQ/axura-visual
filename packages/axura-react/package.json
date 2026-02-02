@@ -1,14 +1,14 @@
 {
-  "name": "@axura/visual",
+  "name": "@axura/react",
   "version": "1.0.0",
   "type": "module",
-  "main": "./dist/axura-visual.umd.js",
-  "module": "./dist/axura-visual.es.js",
+  "main": "./dist/axura-react.umd.js",
+  "module": "./dist/axura-react.es.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "import": "./dist/axura-visual.es.js",
-      "require": "./dist/axura-visual.umd.js",
+      "import": "./dist/axura-react.es.js",
+      "require": "./dist/axura-react.umd.js",
       "types": "./dist/index.d.ts"
     }
   },

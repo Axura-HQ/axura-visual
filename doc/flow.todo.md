@@ -36,6 +36,10 @@ we need @axura/schema as single shape of truth for everything to use
 
 we need decompose to @axura/renderer-pixi
 
+---
+
+we need decompose to @axura/react
+
 === DONE
 
 propose best architectural design pattern for the project without compromising performance or any regression

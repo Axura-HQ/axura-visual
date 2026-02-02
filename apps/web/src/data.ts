@@ -1,4 +1,4 @@
-import { GraphData, NodeData, EdgeData, GroupData } from '@axura/visual';
+import { GraphData, NodeData, EdgeData, GroupData } from '@axura/react';
 
 const COLORS = {
   project: 0x38bdba,

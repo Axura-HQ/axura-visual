@@ -31,7 +31,7 @@
       "name": "axura-web",
       "version": "0.0.0",
       "dependencies": {
-        "@axura/visual": "workspace:*",
+        "@axura/react": "workspace:*",
         "react": "^18.3.1",
         "react-dom": "^18.3.1",
       },
@@ -46,23 +46,8 @@
         "vite": "^5.3.1",
       },
     },
-    "packages/axura-renderer-pixi": {
-      "name": "@axura/renderer-pixi",
-      "version": "1.0.0",
-      "dependencies": {
-        "@axura/schema": "workspace:*",
-        "gsap": "^3.12.5",
-        "pixi.js": "8.15.0",
-        "zustand": "4.5.7",
-      },
-      "devDependencies": {
-        "typescript": "5.9.3",
-        "vite": "5.4.21",
-        "vite-plugin-dts": "^4.5.4",
-      },
-    },
-    "packages/axura-visual": {
-      "name": "@axura/visual",
+    "packages/axura-react": {
+      "name": "@axura/react",
       "version": "1.0.0",
       "dependencies": {
         "@axura/renderer-pixi": "workspace:*",
@@ -88,6 +73,21 @@
         "react-dom": ">=18.0.0",
       },
     },
+    "packages/axura-renderer-pixi": {
+      "name": "@axura/renderer-pixi",
+      "version": "1.0.0",
+      "dependencies": {
+        "@axura/schema": "workspace:*",
+        "gsap": "^3.12.5",
+        "pixi.js": "8.15.0",
+        "zustand": "4.5.7",
+      },
+      "devDependencies": {
+        "typescript": "5.9.3",
+        "vite": "5.4.21",
+        "vite-plugin-dts": "^4.5.4",
+      },
+    },
     "packages/schema": {
       "name": "@axura/schema",
       "version": "1.0.0",
@@ -99,11 +99,11 @@
   "packages": {
     "@alloc/quick-lru": ["@alloc/quick-lru@5.2.0", "", {}, "sha512-UrcABB+4bUrFABwbluTIBErXwvbsU/V7TZWfmbgJfbkwiBuziS9gxdODUyuiecfdGQ85jglMW6juS3+z5TsKLw=="],
 
+    "@axura/react": ["@axura/react@workspace:packages/axura-react"],
+
     "@axura/renderer-pixi": ["@axura/renderer-pixi@workspace:packages/axura-renderer-pixi"],
 
     "@axura/schema": ["@axura/schema@workspace:packages/schema"],
-
-    "@axura/visual": ["@axura/visual@workspace:packages/axura-visual"],
 
     "@babel/helper-string-parser": ["@babel/helper-string-parser@7.27.1", "", {}, "sha512-qMlSxKbpRlAridDExk92nSobyDdpPijUq2DW6oDnUqd0iOGxmQjyqhMIihI9+zv4LPyZdRje2cavWPbCbWm3eA=="],
 
