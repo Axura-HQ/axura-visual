@@ -1,7 +1,6 @@
 import * as PIXI from 'pixi.js';
-import { NodeData } from '../../types';
-import { CARD_DIMENSIONS } from '../../utils/constants';
-import { truncate, getColorHex } from '../../utils/helpers';
+import { NodeData } from '@axura/schema';
+import { CARD_DIMENSIONS, truncate, getColorHex } from '@axura/core';
 import { TEXT_STYLES, createCardBg, createMaskedBar } from './shared';
 
 export function createPixiFullCard(node: NodeData): PIXI.Container {

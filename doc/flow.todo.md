@@ -22,7 +22,11 @@ single tap/click at focused node on full card detail(react/pixi) LOD, should ope
 
 add amazing holographic legends
 
-=== DOING
+===
+
+remove all labels from grouping and agents fleet in canvas
+
+=== DONE
 
 lets make the project as bun monorepo --filter in packages/ with @ schema and apps/web as the consumer . the vision is to let any graph db like neo4j, falkordb etc having amazing graph visual ... so consumer is only the example of how to use the everything in super simple e2e type safe config based. the name is axura-visual.
 
@@ -106,10 +110,6 @@ pixi: add depth perceived and cool smoky nebulas cloud effect so everything as g
 lets add new type of node which is agent. implement it as AgentSystem, dont forget the laser beaming to nodes to represent human or ai working on task nodes and amazing UI UX.... but first create the Agent visuals as amazing fleet floating around like  Ephemeris YrdVaab game... then continue the interaction beaming lasers to nodes after my mark
 
 .. use search-replace strategy, make sure in correct and valid format
-
-===
-
-remove all labels from grouping
 
 === DONE
 

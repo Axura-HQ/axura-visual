@@ -1,6 +1,6 @@
 import * as PIXI from 'pixi.js';
-import { NEBULA_COLORS } from '../../utils/constants';
-import { BackgroundConfig } from '../../types';
+import { NEBULA_COLORS } from '@axura/core';
+import { BackgroundConfig } from '@axura/schema';
 
 interface Layer {
     sprite: PIXI.TilingSprite;

@@ -30,30 +30,30 @@ export class CameraSystem extends BaseSystem {
     }
 
     private bindEvents() {
-        this.bus.on(EVENTS.CAMERA.PAN, (dx: number, dy: number) => {
-            this.worldContainer.x += dx;
-            this.worldContainer.y += dy;
+        this.bus.on(EVENTS.CAMERA.PAN, (dx, dy) => {
+            this.worldContainer.x += dx as number;
+            this.worldContainer.y += dy as number;
         });
 
-        this.bus.on(EVENTS.CAMERA.ZOOM_SET, (zoom: number, x: number, y: number, immediate: boolean) => {
-            if (immediate) {
-                this.setZoomImmediate(zoom, x, y);
+        this.bus.on(EVENTS.CAMERA.ZOOM_SET, (zoom, x, y, immediate) => {
+            if (immediate as boolean) {
+                this.setZoomImmediate(zoom as number, x as number, y as number);
             } else {
-                this.setZoom(zoom, x, y);
+                this.setZoom(zoom as number, x as number, y as number);
             }
         });
 
-        this.bus.on(EVENTS.CAMERA.ZOOM_SCALE, (factor: number, x: number, y: number) => {
-            this.setZoom(this.currentZoom * factor, x, y);
+        this.bus.on(EVENTS.CAMERA.ZOOM_SCALE, (factor, x, y) => {
+            this.setZoom(this.currentZoom * (factor as number), x as number, y as number);
         });
 
-        this.bus.on(EVENTS.CAMERA.ZOOM_STEP, (x: number, y: number, dir: 1 | -1) => {
-            this.handleZoomStep(x, y, dir);
+        this.bus.on(EVENTS.CAMERA.ZOOM_STEP, (x, y, dir) => {
+            this.handleZoomStep(x as number, y as number, dir as 1 | -1);
         });
 
-        this.bus.on(EVENTS.CAMERA.MOMENTUM, (vx: number, vy: number) => {
+        this.bus.on(EVENTS.CAMERA.MOMENTUM, (vx, vy) => {
             const friction = useGraphStore.getState().cameraConfig?.panFriction || 0.92;
-            this.throwMomentum(vx, vy, friction);
+            this.throwMomentum(vx as number, vy as number, friction);
         });
 
         this.bus.on(EVENTS.CAMERA.STOP_TRACKING, () => {

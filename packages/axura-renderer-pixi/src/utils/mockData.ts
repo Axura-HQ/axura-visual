@@ -1,5 +1,5 @@
-import { GraphData, NodeData, EdgeData, GroupData } from '../types';
-import { COLORS } from './constants';
+import { GraphData, NodeData, EdgeData, GroupData } from '@axura/schema';
+import { COLORS } from '@axura/core';
 
 export const generateGraphData = (): GraphData => {
     const nodes: NodeData[] = [];

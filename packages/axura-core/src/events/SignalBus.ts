@@ -1,4 +1,4 @@
-type Listener = (...args: any[]) => void;
+type Listener = (...args: unknown[]) => void;
 
 export class SignalBus {
     private listeners: Map<string, Listener[]> = new Map();
@@ -22,7 +22,7 @@ export class SignalBus {
         return this;
     }
 
-    emit(event: string, ...args: any[]): boolean {
+    emit(event: string, ...args: unknown[]): boolean {
         const list = this.listeners.get(event);
         if (list && list.length > 0) {
             // Copy list to ensure safety if listeners are removed during emit

@@ -43,9 +43,9 @@ export const NODE_HIT_RADII = {
 
 import type { ZoomLevelDef } from '@axura/schema';
 
-export interface ZoomLevelDefTyped extends ZoomLevelDef {}
+export type { ZoomLevelDef };
 
-export const ZOOM_LEVELS: Record<string, ZoomLevelDefTyped> = {
+export const ZOOM_LEVELS: Record<string, ZoomLevelDef> = {
   // Adjusted zoom thresholds to allow seeing stable clusters before details pop in
   HEAT: { min: 0.05, max: 0.2, name: 'HEAT MAP', detail: 1 },
   DOTS: { min: 0.2, max: 0.4, name: 'CLUSTERS', detail: 2 },
