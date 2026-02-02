@@ -1,6 +1,6 @@
-import { ParallaxConfig } from '../../types';
+import { ParallaxConfig } from '@axura/schema';
 import { BaseSystem } from '../core/System';
-import { SignalBus } from '../core/SignalBus';
+import { SignalBus } from '../events/SignalBus';
 
 const DEFAULT_CONFIG: ParallaxConfig = {
     enabled: true,

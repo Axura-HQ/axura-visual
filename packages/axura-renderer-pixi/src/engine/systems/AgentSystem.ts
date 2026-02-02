@@ -1,11 +1,8 @@
 import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
-import { NodeData, AgentConfig } from '../../types';
-import { AgentData } from '../../types/agent';
-import { AgentLogic } from './agent/AgentLogic';
+import { NodeData, AgentConfig, AgentData } from '@axura/schema';
+import { AgentLogic, BaseSystem, SignalBus } from '@axura/core';
 import { AgentRenderer } from './agent/AgentRenderer';
-import { BaseSystem } from '../core/System';
-import { SignalBus } from '../core/SignalBus';
 
 export class AgentSystem extends BaseSystem {
   app: PIXI.Application;

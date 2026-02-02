@@ -1,7 +1,10 @@
 {
   "files": [],
   "references": [
-    { "path": "./packages/axura-visual" },
+    { "path": "./packages/schema" },
+    { "path": "./packages/axura-core" },
+    { "path": "./packages/axura-renderer-pixi" },
+    { "path": "./packages/axura-react" },
     { "path": "./apps/web" }
   ],
   "compilerOptions": {

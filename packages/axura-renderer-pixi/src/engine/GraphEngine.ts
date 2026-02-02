@@ -1,24 +1,18 @@
 
 import * as PIXI from 'pixi.js';
-import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef, CardScaleConfig, CameraConfig, AgentConfig, ParallaxConfig, GraphLayer } from '../types';
+import { GraphData, PhysicsConfig, GroupingField, ZoomLevelDef, CardScaleConfig, CameraConfig, AgentConfig, ParallaxConfig, GraphLayer, FilterState } from '@axura/schema';
 import { useGraphStore } from '../store/graphStore';
 import { useFilterStore } from '../store/filterStore';
 
 // Core
-import { SignalBus } from './core/SignalBus';
-import { EVENTS } from './core/events';
+import { SignalBus, EVENTS, GroupSystem, PhysicsSystem, ParallaxSystem, FilterEngine } from '@axura/core';
 
 // Systems
-import { GroupSystem } from './systems/GroupSystem';
-import { PhysicsSystem } from './systems/PhysicsSystem';
 import { CameraSystem } from './systems/CameraSystem';
 import { InputSystem } from './systems/InputSystem';
 import { RenderSystem } from './systems/RenderSystem';
 import { BackgroundSystem } from './systems/BackgroundSystem';
 import { AgentSystem } from './systems/AgentSystem';
-import { ParallaxSystem } from './systems/ParallaxSystem';
-import { FilterEngine } from './FilterEngine';
-import { FilterState } from '../types/filter';
 
 export class GraphEngine {
     app: PIXI.Application;

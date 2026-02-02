@@ -1,11 +1,8 @@
 import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
-import { ZoomLevelDef, NodeData, EdgeData } from '../../types';
-import { ZOOM_LEVELS } from '../../utils/constants';
+import { ZoomLevelDef, NodeData, EdgeData } from '@axura/schema';
+import { ZOOM_LEVELS, BaseSystem, SignalBus, EVENTS } from '@axura/core';
 import { useGraphStore } from '../../store/graphStore';
-import { EVENTS } from '../core/events';
-import { BaseSystem } from '../core/System';
-import { SignalBus } from '../core/SignalBus';
 
 export class CameraSystem extends BaseSystem {
     public worldContainer: PIXI.Container;

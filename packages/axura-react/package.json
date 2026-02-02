@@ -25,6 +25,7 @@
     "react-dom": ">=18.0.0"
   },
   "dependencies": {
+    "@axura/core": "workspace:*",
     "@axura/renderer-pixi": "workspace:*",
     "@axura/schema": "workspace:*",
     "clsx": "2.1.1",

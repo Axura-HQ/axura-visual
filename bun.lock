@@ -46,10 +46,23 @@
         "vite": "^5.3.1",
       },
     },
+    "packages/axura-core": {
+      "name": "@axura/core",
+      "version": "1.0.0",
+      "dependencies": {
+        "@axura/schema": "workspace:*",
+      },
+      "devDependencies": {
+        "typescript": "5.9.3",
+        "vite": "5.4.21",
+        "vite-plugin-dts": "^4.5.4",
+      },
+    },
     "packages/axura-react": {
       "name": "@axura/react",
       "version": "1.0.0",
       "dependencies": {
+        "@axura/core": "workspace:*",
         "@axura/renderer-pixi": "workspace:*",
         "@axura/schema": "workspace:*",
         "clsx": "2.1.1",
@@ -77,6 +90,7 @@
       "name": "@axura/renderer-pixi",
       "version": "1.0.0",
       "dependencies": {
+        "@axura/core": "workspace:*",
         "@axura/schema": "workspace:*",
         "gsap": "^3.12.5",
         "pixi.js": "8.15.0",
@@ -98,6 +112,8 @@
   },
   "packages": {
     "@alloc/quick-lru": ["@alloc/quick-lru@5.2.0", "", {}, "sha512-UrcABB+4bUrFABwbluTIBErXwvbsU/V7TZWfmbgJfbkwiBuziS9gxdODUyuiecfdGQ85jglMW6juS3+z5TsKLw=="],
+
+    "@axura/core": ["@axura/core@workspace:packages/axura-core"],
 
     "@axura/react": ["@axura/react@workspace:packages/axura-react"],
 

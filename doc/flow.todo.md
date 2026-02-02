@@ -40,6 +40,10 @@ we need decompose to @axura/renderer-pixi
 
 we need decompose to @axura/react
 
+---
+
+we need decompose to @axura/core The headless brain. Everything that doesn't touch PIXI directly. This package knows how to layout graphs, manage camera state, filter data, and emit events—but has zero DOM/Canvas dependencies.
+
 === DONE
 
 propose best architectural design pattern for the project without compromising performance or any regression

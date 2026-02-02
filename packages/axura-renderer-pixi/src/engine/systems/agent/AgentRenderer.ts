@@ -1,7 +1,7 @@
 import * as PIXI from 'pixi.js';
 import { AgentData } from '../../../types/agent';
 import { NodeData } from '../../../types';
-import { ParallaxSystem } from '../ParallaxSystem';
+import { ParallaxSystem } from '@axura/core';
 
 export interface AgentRendererConfig {
     colors: {

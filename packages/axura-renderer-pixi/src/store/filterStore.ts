@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { FilterState, PropertyFilter } from '../types/filter';
+import { FilterState, PropertyFilter } from '@axura/schema';
 
 interface FilterStoreActions {
     // Filter Management

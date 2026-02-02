@@ -3,7 +3,7 @@ import { GraphEngine } from '@axura/renderer-pixi';
 import { ZoomControls } from './ZoomControls';
 import { GraphControls } from './GraphControls';
 import { DevTools } from './DevTools';
-import { GraphData } from '../types';
+import { GraphData } from '@axura/schema';
 import { Minimap } from './Minimap';
 import { useGraphStore } from '../store/graphStore';
 import { GraphOverlay } from './GraphOverlay';

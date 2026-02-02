@@ -1,5 +1,4 @@
-import { AgentData } from '../../../types/agent';
-import { NodeData } from '../../../types';
+import { AgentData, NodeData } from '@axura/schema';
 
 export interface AgentLogicConfig {
     humanRatio: number;

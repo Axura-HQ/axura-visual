@@ -1,10 +1,7 @@
 import * as PIXI from 'pixi.js';
-import { DEFAULT_CAMERA_CONFIG } from '../../utils/constants';
+import { DEFAULT_CAMERA_CONFIG, SignalBus, BaseSystem, EVENTS } from '@axura/core';
 import { useGraphStore } from '../../store/graphStore';
-import { CameraConfig } from '../../types';
-import { SignalBus } from '../core/SignalBus';
-import { BaseSystem } from '../core/System';
-import { EVENTS } from '../core/events';
+import { CameraConfig } from '@axura/schema';
 
 export interface HitTestCallback {
     (x: number, y: number): string | number | null;
