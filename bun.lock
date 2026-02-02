@@ -50,6 +50,7 @@
       "name": "@axura/visual",
       "version": "1.0.0",
       "dependencies": {
+        "@axura/schema": "workspace:*",
         "clsx": "2.1.1",
         "gsap": "^3.12.5",
         "lucide-react": "^0.563.0",
@@ -72,9 +73,18 @@
         "react-dom": ">=18.0.0",
       },
     },
+    "packages/schema": {
+      "name": "@axura/schema",
+      "version": "1.0.0",
+      "devDependencies": {
+        "typescript": "^5.2.2",
+      },
+    },
   },
   "packages": {
     "@alloc/quick-lru": ["@alloc/quick-lru@5.2.0", "", {}, "sha512-UrcABB+4bUrFABwbluTIBErXwvbsU/V7TZWfmbgJfbkwiBuziS9gxdODUyuiecfdGQ85jglMW6juS3+z5TsKLw=="],
+
+    "@axura/schema": ["@axura/schema@workspace:packages/schema"],
 
     "@axura/visual": ["@axura/visual@workspace:packages/axura-visual"],
 

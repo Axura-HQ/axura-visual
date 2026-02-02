@@ -1,0 +1,838 @@
+uuid: 4f128c9a-b8e1-4321-9876-c0d1e2f3a4b5
+projectId: quackgraph-visual
+createdAt: '2026-02-02T02:52:07.186Z'
+gitCommitMsg: >-
+  feat: introduce @axura/schema package
+
+  Centralize all shared types (graph, agent, filter, config) into a new
+  @axura/schema package to serve as the single source of truth. Refactor
+  @axura/visual to consume types from the schema while maintaining backward
+  compatibility via re-exports.
+promptSummary: >-
+  Create a new @axura/schema package to serve as the single source of truth for
+  all types and configurations, and refactor @axura/visual to use it.
+reasoning:
+  - >-
+    I will create a new `@axura/schema` package to centralize all type
+    definitions and configurations, serving as the single source of truth for
+    the monorepo. Then, I will update `@axura/visual` to depend on this new
+    package and refactor its type definitions to re-export from the schema.
+  - '### 1. Create `@axura/schema` Package'
+  - '### 2. Define Schema Types'
+  - I will organize the types into logical files within the schema package.
+  - '### 3. Update `@axura/visual` Dependencies'
+  - I'll add the schema package as a dependency.
+  - '### 4. Refactor `@axura/visual` Types to Use Schema'
+  - >-
+    I will update the local type definition files to simply export from the
+    schema. This maintains the file structure so existing imports don't break,
+    but sources the truth from `@axura/schema`.
+  - '### 5. Final Workspace Check'
+  - >-
+    I'll ensure the root `package.json` confirms the workspace structure,
+    although no changes are needed based on the provided file (it already
+    includes `packages/*`).
+operations:
+  - type: write
+    path: packages/schema/package.json
+    content: |-
+      {
+        "name": "@axura/schema",
+        "version": "1.0.0",
+        "type": "module",
+        "main": "./dist/index.js",
+        "types": "./dist/index.d.ts",
+        "exports": {
+          ".": {
+            "import": "./dist/index.js",
+            "types": "./dist/index.d.ts"
+          }
+        },
+        "scripts": {
+          "build": "tsc",
+          "check": "tsc --noEmit"
+        },
+        "devDependencies": {
+          "typescript": "^5.2.2"
+        }
+      }
+    patchStrategy: replace
+  - type: write
+    path: packages/schema/tsconfig.json
+    content: |-
+      {
+        "extends": "../../tsconfig.json",
+        "compilerOptions": {
+          "outDir": "./dist",
+          "rootDir": "./src",
+          "composite": true,
+          "declaration": true,
+          "declarationMap": true
+        },
+        "include": ["src"]
+      }
+    patchStrategy: replace
+  - type: write
+    path: packages/schema/src/graph.ts
+    content: >-
+      export type NodeType = 'project' | 'task' | 'person' | 'milestone' |
+      'blocker';
+
+      export type NodeStatus = 'active' | 'pending' | 'completed' | 'blocked';
+
+
+      export interface NodeData {
+        id: number | string;
+        x: number;
+        y: number;
+        zDepth?: number; // 3D depth for parallax effect (0-1, higher = closer to camera)
+        vx?: number;
+        vy?: number;
+        type: NodeType;
+        status: NodeStatus;
+        name: string;
+        priority: number;
+        progress: number;
+        assignees: number;
+        heat: number;
+        groupId?: string;
+        _isHidden?: boolean;
+        isSleeping?: boolean;
+        [key: string]: string | number | boolean | object | null | undefined;
+      }
+
+
+      export interface EdgeData {
+        source: number; // Index in nodes array
+        target: number; // Index in nodes array
+        strength: number;
+      }
+
+
+      export interface GroupStats {
+        totalNodes: number;
+        avgProgress: number;
+        avgHeat: number;
+      }
+
+
+      export interface GroupData {
+        id: string;
+        name: string;
+        color: number; // Hex color
+        stats?: GroupStats;
+        [key: string]: string | number | boolean | object | null | undefined;
+      }
+
+
+      export interface GraphData {
+        nodes: NodeData[];
+        edges: EdgeData[];
+        groups: GroupData[];
+      }
+    patchStrategy: replace
+  - type: write
+    path: packages/schema/src/agent.ts
+    content: |-
+      export interface AgentData {
+        id: string;
+        x: number;
+        y: number;
+        zDepth?: number; // 3D depth for parallax effect (0-1, higher = closer to camera)
+        vx: number;
+        vy: number;
+        type: 'human' | 'ai';
+        name: string;
+        energy: number;
+        targetNodeId?: string | number | null;
+        isBeaming: boolean;
+        beamProgress: number;
+        color: number;
+        size: number;
+        pulsePhase: number;
+        rotation: number;
+        rotationSpeed: number;
+        orbitCenterX: number;
+        orbitCenterY: number;
+        orbitRadius: number;
+        orbitAngle: number;
+        orbitSpeed: number;
+        floatOffset: number;
+        floatSpeed: number;
+        trail: { x: number; y: number; alpha: number }[];
+        // Edge entrance/exit
+        isEntering: boolean;
+        isExiting: boolean;
+        entranceProgress: number;
+        exitProgress: number;
+        entranceEdge: 'top' | 'bottom' | 'left' | 'right';
+        exitEdge: 'top' | 'bottom' | 'left' | 'right';
+        // Collision avoidance
+        avoidanceVector: { x: number; y: number };
+        avoidanceStrength: number;
+        // Target approach behavior
+        isApproaching: boolean;
+        approachProgress: number;
+        approachOffset: { x: number; y: number };
+        // Beam effects
+        beamIntensity: number;
+        beamPulsePhase: number;
+        // Idle behavior after beaming
+        lastTargetNodeId?: string | number | null;
+        idleStartTime?: number;
+        // Interaction state
+        isHovered: boolean;
+        isSelected: boolean;
+        // Runtime properties
+        entranceEdgePosition?: { x: number; y: number } | null;
+        exitEdgePosition?: { x: number; y: number } | null;
+        exitStartPosition?: { x: number; y: number } | null;
+        approachPosition?: { x: number; y: number } | null;
+        approachStartPosition?: { x: number; y: number } | null;
+        hasReachedApproach?: boolean;
+      }
+    patchStrategy: replace
+  - type: write
+    path: packages/schema/src/filter.ts
+    content: >-
+      export type FilterOperator =
+          | 'eq'
+          | 'neq'
+          | 'contains'
+          | 'between'
+          | 'gt'
+          | 'gte'
+          | 'lt'
+          | 'lte'
+          | 'in'
+          | 'notIn';
+
+      export type FilterValue = string | number | boolean | Date | [number,
+      number] | [Date, Date] | (string | number)[];
+
+
+      export interface PropertyFilter {
+          id: string;
+          property: string; // e.g., 'type', 'status', 'heat', 'progress'
+          operator: FilterOperator;
+          value: FilterValue;
+          enabled: boolean;
+          label?: string; // Optional custom label
+      }
+
+
+      export interface FilterPreset {
+          id: string;
+          name: string;
+          filters: PropertyFilter[];
+          relationshipDepth: number;
+          composition: 'AND' | 'OR';
+      }
+
+
+      export interface FilterState {
+          nodeFilters: PropertyFilter[];
+          edgeFilters: PropertyFilter[];
+
+          // Depth settings
+          relationshipDepth: number; // -1 for infinite/all, 0 for none, 1, 2, ...
+          depthOrigin: string | number | null; // Node ID to calculate depth from
+
+          // Logic
+          composition: 'AND' | 'OR';
+
+          // Presets
+          presets: FilterPreset[];
+
+          // Counts (managed by engine, read by UI)
+          visibleCount: number;
+          totalCount: number;
+      }
+    patchStrategy: replace
+  - type: write
+    path: packages/schema/src/config.ts
+    content: |-
+      export interface PhysicsConfig {
+        gravity: number;
+        friction: number;
+        repulsion: number;
+        stiffness: number;
+        collisionRadius: number;
+        groupingForce: number;
+        groupDistance: number;
+        orbitSpeed: number;
+      }
+
+      export type GroupingField = 'type' | 'status' | 'priority' | 'groupId';
+
+      export type RenderMode = 'react' | 'pixi';
+
+      export interface CardScaleConfig {
+        mini: number;
+        full: number;
+      }
+
+      export interface ZoomLevelDef {
+        min: number;
+        max: number;
+        name: string;
+        detail: number;
+      }
+
+      export interface BackgroundConfig {
+        enabled: boolean;
+        speed: number;
+        opacity: number;
+        nebulaDensity: number;
+      }
+
+      export interface ParallaxConfig {
+        enabled: boolean;
+        strength: number; // How much z-depth affects visual position (0-10)
+        scaleStrength: number; // How much z-depth affects scale (0-10)
+        nodeDepthEnabled: boolean; // Enable parallax for nodes
+        agentDepthEnabled: boolean; // Enable parallax for agents
+        groupDepthEnabled: boolean; // Enable parallax for groups
+        edgeDepthEnabled: boolean; // Enable parallax for edges
+      }
+
+      export type LayerType = 'agents' | 'nodes' | 'edges' | 'groups';
+
+      export interface GraphLayer {
+        type: LayerType;
+        label: string;
+        visible: boolean;
+      }
+
+      export interface CameraConfig {
+        zoomSensitivity: number;
+        panMomentum: boolean;
+        panFriction: number;     // 0.0 to 1.0 (For drag flinging)
+        panning: {
+          enabled: boolean;
+          mode: 'edge' | 'cursor'; // 'edge' = Classic RTS, 'cursor' = Joystick/Touchpad feel
+          activeMode: 'always' | 'keyhold' | 'keytoggle'; // 'always' = always on, 'keyhold' = hold key to pan, 'keytoggle' = press to toggle
+          activationKey: 'Control' | 'Shift' | 'Alt' | 'Space' | 'Meta';
+          speed: number;        // Max speed
+          zoneSize: number;     // Pixel distance for Edge mode
+          deadzone: number;     // 0.0-1.0% radius for Cursor mode
+          smoothing: number;    // 0.0-1.0, Lower = more momentum/slide
+          // Granular speed control
+          minSpeed: number;     // Minimum speed (for fine control at edge of deadzone)
+          speedCurve: number;   // 1.0 = linear, 2.0+ = exponential curve for precision
+          // Edge mode specific
+          edgePower: number;    // Easing power for edge panning (1.0 = linear, 2.0+ = ease-in)
+          // Cursor mode specific
+          cursorResponse: 'linear' | 'exponential' | 'sigmoid'; // Response curve type
+          // Invert directions
+          invertX: boolean;
+          invertY: boolean;
+        };
+      }
+
+      export interface AgentConfig {
+        enabled: boolean;
+        count: number;
+
+        // === MOVEMENT ===
+        speed: number;
+        acceleration: number;      // How quickly agents reach max speed
+        deceleration: number;      // How quickly agents slow down
+        turnSpeed: number;         // How quickly agents can change direction
+        orbitSpeed: number;
+        orbitRadius: number;
+        orbitTilt: number;         // Orbit plane tilt (0-1)
+        orbitVariation: number;    // Random variation in orbit radius
+
+        // === VISUAL ===
+        size: number;
+        sizeVariation: number;     // Random size variation
+        glowIntensity: number;     // Halo glow strength
+        glowSize: number;          // Halo size multiplier
+        trailLength: number;
+        trailWidth: number;        // Trail thickness
+        trailFade: number;         // How quickly trail fades (0-1)
+        pulseSpeed: number;        // Pulsing animation speed
+
+        // === COLLISION AVOIDANCE ===
+        avoidanceRadius: number;
+        avoidanceStrength: number;
+        avoidanceSmoothing: number; // Smoothing factor for avoidance vectors
+        separationWeight: number;   // How much agents avoid each other
+        alignmentWeight: number;    // How much agents align with neighbors
+        cohesionWeight: number;     // How much agents group together
+
+        // === LASER BEAMING ===
+        beamEnabled: boolean;
+        beamIntensity: number;
+        beamWidth: number;
+        beamRange: number;
+        beamPulseSpeed: number;     // Beam pulsing animation speed
+        beamColorShift: number;     // Color variation in beam (0-1)
+        approachSpeed: number;      // Speed when approaching target
+        approachCurve: number;      // Curvature of approach path (0-1)
+        hoverSpeed: number;         // Speed when hovering around target
+        hoverRadius: number;        // Hover orbit radius
+        hoverJitter: number;        // Random movement when hovering
+
+        // === ENTRANCE/EXIT (WARP) ===
+        warpSpeed: number;
+        warpCurve: number;          // Curvature of warp path
+        entranceSpread: number;     // How spread out entrance positions are
+        exitSpread: number;         // How spread out exit positions are
+        cometTrailLength: number;   // Trail length during warp
+        cometGlowIntensity: number; // Glow intensity during warp
+
+        // === IDLE BEHAVIOR ===
+        idleTimeout: number;        // Seconds before auto-exit (0 = disabled)
+        idleOrbitSpeed: number;     // Orbit speed when idle
+        idleOrbitRadius: number;    // Orbit radius when idle
+        idleWander: number;         // Random wandering when idle
+
+        // === AGENT TYPES ===
+        humanRatio: number;
+        humanSpeedBonus: number;    // Speed multiplier for human agents
+        aiSpeedBonus: number;       // Speed multiplier for AI agents
+        humanColor: string;         // Human agent color (hex)
+        aiColor: string;            // AI agent color (hex)
+
+        // === FORMATION ===
+        formationType: 'swarm' | 'v' | 'line' | 'circle' | 'random';
+        formationTightness: number;  // How tight the formation is
+        formationSpeed: number;     // Speed when in formation
+
+        // === INTERACTION ===
+        hoverScale: number;         // Scale multiplier on hover
+        selectedScale: number;      // Scale multiplier when selected
+        hitRadius: number;          // Hit test radius for interaction
+      }
+    patchStrategy: replace
+  - type: write
+    path: packages/schema/src/index.ts
+    content: |-
+      export * from './graph';
+      export * from './agent';
+      export * from './filter';
+      export * from './config';
+    patchStrategy: replace
+  - type: write
+    path: packages/axura-visual/package.json
+    content: |
+      --- packages/axura-visual/package.json
+      +++ packages/axura-visual/package.json
+      @@ -21,6 +21,7 @@
+           "react-dom": ">=18.0.0"
+         },
+         "dependencies": {
+      +    "@axura/schema": "workspace:*",
+           "clsx": "2.1.1",
+           "gsap": "^3.12.5",
+           "lucide-react": "^0.563.0",
+    patchStrategy: standard-diff
+  - type: write
+    path: packages/axura-visual/src/types/index.ts
+    content: export * from '@axura/schema';
+    patchStrategy: replace
+  - type: write
+    path: packages/axura-visual/src/types/agent.ts
+    content: export * from '@axura/schema';
+    patchStrategy: replace
+  - type: write
+    path: packages/axura-visual/src/types/filter.ts
+    content: export * from '@axura/schema';
+    patchStrategy: replace
+snapshot:
+  packages/schema/tsconfig.json: null
+  packages/schema/src/graph.ts: null
+  packages/schema/package.json: null
+  packages/schema/src/agent.ts: null
+  packages/schema/src/filter.ts: null
+  packages/schema/src/config.ts: null
+  packages/schema/src/index.ts: null
+  packages/axura-visual/package.json: |
+    {
+      "name": "@axura/visual",
+      "version": "1.0.0",
+      "type": "module",
+      "main": "./dist/axura-visual.umd.js",
+      "module": "./dist/axura-visual.es.js",
+      "types": "./dist/index.d.ts",
+      "exports": {
+        ".": {
+          "import": "./dist/axura-visual.es.js",
+          "require": "./dist/axura-visual.umd.js",
+          "types": "./dist/index.d.ts"
+        }
+      },
+      "files": [
+        "dist"
+      ],
+      "scripts": {
+        "dev": "vite",
+        "build": "vite build",
+        "check": "tsc --noEmit"
+      },
+      "peerDependencies": {
+        "react": ">=18.0.0",
+        "react-dom": ">=18.0.0"
+      },
+      "dependencies": {
+        "clsx": "2.1.1",
+        "gsap": "^3.12.5",
+        "lucide-react": "^0.563.0",
+        "pixi.js": "8.15.0",
+        "tailwind-merge": "2.6.0",
+        "zustand": "4.5.7"
+      },
+      "devDependencies": {
+        "@types/react": "18.3.27",
+        "@types/react-dom": "18.3.7",
+        "@vitejs/plugin-react-swc": "3.11.0",
+        "autoprefixer": "10.4.23",
+        "tailwindcss": "3.4.19",
+        "typescript": "5.9.3",
+        "vite": "5.4.21",
+        "vite-plugin-dts": "^4.5.4"
+      }
+    }
+  packages/axura-visual/src/types/index.ts: >-
+    export type NodeType = 'project' | 'task' | 'person' | 'milestone' |
+    'blocker';
+
+    export type NodeStatus = 'active' | 'pending' | 'completed' | 'blocked';
+
+
+    export interface NodeData {
+      id: number | string;
+      x: number;
+      y: number;
+      zDepth?: number; // 3D depth for parallax effect (0-1, higher = closer to camera)
+      vx?: number;
+      vy?: number;
+      type: NodeType;
+      status: NodeStatus;
+      name: string;
+      priority: number;
+      progress: number;
+      assignees: number;
+      heat: number;
+      groupId?: string;
+      _isHidden?: boolean;
+      isSleeping?: boolean;
+      [key: string]: string | number | boolean | object | null | undefined;
+    }
+
+
+    export interface EdgeData {
+      source: number; // Index in nodes array
+      target: number; // Index in nodes array
+      strength: number;
+    }
+
+
+    export interface GroupStats {
+      totalNodes: number;
+      avgProgress: number;
+      avgHeat: number;
+    }
+
+
+    export interface GroupData {
+      id: string;
+      name: string;
+      color: number; // Hex color
+      stats?: GroupStats;
+      [key: string]: string | number | boolean | object | null | undefined;
+    }
+
+
+    export interface GraphData {
+      nodes: NodeData[];
+      edges: EdgeData[];
+      groups: GroupData[];
+    }
+
+
+    export interface PhysicsConfig {
+      gravity: number;
+      friction: number;
+      repulsion: number;
+      stiffness: number;
+      collisionRadius: number;
+      groupingForce: number;
+      groupDistance: number;
+      orbitSpeed: number;
+    }
+
+
+    export type GroupingField = 'type' | 'status' | 'priority' | 'groupId';
+
+
+    export type RenderMode = 'react' | 'pixi';
+
+
+    export interface CardScaleConfig {
+      mini: number;
+      full: number;
+    }
+
+
+    export interface ZoomLevelDef {
+      min: number;
+      max: number;
+      name: string;
+      detail: number;
+    }
+
+
+    export interface BackgroundConfig {
+      enabled: boolean;
+      speed: number;
+      opacity: number;
+      nebulaDensity: number;
+    }
+
+
+    export interface ParallaxConfig {
+      enabled: boolean;
+      strength: number; // How much z-depth affects visual position (0-10)
+      scaleStrength: number; // How much z-depth affects scale (0-10)
+      nodeDepthEnabled: boolean; // Enable parallax for nodes
+      agentDepthEnabled: boolean; // Enable parallax for agents
+      groupDepthEnabled: boolean; // Enable parallax for groups
+      edgeDepthEnabled: boolean; // Enable parallax for edges
+    }
+
+
+    export type LayerType = 'agents' | 'nodes' | 'edges' | 'groups';
+
+
+    export interface GraphLayer {
+      type: LayerType;
+      label: string;
+      visible: boolean;
+    }
+
+
+    export interface CameraConfig {
+      zoomSensitivity: number;
+      panMomentum: boolean;
+      panFriction: number;     // 0.0 to 1.0 (For drag flinging)
+      panning: {
+        enabled: boolean;
+        mode: 'edge' | 'cursor'; // 'edge' = Classic RTS, 'cursor' = Joystick/Touchpad feel
+        activeMode: 'always' | 'keyhold' | 'keytoggle'; // 'always' = always on, 'keyhold' = hold key to pan, 'keytoggle' = press to toggle
+        activationKey: 'Control' | 'Shift' | 'Alt' | 'Space' | 'Meta';
+        speed: number;        // Max speed
+        zoneSize: number;     // Pixel distance for Edge mode
+        deadzone: number;     // 0.0-1.0% radius for Cursor mode
+        smoothing: number;    // 0.0-1.0, Lower = more momentum/slide
+        // Granular speed control
+        minSpeed: number;     // Minimum speed (for fine control at edge of deadzone)
+        speedCurve: number;   // 1.0 = linear, 2.0+ = exponential curve for precision
+        // Edge mode specific
+        edgePower: number;    // Easing power for edge panning (1.0 = linear, 2.0+ = ease-in)
+        // Cursor mode specific
+        cursorResponse: 'linear' | 'exponential' | 'sigmoid'; // Response curve type
+        // Invert directions
+        invertX: boolean;
+        invertY: boolean;
+      };
+    }
+
+
+    export interface AgentConfig {
+      enabled: boolean;
+      count: number;
+
+      // === MOVEMENT ===
+      speed: number;
+      acceleration: number;      // How quickly agents reach max speed
+      deceleration: number;      // How quickly agents slow down
+      turnSpeed: number;         // How quickly agents can change direction
+      orbitSpeed: number;
+      orbitRadius: number;
+      orbitTilt: number;         // Orbit plane tilt (0-1)
+      orbitVariation: number;    // Random variation in orbit radius
+
+      // === VISUAL ===
+      size: number;
+      sizeVariation: number;     // Random size variation
+      glowIntensity: number;     // Halo glow strength
+      glowSize: number;          // Halo size multiplier
+      trailLength: number;
+      trailWidth: number;        // Trail thickness
+      trailFade: number;         // How quickly trail fades (0-1)
+      pulseSpeed: number;        // Pulsing animation speed
+
+      // === COLLISION AVOIDANCE ===
+      avoidanceRadius: number;
+      avoidanceStrength: number;
+      avoidanceSmoothing: number; // Smoothing factor for avoidance vectors
+      separationWeight: number;   // How much agents avoid each other
+      alignmentWeight: number;    // How much agents align with neighbors
+      cohesionWeight: number;     // How much agents group together
+
+      // === LASER BEAMING ===
+      beamEnabled: boolean;
+      beamIntensity: number;
+      beamWidth: number;
+      beamRange: number;
+      beamPulseSpeed: number;     // Beam pulsing animation speed
+      beamColorShift: number;     // Color variation in beam (0-1)
+      approachSpeed: number;      // Speed when approaching target
+      approachCurve: number;      // Curvature of approach path (0-1)
+      hoverSpeed: number;         // Speed when hovering around target
+      hoverRadius: number;        // Hover orbit radius
+      hoverJitter: number;        // Random movement when hovering
+
+      // === ENTRANCE/EXIT (WARP) ===
+      warpSpeed: number;
+      warpCurve: number;          // Curvature of warp path
+      entranceSpread: number;     // How spread out entrance positions are
+      exitSpread: number;         // How spread out exit positions are
+      cometTrailLength: number;   // Trail length during warp
+      cometGlowIntensity: number; // Glow intensity during warp
+
+      // === IDLE BEHAVIOR ===
+      idleTimeout: number;        // Seconds before auto-exit (0 = disabled)
+      idleOrbitSpeed: number;     // Orbit speed when idle
+      idleOrbitRadius: number;    // Orbit radius when idle
+      idleWander: number;         // Random wandering when idle
+
+      // === AGENT TYPES ===
+      humanRatio: number;
+      humanSpeedBonus: number;    // Speed multiplier for human agents
+      aiSpeedBonus: number;       // Speed multiplier for AI agents
+      humanColor: string;         // Human agent color (hex)
+      aiColor: string;            // AI agent color (hex)
+
+      // === FORMATION ===
+      formationType: 'swarm' | 'v' | 'line' | 'circle' | 'random';
+      formationTightness: number;  // How tight the formation is
+      formationSpeed: number;     // Speed when in formation
+
+      // === INTERACTION ===
+      hoverScale: number;         // Scale multiplier on hover
+      selectedScale: number;      // Scale multiplier when selected
+      hitRadius: number;          // Hit test radius for interaction
+    }
+  packages/axura-visual/src/types/agent.ts: |-
+    export interface AgentData {
+      id: string;
+      x: number;
+      y: number;
+      zDepth?: number; // 3D depth for parallax effect (0-1, higher = closer to camera)
+      vx: number;
+      vy: number;
+      type: 'human' | 'ai';
+      name: string;
+      energy: number;
+      targetNodeId?: string | number | null;
+      isBeaming: boolean;
+      beamProgress: number;
+      color: number;
+      size: number;
+      pulsePhase: number;
+      rotation: number;
+      rotationSpeed: number;
+      orbitCenterX: number;
+      orbitCenterY: number;
+      orbitRadius: number;
+      orbitAngle: number;
+      orbitSpeed: number;
+      floatOffset: number;
+      floatSpeed: number;
+      trail: { x: number; y: number; alpha: number }[];
+      // Edge entrance/exit
+      isEntering: boolean;
+      isExiting: boolean;
+      entranceProgress: number;
+      exitProgress: number;
+      entranceEdge: 'top' | 'bottom' | 'left' | 'right';
+      exitEdge: 'top' | 'bottom' | 'left' | 'right';
+      // Collision avoidance
+      avoidanceVector: { x: number; y: number };
+      avoidanceStrength: number;
+      // Target approach behavior
+      isApproaching: boolean;
+      approachProgress: number;
+      approachOffset: { x: number; y: number };
+      // Beam effects
+      beamIntensity: number;
+      beamPulsePhase: number;
+      // Idle behavior after beaming
+      lastTargetNodeId?: string | number | null;
+      idleStartTime?: number;
+      // Interaction state
+      isHovered: boolean;
+      isSelected: boolean;
+      // Runtime properties
+      entranceEdgePosition?: { x: number; y: number } | null;
+      exitEdgePosition?: { x: number; y: number } | null;
+      exitStartPosition?: { x: number; y: number } | null;
+      approachPosition?: { x: number; y: number } | null;
+      approachStartPosition?: { x: number; y: number } | null;
+      hasReachedApproach?: boolean;
+    }
+  packages/axura-visual/src/types/filter.ts: >
+    export type FilterOperator =
+        | 'eq'
+        | 'neq'
+        | 'contains'
+        | 'between'
+        | 'gt'
+        | 'gte'
+        | 'lt'
+        | 'lte'
+        | 'in'
+        | 'notIn';
+
+    export type FilterValue = string | number | boolean | Date | [number,
+    number] | [Date, Date] | (string | number)[];
+
+
+    export interface PropertyFilter {
+        id: string;
+        property: string; // e.g., 'type', 'status', 'heat', 'progress'
+        operator: FilterOperator;
+        value: FilterValue;
+        enabled: boolean;
+        label?: string; // Optional custom label
+    }
+
+
+    export interface FilterPreset {
+        id: string;
+        name: string;
+        filters: PropertyFilter[];
+        relationshipDepth: number;
+        composition: 'AND' | 'OR';
+    }
+
+
+    export interface FilterState {
+        nodeFilters: PropertyFilter[];
+        edgeFilters: PropertyFilter[];
+
+        // Depth settings
+        relationshipDepth: number; // -1 for infinite/all, 0 for none, 1, 2, ...
+        depthOrigin: string | number | null; // Node ID to calculate depth from
+
+        // Logic
+        composition: 'AND' | 'OR';
+
+        // Presets
+        presets: FilterPreset[];
+
+        // Counts (managed by engine, read by UI)
+        visibleCount: number;
+        totalCount: number;
+    }
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 194

@@ -10,7 +10,7 @@ export default defineConfig({
       insertTypesEntry: true,
       tsconfigPath: './tsconfig.json',
       outDir: './dist',
-      rollupTypes: true,
+      rollupTypes: false,
     }),
   ],
   build: {
@@ -20,7 +20,7 @@ export default defineConfig({
       fileName: (format) => `axura-visual.${format}.js`
     },
     rollupOptions: {
-      external: ['react', 'react-dom'],
+      external: ['react', 'react-dom', '@axura/schema'],
       output: {
         globals: {
           react: 'React',

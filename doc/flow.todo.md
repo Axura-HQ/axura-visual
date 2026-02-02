@@ -28,6 +28,10 @@ lets make the project as bun monorepo --filter in packages/ with @ schema and ap
 
 again the apps/web is sole example of how devs can use the sdk in the most super granular programmatic API and customizations.
 
+---
+
+we need @axura/schema as single shape of truth for everything to use
+
 === DONE
 
 propose best architectural design pattern for the project without compromising performance or any regression
