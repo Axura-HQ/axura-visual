@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useCallback } from 'react';
-import { GraphEngine } from '../engine/GraphEngine';
+import { GraphEngine } from '@axura/renderer-pixi';
 import { ZoomControls } from './ZoomControls';
 import { GraphControls } from './GraphControls';
 import { DevTools } from './DevTools';

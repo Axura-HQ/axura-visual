@@ -1,146 +1,39 @@
 # Directory Structure
 ```
-apps/
-  web/
-    src/
-      data.ts
-    package.json
 packages/
   axura-visual/
     src/
       components/
         AxuraGraph.tsx
       engine/
+        core/
+          events.ts
+          SignalBus.ts
+          System.ts
         systems/
+          agent/
+            AgentLogic.ts
+            AgentRenderer.ts
           AgentSystem.ts
+          BackgroundSystem.ts
+          CameraSystem.ts
           GroupSystem.ts
+          InputSystem.ts
+          ParallaxSystem.ts
           PhysicsSystem.ts
           RenderSystem.ts
+        visuals/
+          PixiFullCard.ts
+          PixiMiniCard.ts
+          shared.ts
         FilterEngine.ts
         GraphEngine.ts
-      store/
-        filterStore.ts
-        graphStore.ts
-      types/
-        agent.ts
-        filter.ts
-        index.ts
-      utils/
-        helpers.ts
-        mockData.ts
+      index.ts
     package.json
-    tsconfig.json
 package.json
-tsconfig.json
 ```
 
 # Files
-
-## File: apps/web/src/data.ts
-```typescript
-import { GraphData, NodeData, EdgeData, GroupData } from '@axura/visual';
-
-const COLORS = {
-  project: 0x38bdba,
-  task: 0xf59e42,
-  person: 0xa78bfa,
-  milestone: 0x34d399,
-  blocker: 0xef4444
-};
-
-export const generateGraphData = (): GraphData => {
-    const nodes: NodeData[] = [];
-    const edges: EdgeData[] = [];
-    const groups: GroupData[] = [];
-    const types = ['project', 'task', 'person', 'milestone', 'blocker'] as const;
-    const statuses = ['active', 'pending', 'completed', 'blocked'] as const;
-    const names = [
-        'API Integration', 'UI Redesign', 'Database Migration', 'Auth System',
-        'Sarah Chen', 'Mike Ross', 'Alex Kim', 'Jordan Lee', 'Casey Brown',
-        'Sprint Review', 'Launch v2.0', 'Q4 Goals', 'Security Audit',
-        'Performance Fix', 'Bug Triage', 'Code Review', 'Deploy Pipeline'
-    ];
-    
-    const groupDefinitions = [
-        { id: 'g1', name: 'Core Platform', color: COLORS.project, x: 0, y: 0 },
-        { id: 'g2', name: 'Mobile App', color: COLORS.person, x: 800, y: -400 },
-        { id: 'g3', name: 'Analytics', color: COLORS.task, x: -600, y: 400 },
-        { id: 'g4', name: 'Security', color: COLORS.blocker, x: 400, y: 600 },
-        { id: 'g5', name: 'Design Sys', color: COLORS.milestone, x: -800, y: -300 }
-    ];
-    
-    groups.push(...groupDefinitions.map(({id, name, color}) => ({ id, name, color })));
-    
-    for (let i = 0; i < 80; i++) {
-        const groupIndex = Math.floor(Math.random() * groupDefinitions.length);
-        const group = groupDefinitions[groupIndex];
-        
-        const angle = Math.random() * Math.PI * 2;
-        const dist = Math.random() * 300 + 50;
-        
-        nodes.push({
-            id: `n-${i}`,
-            x: group.x + Math.cos(angle) * dist,
-            y: group.y + Math.sin(angle) * dist,
-            type: types[Math.floor(Math.random() * types.length)],
-            status: statuses[Math.floor(Math.random() * statuses.length)],
-            name: names[Math.floor(Math.random() * names.length)],
-            priority: Math.floor(Math.random() * 5) + 1,
-            progress: Math.floor(Math.random() * 100),
-            assignees: Math.floor(Math.random() * 4) + 1,
-            heat: Math.random(),
-            groupId: group.id
-        });
-    }
-    
-    for (let i = 0; i < nodes.length; i++) {
-        const numConnections = Math.floor(Math.random() * 3) + 1;
-        for (let j = 0; j < numConnections; j++) {
-            const target = Math.floor(Math.random() * nodes.length);
-            if (target !== i) {
-                edges.push({
-                    source: i,
-                    target: target,
-                    strength: Math.random() * 0.5 + 0.5
-                });
-            }
-        }
-    }
-    
-    return { nodes, edges, groups };
-};
-```
-
-## File: apps/web/package.json
-```json
-{
-  "name": "axura-web",
-  "private": true,
-  "version": "0.0.0",
-  "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
-    "lint": "biome check .",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "@axura/visual": "workspace:*",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
-  },
-  "devDependencies": {
-    "@types/react": "^18.3.3",
-    "@types/react-dom": "^18.3.0",
-    "@vitejs/plugin-react-swc": "^3.5.0",
-    "autoprefixer": "^10.4.19",
-    "postcss": "^8.4.38",
-    "tailwindcss": "^3.4.4",
-    "typescript": "^5.2.2",
-    "vite": "^5.3.1"
-  }
-}
-```
 
 ## File: packages/axura-visual/src/components/AxuraGraph.tsx
 ```typescript
@@ -428,6 +321,451 @@ export const AxuraGraph: React.FC<AxuraGraphProps> = ({ data, className, showUI 
         </div>
     );
 };
+```
+
+## File: packages/axura-visual/src/engine/core/events.ts
+```typescript
+export const EVENTS = {
+    APP: {
+        INIT: 'APP:INIT',
+        RESIZE: 'APP:RESIZE',
+        DESTROY: 'APP:DESTROY',
+        TICK: 'APP:TICK'
+    },
+    GRAPH: {
+        DATA_SET: 'GRAPH:DATA_SET',
+        DATA_UPDATED: 'GRAPH:DATA_UPDATED',
+        NODE_SELECTED: 'GRAPH:NODE_SELECTED',
+        NODE_HOVERED: 'GRAPH:NODE_HOVERED',
+        FILTERS_UPDATED: 'GRAPH:FILTERS_UPDATED'
+    },
+    INPUT: {
+        TAP: 'INPUT:TAP',
+        DRAG_START: 'INPUT:DRAG_START',
+        DRAG_END: 'INPUT:DRAG_END',
+        ZOOM: 'INPUT:ZOOM',
+        PAN: 'INPUT:PAN'
+    },
+    CAMERA: {
+        PAN: 'CAMERA:PAN',
+        ZOOM_SET: 'CAMERA:ZOOM_SET',
+        ZOOM_SCALE: 'CAMERA:ZOOM_SCALE',
+        ZOOM_STEP: 'CAMERA:ZOOM_STEP',
+        MOMENTUM: 'CAMERA:MOMENTUM',
+        STOP_TRACKING: 'CAMERA:STOP_TRACKING'
+    },
+    SYSTEM: {
+        PHYSICS_CONFIG_UPDATE: 'SYSTEM:PHYSICS_CONFIG_UPDATE',
+        RENDER_CONFIG_UPDATE: 'SYSTEM:RENDER_CONFIG_UPDATE',
+        INPUT_CONFIG_UPDATE: 'SYSTEM:INPUT_CONFIG_UPDATE',
+        AGENT_CONFIG_UPDATE: 'SYSTEM:AGENT_CONFIG_UPDATE',
+        BACKGROUND_CONFIG_UPDATE: 'SYSTEM:BACKGROUND_CONFIG_UPDATE'
+    }
+} as const;
+
+export type EventType = typeof EVENTS[keyof typeof EVENTS][keyof typeof EVENTS[keyof typeof EVENTS]];
+```
+
+## File: packages/axura-visual/src/engine/core/SignalBus.ts
+```typescript
+type Listener = (...args: any[]) => void;
+
+export class SignalBus {
+    private listeners: Map<string, Listener[]> = new Map();
+
+    on(event: string, fn: Listener): this {
+        if (!this.listeners.has(event)) {
+            this.listeners.set(event, []);
+        }
+        this.listeners.get(event)!.push(fn);
+        return this;
+    }
+
+    off(event: string, fn: Listener): this {
+        const list = this.listeners.get(event);
+        if (!list) return this;
+        
+        const index = list.indexOf(fn);
+        if (index !== -1) {
+            list.splice(index, 1);
+        }
+        return this;
+    }
+
+    emit(event: string, ...args: any[]): boolean {
+        const list = this.listeners.get(event);
+        if (list && list.length > 0) {
+            // Copy list to ensure safety if listeners are removed during emit
+            [...list].forEach(fn => fn(...args));
+            return true;
+        }
+        return false;
+    }
+
+    removeAllListeners(event?: string): this {
+        if (event) {
+            this.listeners.delete(event);
+        } else {
+            this.listeners.clear();
+        }
+        return this;
+    }
+}
+```
+
+## File: packages/axura-visual/src/engine/core/System.ts
+```typescript
+import { SignalBus } from './SignalBus';
+
+export interface ISystem {
+    init?(): void;
+    update?(delta: number, time: number): void;
+    resize?(width: number, height: number): void;
+    destroy?(): void;
+}
+
+export abstract class BaseSystem implements ISystem {
+    protected bus: SignalBus;
+
+    constructor(bus: SignalBus) {
+        this.bus = bus;
+    }
+
+    init(): void {}
+    update(_delta: number, _time: number): void {}
+    resize(_width: number, _height: number): void {}
+    destroy(): void {}
+}
+```
+
+## File: packages/axura-visual/src/engine/systems/agent/AgentLogic.ts
+```typescript
+import { AgentData } from '../../../types/agent';
+import { NodeData } from '../../../types';
+
+export interface AgentLogicConfig {
+    humanRatio: number;
+    orbitSpeedBase: number;
+    floatSpeedBase: number;
+    speedMultiplier: number;
+    orbitRadiusMultiplier: number;
+    worldBounds: { width: number; height: number };
+    nodeAvoidanceRadius: number;
+    avoidanceStrength: number;
+    entranceDuration: number;
+    exitDuration: number;
+    edgeMargin: number;
+    beamApproachDistance: number;
+    beamApproachDuration: number;
+    hoverDistance: number;
+    hoverOrbitSpeed: number;
+    trailLength: number;
+    warpTrailLength: number; // Longer trails for entrance/exit comet effect
+    beamEnabled: boolean;
+    beamIntensity: number;
+    beamPulseSpeed: number;
+}
+
+export class AgentLogic {
+    constructor(private config: AgentLogicConfig) {}
+
+    updateConfig(config: AgentLogicConfig) {
+        this.config = config;
+    }
+
+    getEdgePosition(edge: 'top' | 'bottom' | 'left' | 'right'): { x: number; y: number } {
+        const margin = this.config.edgeMargin;
+        const spread = this.config.worldBounds.width * 0.8;
+        const offset = (Math.random() - 0.5) * spread;
+        
+        switch (edge) {
+            case 'top': return { x: offset, y: -this.config.worldBounds.height / 2 - margin };
+            case 'bottom': return { x: offset, y: this.config.worldBounds.height / 2 + margin };
+            case 'left': return { x: -this.config.worldBounds.width / 2 - margin, y: offset };
+            case 'right': return { x: this.config.worldBounds.width / 2 + margin, y: offset };
+        }
+    }
+
+    update(agent: AgentData, delta: number, time: number, nodes: NodeData[]) {
+        // Entrance
+        if (agent.isEntering) {
+            this.handleEntrance(agent, delta);
+            return;
+        }
+
+        // Exit
+        if (agent.isExiting) {
+            this.handleExit(agent, delta);
+            return;
+        }
+
+        // Approach
+        if (agent.isApproaching && agent.targetNodeId) {
+            this.handleApproach(agent, delta, nodes);
+            return;
+        }
+
+        // Hover & Beam
+        if (agent.isBeaming && agent.targetNodeId && !agent.isApproaching) {
+            this.handleHover(agent, delta, time, nodes);
+            return;
+        }
+
+        // Idle near last target (after beaming ends but no new target assigned)
+        if (agent.lastTargetNodeId && !agent.targetNodeId) {
+            this.handleIdle(agent, delta, time, nodes);
+            return;
+        }
+
+        // Standard Orbit
+        this.handleOrbit(agent, delta, time, nodes);
+    }
+
+    private handleEntrance(agent: AgentData, delta: number) {
+        agent.entranceProgress += delta * 16.67;
+        const progress = Math.min(1, agent.entranceProgress / this.config.entranceDuration);
+
+        // Easing for more fluid movement - ease out cubic
+        const easedProgress = 1 - Math.pow(1 - progress, 3);
+
+        const targetX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * agent.orbitRadius;
+        const targetY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * agent.orbitRadius * 0.6;
+
+        const edgePos = agent.entranceEdgePosition || { x: agent.x, y: agent.y };
+
+        // Add some curve to the entrance path for more fleet-like movement
+        const midOffsetX = Math.sin(progress * Math.PI) * 50 * Math.cos(agent.orbitAngle);
+        const midOffsetY = Math.sin(progress * Math.PI) * 30 * Math.sin(agent.orbitAngle);
+
+        const dx = targetX - edgePos.x;
+        const dy = targetY - edgePos.y;
+
+        agent.x = edgePos.x + dx * easedProgress + midOffsetX;
+        agent.y = edgePos.y + dy * easedProgress + midOffsetY;
+
+        // Fleet formation rotation - face movement direction
+        const moveAngle = Math.atan2(dy, dx);
+        agent.rotation = moveAngle + Math.PI / 2;
+
+        // Add velocity for trail effect
+        agent.vx = (dx / this.config.entranceDuration) * 16.67;
+        agent.vy = (dy / this.config.entranceDuration) * 16.67;
+
+        // Update trail for comet effect during entrance
+        this.updateTrail(agent);
+
+        if (progress >= 1) {
+            agent.isEntering = false;
+            agent.entranceEdgePosition = null;
+        }
+    }
+
+    private handleExit(agent: AgentData, delta: number) {
+        agent.exitProgress += delta * 16.67;
+        const progress = Math.min(1, agent.exitProgress / this.config.exitDuration);
+
+        // Easing for more fluid movement - ease in cubic
+        const easedProgress = progress * progress * progress;
+
+        const edgePos = agent.exitEdgePosition || this.getEdgePosition(agent.exitEdge);
+        const startPos = agent.exitStartPosition || { x: agent.x, y: agent.y };
+
+        // Add some curve to the exit path for more fleet-like movement
+        const midOffsetX = Math.sin(progress * Math.PI) * 40 * Math.cos(agent.orbitAngle + Math.PI);
+        const midOffsetY = Math.sin(progress * Math.PI) * 25 * Math.sin(agent.orbitAngle + Math.PI);
+
+        const dx = edgePos.x - startPos.x;
+        const dy = edgePos.y - startPos.y;
+
+        agent.x = startPos.x + dx * easedProgress + midOffsetX;
+        agent.y = startPos.y + dy * easedProgress + midOffsetY;
+
+        // Fleet formation rotation - face movement direction
+        const moveAngle = Math.atan2(dy, dx);
+        agent.rotation = moveAngle + Math.PI / 2;
+
+        // Add velocity for trail effect
+        agent.vx = (dx / this.config.exitDuration) * 16.67;
+        agent.vy = (dy / this.config.exitDuration) * 16.67;
+
+        // Update trail for comet effect during exit
+        this.updateTrail(agent);
+
+        if (progress >= 1) {
+            agent.isExiting = false;
+            agent.exitProgress = 0;
+            agent.isEntering = true;
+            agent.entranceProgress = 0;
+            agent.entranceEdge = ['top', 'bottom', 'left', 'right'][Math.floor(Math.random() * 4)] as 'top' | 'bottom' | 'left' | 'right';
+            agent.exitStartPosition = null;
+            agent.exitEdgePosition = null;
+        }
+    }
+
+    private handleApproach(agent: AgentData, delta: number, nodes: NodeData[]) {
+        const targetNode = nodes.find(n => n.id === agent.targetNodeId);
+        if (!targetNode) return;
+
+        agent.approachProgress += delta * 16.67;
+        const progress = Math.min(1, agent.approachProgress / this.config.beamApproachDuration);
+        const easedProgress = 1 - Math.pow(1 - progress, 3);
+
+        const approachAngle = (parseInt(agent.id.split('-')[1]) || 0) * 0.8;
+        const approachX = targetNode.x + Math.cos(approachAngle) * this.config.beamApproachDistance;
+        const approachY = targetNode.y + Math.sin(approachAngle) * this.config.beamApproachDistance * 0.6;
+
+        agent.approachPosition = { x: approachX, y: approachY };
+
+        // Initialize approach start position on first frame to prevent jump
+        if (!agent.approachStartPosition) {
+            agent.approachStartPosition = { x: agent.x, y: agent.y };
+        }
+
+        const startPos = agent.approachStartPosition;
+
+        agent.x = startPos.x + (approachX - startPos.x) * easedProgress;
+        agent.y = startPos.y + (approachY - startPos.y) * easedProgress;
+
+        // Clear trail during approach to prevent line artifacts from position jumps
+        agent.trail = [];
+
+        if (progress >= 0.7) agent.isBeaming = true;
+
+        if (progress >= 1) {
+            agent.isApproaching = false;
+            agent.hasReachedApproach = true;
+            agent.approachStartPosition = null;
+        }
+    }
+
+    private handleHover(agent: AgentData, delta: number, time: number, nodes: NodeData[]) {
+        const targetNode = nodes.find(n => n.id === agent.targetNodeId);
+        if (targetNode && this.config.beamEnabled) {
+            const hoverAngle = time * this.config.hoverOrbitSpeed + (parseInt(agent.id.split('-')[1]) || 0);
+            const hoverX = targetNode.x + Math.cos(hoverAngle) * this.config.hoverDistance;
+            const hoverY = targetNode.y + Math.sin(hoverAngle) * this.config.hoverDistance * 0.6;
+            
+            const dx = hoverX - agent.x;
+            const dy = hoverY - agent.y;
+            agent.vx = dx * 0.05;
+            agent.vy = dy * 0.05;
+            
+            agent.x += agent.vx * delta;
+            agent.y += agent.vy * delta;
+            
+            const faceAngle = Math.atan2(targetNode.y - agent.y, targetNode.x - agent.x);
+            agent.rotation = faceAngle;
+            
+            this.updateTrail(agent);
+            
+            agent.beamProgress = Math.min(1, agent.beamProgress + 0.02 * delta);
+            agent.beamIntensity = Math.min(this.config.beamIntensity, agent.beamIntensity + 0.03 * delta);
+            agent.beamPulsePhase += this.config.beamPulseSpeed * delta;
+        }
+    }
+
+    private handleOrbit(agent: AgentData, delta: number, time: number, nodes: NodeData[]) {
+        agent.orbitAngle += agent.orbitSpeed * this.config.speedMultiplier * delta;
+        
+        const floatY = Math.sin(time * agent.floatSpeed * this.config.speedMultiplier + agent.floatOffset) * 15;
+        const floatX = Math.cos(time * agent.floatSpeed * 0.7 * this.config.speedMultiplier + agent.floatOffset) * 8;
+        
+        const currentOrbitRadius = agent.orbitRadius * this.config.orbitRadiusMultiplier;
+        let targetX = agent.orbitCenterX + Math.cos(agent.orbitAngle) * currentOrbitRadius + floatX;
+        let targetY = agent.orbitCenterY + Math.sin(agent.orbitAngle) * currentOrbitRadius * 0.6 + floatY;
+        
+        const avoidance = this.calculateNodeAvoidance(agent, nodes);
+        targetX += avoidance.x;
+        targetY += avoidance.y;
+        
+        const dx = targetX - agent.x;
+        const dy = targetY - agent.y;
+        agent.vx = dx * 0.05;
+        agent.vy = dy * 0.05;
+        
+        agent.x += agent.vx * delta;
+        agent.y += agent.vy * delta;
+        
+        agent.rotation += agent.rotationSpeed * delta;
+        agent.pulsePhase += 0.05 * delta;
+        agent.energy = 0.7 + Math.sin(time * 0.001 + agent.pulsePhase) * 0.2;
+
+        this.updateTrail(agent);
+        this.fadeBeam(agent, delta);
+    }
+
+    private handleIdle(agent: AgentData, delta: number, time: number, nodes: NodeData[]) {
+        const lastTargetNode = nodes.find(n => n.id === agent.lastTargetNodeId);
+
+        if (lastTargetNode) {
+            // Orbit around the last target node position
+            const idleAngle = time * this.config.hoverOrbitSpeed * 0.5 + (parseInt(agent.id.split('-')[1]) || 0);
+            const idleX = lastTargetNode.x + Math.cos(idleAngle) * this.config.hoverDistance * 1.5;
+            const idleY = lastTargetNode.y + Math.sin(idleAngle) * this.config.hoverDistance * 0.9;
+
+            const dx = idleX - agent.x;
+            const dy = idleY - agent.y;
+            agent.vx = dx * 0.03;
+            agent.vy = dy * 0.03;
+
+            agent.x += agent.vx * delta;
+            agent.y += agent.vy * delta;
+
+            agent.rotation += agent.rotationSpeed * delta;
+            agent.pulsePhase += 0.05 * delta;
+            agent.energy = 0.5 + Math.sin(time * 0.001 + agent.pulsePhase) * 0.15;
+
+            this.updateTrail(agent);
+            this.fadeBeam(agent, delta);
+        } else {
+            // Fallback to standard orbit if last target no longer exists
+            this.handleOrbit(agent, delta, time, nodes);
+        }
+    }
+
+    private updateTrail(agent: AgentData) {
+        agent.trail.unshift({ x: agent.x, y: agent.y, alpha: 1 });
+
+        // Use longer trail length during warp (entrance/exit) for comet effect
+        const isWarping = agent.isEntering || agent.isExiting;
+        const maxTrailLength = isWarping ? this.config.warpTrailLength : this.config.trailLength;
+
+        while (agent.trail.length > maxTrailLength) {
+            agent.trail.pop();
+        }
+
+        agent.trail.forEach((t, i) => {
+            t.alpha = 1 - (i / agent.trail.length);
+        });
+    }
+
+    private fadeBeam(agent: AgentData, delta: number) {
+         agent.beamProgress = Math.max(0, agent.beamProgress - 0.05 * delta);
+         agent.beamIntensity = Math.max(0, agent.beamIntensity - 0.05 * delta);
+         if (agent.beamProgress <= 0) {
+             agent.isBeaming = false;
+         }
+    }
+
+    private calculateNodeAvoidance(agent: AgentData, nodes: NodeData[]): { x: number; y: number } {
+        let avoidanceX = 0;
+        let avoidanceY = 0;
+        const radius = this.config.nodeAvoidanceRadius;
+        
+        for (const node of nodes) {
+            const dx = agent.x - node.x;
+            const dy = agent.y - node.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            
+            if (dist < radius && dist > 0) {
+                const force = Math.pow(1 - dist / radius, 2) * this.config.avoidanceStrength * 250;
+                avoidanceX += (dx / dist) * force;
+                avoidanceY += (dy / dist) * force;
+            }
+        }
+        return { x: avoidanceX, y: avoidanceY };
+    }
+}
 ```
 
 ## File: packages/axura-visual/src/engine/systems/AgentSystem.ts
@@ -778,6 +1116,734 @@ export class AgentSystem extends BaseSystem {
 }
 ```
 
+## File: packages/axura-visual/src/engine/systems/BackgroundSystem.ts
+```typescript
+import * as PIXI from 'pixi.js';
+import { NEBULA_COLORS } from '../../utils/constants';
+import { BackgroundConfig } from '../../types';
+
+interface Layer {
+    sprite: PIXI.TilingSprite;
+    speed: number;
+    scaleBase: number;
+    alphaBase: number;
+    mode: 'nebula' | 'stars' | 'dust';
+}
+
+export class BackgroundSystem {
+    container: PIXI.Container;
+    app: PIXI.Application;
+
+    private layers: Layer[] = [];
+    private generatedTextures: PIXI.Texture[] = [];
+
+    // Config State
+    private config: BackgroundConfig = {
+        enabled: true,
+        speed: 1.0,
+        opacity: 1.0,
+        nebulaDensity: 0.5
+    };
+
+    constructor(app: PIXI.Application) {
+        this.app = app;
+        this.container = new PIXI.Container();
+        this.container.eventMode = 'none';
+    }
+
+    init(width: number, height: number) {
+        this.createLayers(width, height);
+    }
+
+    resize(width: number, height: number) {
+        this.layers.forEach(l => {
+            l.sprite.width = width;
+            l.sprite.height = height;
+        });
+    }
+
+    updateConfig(config: BackgroundConfig) {
+        this.config = config;
+        this.container.visible = config.enabled;
+
+        // Immediate visual updates
+        this.layers.forEach(layer => {
+            if (layer.mode === 'nebula') {
+                // Density affects alpha of nebula layers mainly
+                // We map density 0-1 to a multiplier for the base alpha
+                const densityMult = 0.5 + (config.nebulaDensity * 1.0);
+                layer.sprite.alpha = layer.alphaBase * config.opacity * densityMult;
+            } else {
+                layer.sprite.alpha = layer.alphaBase * config.opacity;
+            }
+        });
+    }
+
+    /**
+     * Creates a soft radial gradient texture (a "puff") to be used as a stamp.
+     */
+    private createBrushTexture(radius: number, color: number): PIXI.Texture {
+        const canvas = document.createElement('canvas');
+        const size = radius * 2;
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return PIXI.Texture.EMPTY;
+
+        const cx = radius;
+        const cy = radius;
+        const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+
+        // Convert hex color to string
+        const r = (color >> 16) & 0xFF;
+        const g = (color >> 8) & 0xFF;
+        const b = color & 0xFF;
+
+        grad.addColorStop(0, `rgba(${r},${g},${b}, 1)`);
+        grad.addColorStop(0.4, `rgba(${r},${g},${b}, 0.5)`);
+        grad.addColorStop(1, `rgba(${r},${g},${b}, 0)`);
+
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, size, size);
+
+        return PIXI.Texture.from(canvas);
+    }
+
+    /**
+     * Generates a seamless cloud texture by stamping soft brushes randomly.
+     */
+    private createCloudTexture(color: number, count: number, scaleRange: [number, number]): PIXI.Texture {
+        const renderSize = 1024;
+        // Create a brush for this cloud set
+        const brushTex = this.createBrushTexture(128, color); // Base radius 128
+
+        const tempContainer = new PIXI.Container();
+
+        // We need to draw multiple times to handle wrapping manually for seamless tiling
+        const wrapDraw = (x: number, y: number, scale: number, alpha: number) => {
+            const sprite = new PIXI.Sprite(brushTex);
+            sprite.anchor.set(0.5);
+            sprite.x = x;
+            sprite.y = y;
+            sprite.scale.set(scale);
+            sprite.alpha = alpha;
+            sprite.blendMode = 'add'; // Additive blending for gas effect
+            tempContainer.addChild(sprite);
+        };
+
+        for (let i = 0; i < count; i++) {
+            const x = Math.random() * renderSize;
+            const y = Math.random() * renderSize;
+            const scale = scaleRange[0] + Math.random() * (scaleRange[1] - scaleRange[0]);
+            const alpha = 0.05 + Math.random() * 0.1;
+
+            // Draw center
+            wrapDraw(x, y, scale, alpha);
+
+            // Check wrapping
+            const r = 128 * scale; // Approx visual radius
+            if (x < r) wrapDraw(x + renderSize, y, scale, alpha);
+            if (x > renderSize - r) wrapDraw(x - renderSize, y, scale, alpha);
+            if (y < r) wrapDraw(x, y + renderSize, scale, alpha);
+            if (y > renderSize - r) wrapDraw(x, y - renderSize, scale, alpha);
+
+            // Corners
+            if (x < r && y < r) wrapDraw(x + renderSize, y + renderSize, scale, alpha);
+            if (x > renderSize - r && y > renderSize - r) wrapDraw(x - renderSize, y - renderSize, scale, alpha);
+            if (x < r && y > renderSize - r) wrapDraw(x + renderSize, y - renderSize, scale, alpha);
+            if (x > renderSize - r && y < r) wrapDraw(x - renderSize, y + renderSize, scale, alpha);
+        }
+
+        const texture = this.app.renderer.generateTexture({
+            target: tempContainer,
+            resolution: 0.5, // Lower resolution for soft blurry clouds is fine and performs better
+            frame: new PIXI.Rectangle(0, 0, renderSize, renderSize)
+        });
+
+        // Cleanup
+        brushTex.destroy(true);
+        tempContainer.destroy({ children: true });
+
+        this.generatedTextures.push(texture);
+        return texture;
+    }
+
+    private createLayers(w: number, h: number) {
+        // Background Fill
+        const bg = new PIXI.Graphics();
+        bg.rect(0, 0, w, h);
+        bg.fill(NEBULA_COLORS.void);
+        this.container.addChild(bg);
+
+        this.app.renderer.on('resize', () => {
+            bg.clear();
+            bg.rect(0, 0, this.app.screen.width, this.app.screen.height);
+            bg.fill(NEBULA_COLORS.void);
+        });
+
+        // 1. Deep Primary Nebula (Indigo/Blue)
+        // Large, slow moving, forms the "body"
+        this.addLayer(this.createCloudTexture(NEBULA_COLORS.nebulaPrimary, 40, [1.5, 3.0]), {
+            speed: 0.05, scaleBase: 2.0, alphaBase: 0.5, mode: 'nebula'
+        }, w, h);
+
+        // 2. Secondary Highlights (Teal/Green)
+        // Smaller details, slightly faster
+        this.addLayer(this.createCloudTexture(NEBULA_COLORS.nebulaSecondary, 60, [1.0, 2.0]), {
+            speed: 0.08, scaleBase: 1.5, alphaBase: 0.4, mode: 'nebula'
+        }, w, h);
+
+        // 3. Dust / Noise (Subtle grit)
+        // Uses simple noise for texture
+        const dustGfx = new PIXI.Graphics();
+        dustGfx.rect(0, 0, 512, 512).fill({ alpha: 0 });
+        for (let i = 0; i < 300; i++) {
+            dustGfx.circle(Math.random() * 512, Math.random() * 512, Math.random()).fill({ color: 0xffffff, alpha: 0.1 });
+        }
+        const dustTex = this.app.renderer.generateTexture({ target: dustGfx });
+        this.generatedTextures.push(dustTex);
+
+        this.addLayer(dustTex, {
+            speed: 0.15, scaleBase: 1.0, alphaBase: 0.3, mode: 'dust'
+        }, w, h);
+
+        // 4. Stars
+        const starGfx = new PIXI.Graphics();
+        starGfx.rect(0, 0, 1024, 1024).fill({ alpha: 0 });
+        for (let i = 0; i < 150; i++) {
+            const r = Math.random();
+            const alpha = Math.random() * 0.8 + 0.2;
+            starGfx.circle(Math.random() * 1024, Math.random() * 1024, r * 1.5).fill({ color: 0xffffff, alpha });
+        }
+        const starTex = this.app.renderer.generateTexture({ target: starGfx });
+        this.generatedTextures.push(starTex);
+
+        this.addLayer(starTex, {
+            speed: 0.02, scaleBase: 1.0, alphaBase: 0.9, mode: 'stars'
+        }, w, h);
+    }
+
+    private addLayer(texture: PIXI.Texture, config: Omit<Layer, 'sprite'>, w: number, h: number) {
+        const sprite = new PIXI.TilingSprite({ texture, width: w, height: h });
+        sprite.tileScale.set(config.scaleBase);
+
+        if (config.mode === 'nebula') {
+            sprite.blendMode = 'add'; // Additive blending for that glowing look
+        }
+
+        sprite.alpha = config.alphaBase; // Initial alpha
+        this.container.addChild(sprite);
+        this.layers.push({ ...config, sprite });
+    }
+
+    update(worldX: number, worldY: number, zoom: number) {
+        if (!this.config.enabled) return;
+
+        const globalSpeed = this.config.speed;
+
+        this.layers.forEach(layer => {
+            // Parallax movement
+            const speed = layer.speed * globalSpeed;
+            layer.sprite.tilePosition.x = -(worldX * speed);
+            layer.sprite.tilePosition.y = -(worldY * speed);
+
+            // Depth Zoom effect:
+            // As we zoom in, the layers should scale up slightly to feel like we are moving "into" them.
+            // But we limit it so it doesn't get too blurry.
+            // Pivot around 0.5 zoom
+            const depthFactor = (zoom - 0.5) * (layer.speed * 0.8);
+            layer.sprite.tileScale.set(layer.scaleBase * (1 + depthFactor));
+
+            // Dynamic Alpha based on zoom (fade out stars when zoomed in too much to focus on data)
+            let targetAlpha = layer.alphaBase * this.config.opacity;
+
+            if (layer.mode === 'nebula') {
+                targetAlpha *= (0.5 + this.config.nebulaDensity);
+            }
+
+            // Fade out background layers when very deep to avoid visual noise behind cards
+            if (zoom > 2.0) {
+                targetAlpha *= Math.max(0.2, 1 - (zoom - 2.0) * 0.5);
+            }
+
+            layer.sprite.alpha = targetAlpha;
+        });
+    }
+
+    destroy() {
+        this.generatedTextures.forEach(t => t.destroy(true));
+        this.container.destroy({ children: true });
+    }
+}
+```
+
+## File: packages/axura-visual/src/engine/systems/CameraSystem.ts
+```typescript
+import * as PIXI from 'pixi.js';
+import gsap from 'gsap';
+import { ZoomLevelDef, NodeData, EdgeData } from '../../types';
+import { ZOOM_LEVELS } from '../../utils/constants';
+import { useGraphStore } from '../../store/graphStore';
+import { EVENTS } from '../core/events';
+import { BaseSystem } from '../core/System';
+import { SignalBus } from '../core/SignalBus';
+
+export class CameraSystem extends BaseSystem {
+    public worldContainer: PIXI.Container;
+    private app: PIXI.Application;
+
+    currentZoom: number = 0.5;
+    lastLevelName = '';
+
+    trackingNodeId: string | number | null = null;
+    trackingBounds: { nodeIds: (string | number)[], edges: EdgeData[] } | null = null;
+
+    // Store the zoom level before focusing for restoration on defocus
+    private preFocusZoom: number | null = null;
+
+    // GSAP Ticker reference for tracking
+    private tickListener: ((time: number, deltaTime: number, frame: number) => void) | null = null;
+    private getNodePos: ((id: string | number) => {x: number, y: number} | undefined) | null = null;
+    private getAllNodes: (() => NodeData[]) | null = null;
+
+    constructor(app: PIXI.Application, worldContainer: PIXI.Container, bus: SignalBus) {
+        super(bus);
+        this.app = app;
+        this.worldContainer = worldContainer;
+        this.bindEvents();
+    }
+
+    private bindEvents() {
+        this.bus.on(EVENTS.CAMERA.PAN, (dx: number, dy: number) => {
+            this.worldContainer.x += dx;
+            this.worldContainer.y += dy;
+        });
+
+        this.bus.on(EVENTS.CAMERA.ZOOM_SET, (zoom: number, x: number, y: number, immediate: boolean) => {
+            if (immediate) {
+                this.setZoomImmediate(zoom, x, y);
+            } else {
+                this.setZoom(zoom, x, y);
+            }
+        });
+
+        this.bus.on(EVENTS.CAMERA.ZOOM_SCALE, (factor: number, x: number, y: number) => {
+            this.setZoom(this.currentZoom * factor, x, y);
+        });
+
+        this.bus.on(EVENTS.CAMERA.ZOOM_STEP, (x: number, y: number, dir: 1 | -1) => {
+            this.handleZoomStep(x, y, dir);
+        });
+
+        this.bus.on(EVENTS.CAMERA.MOMENTUM, (vx: number, vy: number) => {
+            const friction = useGraphStore.getState().cameraConfig?.panFriction || 0.92;
+            this.throwMomentum(vx, vy, friction);
+        });
+
+        this.bus.on(EVENTS.CAMERA.STOP_TRACKING, () => {
+            this.stopTracking();
+        });
+    }
+
+    init() {
+        // Initial set
+        this.worldContainer.scale.set(0.5);
+        this.worldContainer.x = this.app.screen.width / 2;
+        this.worldContainer.y = this.app.screen.height / 2;
+        this.currentZoom = 0.5;
+    }
+
+    setZoom(zoom: number, centerX = this.app.screen.width / 2, centerY = this.app.screen.height / 2) {
+        const newZoom = Math.max(0.1, Math.min(5, zoom));
+        if (Math.abs(newZoom - this.currentZoom) < 0.001) return;
+
+        // Determine pivot point in world space
+        const worldPointX = (centerX - this.worldContainer.x) / this.currentZoom;
+        const worldPointY = (centerY - this.worldContainer.y) / this.currentZoom;
+
+        // Stop tracking if manually zooming (optional preference, but cleaner)
+        this.stopTracking();
+
+        // Kill any existing zoom tweens to avoid conflicts
+        gsap.killTweensOf(this, 'currentZoom');
+
+        gsap.to(this, {
+            currentZoom: newZoom,
+            duration: 0.6,
+            ease: "power2.out",
+            onUpdate: () => {
+                this.updateWorldTransform(centerX, centerY, worldPointX, worldPointY);
+                this.syncZoomLevel();
+            }
+        });
+    }
+
+    // Optimized for direct manipulation (pinch)
+    setZoomImmediate(zoom: number, centerX: number, centerY: number) {
+        const newZoom = Math.max(0.1, Math.min(5, zoom));
+        // Calculate pivot based on current transform
+        const worldPointX = (centerX - this.worldContainer.x) / this.currentZoom;
+        const worldPointY = (centerY - this.worldContainer.y) / this.currentZoom;
+        
+        this.currentZoom = newZoom;
+        this.updateWorldTransform(centerX, centerY, worldPointX, worldPointY);
+        this.syncZoomLevel();
+    }
+
+    private updateWorldTransform(centerX: number, centerY: number, worldPointX: number, worldPointY: number) {
+        this.worldContainer.scale.set(this.currentZoom);
+        this.worldContainer.x = centerX - worldPointX * this.currentZoom;
+        this.worldContainer.y = centerY - worldPointY * this.currentZoom;
+    }
+
+    private handleZoomStep(x: number, y: number, dir: 1 | -1) {
+        const levels = Object.values(ZOOM_LEVELS).sort((a, b) => a.min - b.min);
+        const currentDef = this.getCurrentZoomLevelDef();
+        const idx = levels.findIndex(l => l.name === currentDef.name);
+        
+        let targetZoom = this.currentZoom;
+        
+        if (dir === 1) {
+            if (idx < levels.length - 1) {
+                const next = levels[idx + 1];
+                targetZoom = (next.min + next.max) / 2;
+            } else {
+                targetZoom = this.currentZoom * 1.5;
+            }
+        } else {
+            if (idx > 0) {
+                const prev = levels[idx - 1];
+                targetZoom = (prev.min + prev.max) / 2;
+            } else {
+                targetZoom = this.currentZoom * 0.7;
+            }
+        }
+        this.setZoom(targetZoom, x, y);
+    }
+
+    zoomIn() { this.setZoom(this.currentZoom * 1.5); }
+    zoomOut() { this.setZoom(this.currentZoom * 0.7); }
+
+    fitView() {
+        // Reset zoom and center at (0,0) world coordinates
+        this.stopTracking();
+        const centerX = this.app.screen.width / 2;
+        const centerY = this.app.screen.height / 2;
+
+        // Parallel animations for zoom and position
+        gsap.to(this, {
+            currentZoom: 0.5,
+            duration: 0.8,
+            ease: "power2.inOut",
+            onUpdate: () => {
+                this.worldContainer.scale.set(this.currentZoom);
+                this.syncZoomLevel();
+            }
+        });
+
+        gsap.to(this.worldContainer, {
+            x: centerX,
+            y: centerY,
+            duration: 0.8,
+            ease: "power2.inOut"
+        });
+    }
+
+    fitToFocusedNode(nodeId: string | number, nodes: NodeData[], edges: EdgeData[]) {
+        // Find the focused node
+        const focusedNode = nodes.find(n => n.id === nodeId);
+        if (!focusedNode) return;
+
+        this.stopTracking();
+
+        // Find all connected node indices and IDs
+        const connectedIndices = new Set<number>();
+        const focusedIndex = nodes.findIndex(n => n.id === nodeId);
+        
+        edges.forEach(edge => {
+            if (edge.source === focusedIndex) {
+                connectedIndices.add(edge.target);
+            }
+            if (edge.target === focusedIndex) {
+                connectedIndices.add(edge.source);
+            }
+        });
+
+        // Collect all node IDs to track (focused + connected)
+        const nodeIdsToTrack: (string | number)[] = [nodeId];
+        connectedIndices.forEach(idx => {
+            const node = nodes[idx];
+            if (node) {
+                nodeIdsToTrack.push(node.id);
+            }
+        });
+
+        // Set up bounds tracking with the node IDs
+        this.trackingBounds = {
+            nodeIds: nodeIdsToTrack,
+            edges: edges
+        };
+
+        // Start the tracking ticker if not already running
+        if (!this.tickListener) {
+            this.tickListener = this.updateTracking.bind(this);
+            gsap.ticker.add(this.tickListener);
+        }
+    }
+
+    panTo(x: number, y: number) {
+        this.stopTracking();
+        const centerX = this.app.screen.width / 2;
+        const centerY = this.app.screen.height / 2;
+
+        const targetX = centerX - x * this.currentZoom;
+        const targetY = centerY - y * this.currentZoom;
+
+        gsap.to(this.worldContainer, {
+            x: targetX,
+            y: targetY,
+            duration: 0.8,
+            ease: "power2.out"
+        });
+    }
+
+    trackNode(nodeId: string | number | null) {
+        if (nodeId !== null) {
+            // Kill manual pan tweens
+            gsap.killTweensOf(this.worldContainer);
+            
+            // Store current zoom before focusing (only if not already tracking)
+            if (this.trackingNodeId === null) {
+                this.preFocusZoom = this.currentZoom;
+            }
+            
+            // CINEMATIC ZOOM IN: Slight zoom in (8%) with smooth easing
+            const focusZoom = (this.preFocusZoom || this.currentZoom) * 1.08;
+            this.animateCameraZoom(focusZoom, 0.8, "power3.out");
+            
+            this.trackingNodeId = nodeId;
+            
+            // Start ticker if not running
+            if (!this.tickListener) {
+                this.tickListener = this.updateTracking.bind(this);
+                gsap.ticker.add(this.tickListener);
+            }
+        } else {
+            // On defocus: restore to pre-focus zoom level with smooth easing
+            if (this.preFocusZoom !== null) {
+                this.animateCameraZoom(this.preFocusZoom, 0.6, "power3.inOut");
+                this.preFocusZoom = null;
+            }
+            this.stopTracking();
+        }
+    }
+    
+    /**
+     * Animate camera zoom with specified duration and easing
+     * Creates a smooth, cinematic zoom effect
+     */
+    private animateCameraZoom(targetZoom: number, duration: number, ease: string) {
+        // Stop any existing zoom tweens to avoid conflicts
+        gsap.killTweensOf(this, 'currentZoom');
+        gsap.killTweensOf(this.worldContainer, 'x');
+        gsap.killTweensOf(this.worldContainer, 'y');
+        
+        gsap.to(this, {
+            currentZoom: targetZoom,
+            duration: duration,
+            ease: ease,
+            onUpdate: () => {
+                this.worldContainer.scale.set(this.currentZoom);
+                this.syncZoomLevel();
+            }
+        });
+    }
+
+    stopTracking() {
+        this.trackingNodeId = null;
+        this.trackingBounds = null;
+        if (this.tickListener) {
+            gsap.ticker.remove(this.tickListener);
+            this.tickListener = null;
+        }
+    }
+
+    registerNodePositionGetter(fn: (id: string | number) => {x: number, y: number} | undefined) {
+        this.getNodePos = fn;
+    }
+
+    registerAllNodesGetter(fn: () => NodeData[]) {
+        this.getAllNodes = fn;
+    }
+
+    private updateTracking() {
+        // Track bounds (fit to area with connected nodes)
+        if (this.trackingBounds && this.getAllNodes) {
+            const allNodes = this.getAllNodes();
+            const { nodeIds } = this.trackingBounds;
+
+            // Calculate current bounds
+            let minX = Infinity, maxX = -Infinity;
+            let minY = Infinity, maxY = -Infinity;
+            let foundAny = false;
+
+            nodeIds.forEach(id => {
+                const node = allNodes.find(n => n.id === id);
+                if (node) {
+                    foundAny = true;
+                    minX = Math.min(minX, node.x);
+                    maxX = Math.max(maxX, node.x);
+                    minY = Math.min(minY, node.y);
+                    maxY = Math.max(maxY, node.y);
+                }
+            });
+
+            if (!foundAny) return;
+
+            // Add padding
+            const padding = 200;
+            minX -= padding;
+            maxX += padding;
+            minY -= padding;
+            maxY += padding;
+
+            const boundsWidth = maxX - minX;
+            const boundsHeight = maxY - minY;
+            const centerWorldX = (minX + maxX) / 2;
+            const centerWorldY = (minY + maxY) / 2;
+
+            // Calculate target zoom
+            const screenW = this.app.screen.width;
+            const screenH = this.app.screen.height;
+            const viewportMargin = 0.8;
+            const targetZoomX = (screenW * viewportMargin) / boundsWidth;
+            const targetZoomY = (screenH * viewportMargin) / boundsHeight;
+            const targetZoom = Math.max(0.1, Math.min(5, Math.min(targetZoomX, targetZoomY)));
+
+            // Calculate target position
+            const centerX = screenW / 2;
+            const centerY = screenH / 2;
+            const targetWCX = centerX - centerWorldX * targetZoom;
+            const targetWCY = centerY - centerWorldY * targetZoom;
+
+            // Smooth lerp for both position and zoom
+            const lerp = 0.08;
+            this.currentZoom += (targetZoom - this.currentZoom) * lerp;
+            this.worldContainer.scale.set(this.currentZoom);
+            this.worldContainer.x += (targetWCX - this.worldContainer.x) * lerp;
+            this.worldContainer.y += (targetWCY - this.worldContainer.y) * lerp;
+            this.syncZoomLevel();
+            
+            return;
+        }
+
+        // Track single node (original behavior)
+        if (this.trackingNodeId && this.getNodePos) {
+            const pos = this.getNodePos(this.trackingNodeId);
+            if (pos) {
+                const screenW = this.app.screen.width;
+                const screenH = this.app.screen.height;
+                const targetWCX = (screenW / 2) - pos.x * this.currentZoom;
+                const targetWCY = (screenH / 2) - pos.y * this.currentZoom;
+
+                const lerp = 0.1;
+                this.worldContainer.x += (targetWCX - this.worldContainer.x) * lerp;
+                this.worldContainer.y += (targetWCY - this.worldContainer.y) * lerp;
+            }
+        }
+    }
+
+    pan(dx: number, dy: number) {
+        if (dx === 0 && dy === 0) return;
+        this.stopTracking();
+        // Kill automated movements
+        gsap.killTweensOf(this.worldContainer);
+        this.worldContainer.x += dx;
+        this.worldContainer.y += dy;
+    }
+
+    throwMomentum(vx: number, vy: number, friction: number = 0.92) {
+        this.stopTracking();
+        const decay = Math.max(0.01, Math.min(0.99, friction));
+        const distanceMult = 1 / (1 - decay);
+        const duration = Math.log(0.01) / Math.log(decay) / 60;
+        gsap.to(this.worldContainer, {
+            x: `+=${vx * distanceMult}`,
+            y: `+=${vy * distanceMult}`,
+            duration: Math.min(duration, 2.0),
+            ease: "power2.out"
+        });
+    }
+
+    getCurrentZoomLevelDef(): ZoomLevelDef {
+        for (const def of Object.values(ZOOM_LEVELS)) {
+            if (this.currentZoom >= def.min && this.currentZoom < def.max) {
+                return def;
+            }
+        }
+        return ZOOM_LEVELS.CARDS_FULL;
+    }
+    
+    syncZoomLevel() {
+        const currentLevelDef = this.getCurrentZoomLevelDef();
+        if (currentLevelDef.name !== this.lastLevelName) {
+            this.lastLevelName = currentLevelDef.name;
+            useGraphStore.getState().setZoomLevel(this.currentZoom);
+        }
+    }
+    
+    getWorldTransform() {
+        return { x: this.worldContainer.x, y: this.worldContainer.y, scale: this.worldContainer.scale.x };
+    }
+
+    /**
+     * Converts world coordinates to screen coordinates
+     */
+    worldToScreen(worldX: number, worldY: number): { x: number, y: number } {
+        const scale = this.worldContainer.scale.x;
+        return {
+            x: worldX * scale + this.worldContainer.x,
+            y: worldY * scale + this.worldContainer.y
+        };
+    }
+
+    /**
+     * Converts world coordinates to Normalized Device Coordinates (-1 to 1) relative to screen center.
+     * Used for parallax calculations.
+     */
+    worldToNDC(worldX: number, worldY: number): { x: number, y: number } {
+        const screen = this.worldToScreen(worldX, worldY);
+        const cx = this.app.screen.width / 2;
+        const cy = this.app.screen.height / 2;
+        return {
+            x: (screen.x - cx) / cx,
+            y: (screen.y - cy) / cy
+        };
+    }
+
+    isBoundsTrackingActive(): boolean {
+        return this.trackingBounds !== null;
+    }
+
+    setPosition(worldX: number, worldY: number) {
+        this.stopTracking();
+        const screenW = this.app.screen.width;
+        const screenH = this.app.screen.height;
+        
+        // Center the world coordinate: T = Center - World * Scale
+        const targetX = (screenW / 2) - worldX * this.currentZoom;
+        const targetY = (screenH / 2) - worldY * this.currentZoom;
+        
+        gsap.to(this.worldContainer, {
+            x: targetX,
+            y: targetY,
+            duration: 0.5,
+            ease: "power2.out"
+        });
+    }
+}
+```
+
 ## File: packages/axura-visual/src/engine/systems/GroupSystem.ts
 ```typescript
 import { GraphData, NodeData, PhysicsConfig, GroupingField } from '../../types';
@@ -969,6 +2035,619 @@ export class GroupSystem {
         
         // Combine factors (0-1 range)
         return Math.min(1, Math.max(0, nodeCountFactor + radiusFactor + centerFactor + 0.2));
+    }
+}
+```
+
+## File: packages/axura-visual/src/engine/systems/InputSystem.ts
+```typescript
+import * as PIXI from 'pixi.js';
+import { DEFAULT_CAMERA_CONFIG } from '../../utils/constants';
+import { useGraphStore } from '../../store/graphStore';
+import { CameraConfig } from '../../types';
+import { SignalBus } from '../core/SignalBus';
+import { BaseSystem } from '../core/System';
+import { EVENTS } from '../core/events';
+
+export interface HitTestCallback {
+    (x: number, y: number): string | number | null;
+}
+
+export interface HitTestAgentCallback {
+    (x: number, y: number): string | null;
+}
+
+export interface ViewportState {
+    x: number;
+    y: number;
+    zoom: number;
+}
+
+export class InputSystem extends BaseSystem {
+    private app: PIXI.Application;
+    private getViewport: () => ViewportState;
+    private hitTestNode: HitTestCallback;
+    private hitTestAgent: HitTestAgentCallback | null = null;
+
+    private config: CameraConfig = DEFAULT_CAMERA_CONFIG;
+    
+    // Interaction State
+    isDragging: boolean = false;
+    private hasMoved: boolean = false;
+    private dragThreshold: number = 5;
+
+    // Edge Panning
+    private lastMouseX: number | null = null;
+    private lastMouseY: number | null = null;
+
+    // Pointer State
+    private activePointers = new Map<number, { x: number, y: number }>();
+    private startPointerPos = new Map<number, { x: number, y: number }>();
+    private lastCentroid = { x: 0, y: 0 };
+
+    // Velocity Tracking
+    private dragVelocity = { x: 0, y: 0 };
+    private cursorPanVelocity = { x: 0, y: 0 }; // State for joystick momentum
+    private lastDragTime = 0;
+    
+    // Hit Testing State
+    private pressedNodeId: string | number | null = null;
+    private pressedAgentId: string | null = null;
+    private hoveredAgentId: string | null = null;
+
+    // Pinch State
+    private pinchStartDist = 0;
+    private pinchStartZoom = 0;
+    
+    // Double Tap State
+    private lastTapTime = 0;
+    private lastTapPos = { x: 0, y: 0 };
+    private tapCount = 0;
+    private tapTimer: NodeJS.Timeout | null = null;
+    private shouldIgnoreNextTap = false;
+
+    // Keyboard State
+    private pressedKeys = new Set<string>();
+    private toggleActive = false;  // For keytoggle mode
+
+    constructor(app: PIXI.Application, bus: SignalBus, hitTestNode: HitTestCallback, getViewport: () => ViewportState, hitTestAgent?: HitTestAgentCallback) {
+        super(bus);
+        this.app = app;
+        this.getViewport = getViewport;
+        this.hitTestNode = hitTestNode;
+        this.hitTestAgent = hitTestAgent || null;
+    }
+
+    setAgentHitTest(hitTestAgent: HitTestAgentCallback) {
+        this.hitTestAgent = hitTestAgent;
+    }
+
+    updateConfig(config: CameraConfig) {
+        this.config = config;
+    }
+
+    bindEvents() {
+        const canvas = this.app.canvas;
+
+        canvas.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            const factor = 1 + (this.config.zoomSensitivity || 0.15);
+            const delta = e.deltaY > 0 ? (1 / factor) : factor;
+            this.bus.emit(EVENTS.CAMERA.ZOOM_SCALE, delta, x, y);
+        }, { passive: false });
+        
+        canvas.addEventListener('pointerdown', (e) => {
+            canvas.setPointerCapture(e.pointerId);
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            this.activePointers.set(e.pointerId, { x, y });
+            this.startPointerPos.set(e.pointerId, { x, y });
+            this.hasMoved = false;
+            this.handlePointerDown();
+        });
+        
+        canvas.addEventListener('pointermove', (e) => {
+            if (e.pointerType === 'mouse') {
+                const rect = canvas.getBoundingClientRect();
+                this.lastMouseX = e.clientX - rect.left;
+                this.lastMouseY = e.clientY - rect.top;
+                
+                // Handle agent hover when not dragging
+                if (!this.isDragging && this.hitTestAgent) {
+                    const x = e.clientX - rect.left;
+                    const y = e.clientY - rect.top;
+                    const hoveredAgentId = this.hitTestAgent(x, y);
+                    
+                    if (hoveredAgentId !== this.hoveredAgentId) {
+                        this.hoveredAgentId = hoveredAgentId;
+                        // Update store with hovered agent
+                        const store = useGraphStore.getState();
+                        if (store.engine && store.engine.agentSystem) {
+                            store.engine.agentSystem.setAgentHovered(hoveredAgentId);
+                        }
+                        // Change cursor if hovering an agent
+                        this.app.canvas.style.cursor = hoveredAgentId ? 'pointer' : 'grab';
+                    }
+                }
+            }
+
+            if (!this.activePointers.has(e.pointerId)) return;
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            this.activePointers.set(e.pointerId, { x, y });
+            
+            const start = this.startPointerPos.get(e.pointerId);
+            if (start && Math.hypot(x - start.x, y - start.y) > this.dragThreshold) {
+                this.hasMoved = true;
+            }
+            this.handlePointerMove();
+        });
+        
+        const onPointerUp = (e: PointerEvent) => {
+            canvas.releasePointerCapture(e.pointerId);
+            if (this.activePointers.size === 1 && !this.hasMoved) {
+                const rect = canvas.getBoundingClientRect();
+                this.handleTap(e.clientX - rect.left, e.clientY - rect.top);
+            }
+            this.activePointers.delete(e.pointerId);
+            this.startPointerPos.delete(e.pointerId);
+            this.handlePointerUp();
+        };
+
+        const onPointerLeave = (e: PointerEvent) => {
+            if (e.pointerType === 'mouse') {
+                this.lastMouseX = null;
+                this.lastMouseY = null;
+            }
+            onPointerUp(e);
+        };
+
+        canvas.addEventListener('pointerup', onPointerUp);
+        canvas.addEventListener('pointercancel', onPointerUp);
+        canvas.addEventListener('pointerleave', onPointerLeave);
+
+        // Keyboard events for modifiers
+        window.addEventListener('keydown', (e) => {
+            const key = e.key;
+            const prevSize = this.pressedKeys.size;
+            this.pressedKeys.add(key);
+            
+            // Handle keytoggle mode - toggle on key press (not hold)
+            const conf = this.config.panning;
+            if (conf.activeMode === 'keytoggle' && conf.enabled) {
+                const activationKey = conf.activationKey === 'Meta' ? 'Meta' :
+                                      conf.activationKey === 'Control' ? 'Control' :
+                                      conf.activationKey === 'Shift' ? 'Shift' :
+                                      conf.activationKey === 'Alt' ? 'Alt' :
+                                      conf.activationKey === 'Space' ? ' ' : 'Control';
+                
+                if (key === activationKey && prevSize === this.pressedKeys.size - 1) {
+                    // Key was just pressed (not already held)
+                    this.toggleActive = !this.toggleActive;
+                }
+            }
+        });
+        window.addEventListener('keyup', (e) => {
+            this.pressedKeys.delete(e.key);
+        });
+        // Clear keys on blur to avoid stuck keys
+        window.addEventListener('blur', () => {
+            this.pressedKeys.clear();
+            this.toggleActive = false;
+        });
+    }
+
+    handlePointerDown() {
+        // Immediate hit test on interaction start (crucial for moving nodes)
+        if (this.activePointers.size === 1) {
+            const p = this.activePointers.values().next().value;
+            if (p) {
+                this.pressedNodeId = this.hitTestNode(p.x, p.y);
+                // Also check for agent hit if no node was pressed
+                if (this.hitTestAgent && !this.pressedNodeId) {
+                    this.pressedAgentId = this.hitTestAgent(p.x, p.y);
+                }
+            }
+        }
+
+        if (this.activePointers.size === 0) return;
+        this.isDragging = true;
+        this.bus.emit(EVENTS.CAMERA.STOP_TRACKING);
+        this.app.canvas.style.cursor = 'grabbing';
+        this.dragVelocity = { x: 0, y: 0 };
+        this.lastCentroid = this.getCentroid();
+        
+        if (this.activePointers.size === 2) {
+            const points = Array.from(this.activePointers.values());
+            this.pinchStartDist = Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y);
+            this.pinchStartZoom = this.getViewport().zoom;
+        }
+    }
+
+    handlePointerMove() {
+        if (this.activePointers.size === 0) return;
+        const currentCentroid = this.getCentroid();
+
+        if (this.activePointers.size >= 2) {
+            const points = Array.from(this.activePointers.values());
+            const dist = Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y);
+            
+            if (this.pinchStartDist > 0) {
+                const scale = dist / this.pinchStartDist;
+                const newZoom = Math.max(0.1, Math.min(5, this.pinchStartZoom * scale));
+                
+                // Emit direct zoom set for smooth pinch
+                this.bus.emit(EVENTS.CAMERA.ZOOM_SET, newZoom, currentCentroid.x, currentCentroid.y, true);
+            }
+        } else {
+            const dx = currentCentroid.x - this.lastCentroid.x;
+            const dy = currentCentroid.y - this.lastCentroid.y;
+            this.bus.emit(EVENTS.CAMERA.PAN, dx, dy);
+            this.dragVelocity = { x: dx, y: dy };
+            this.lastDragTime = Date.now();
+        }
+        this.lastCentroid = currentCentroid;
+    }
+
+    handlePointerUp() {
+        if (this.activePointers.size === 0) {
+            this.isDragging = false;
+            this.app.canvas.style.cursor = 'grab';
+            
+            // Apply momentum if the fling was recent (within 50ms)
+            if (this.config.panMomentum && Date.now() - this.lastDragTime < 50) {
+                this.bus.emit(EVENTS.CAMERA.MOMENTUM,
+                    this.dragVelocity.x,
+                    this.dragVelocity.y
+                );
+            }
+        } else {
+            this.lastCentroid = this.getCentroid();
+        }
+    }
+
+    cancelTap() {
+        this.tapCount = 0;
+        this.shouldIgnoreNextTap = true;
+        if (this.tapTimer) {
+            clearTimeout(this.tapTimer);
+            this.tapTimer = null;
+        }
+    }
+
+    handleTap(x: number, y: number) {
+        if (this.shouldIgnoreNextTap) {
+            this.shouldIgnoreNextTap = false;
+            return;
+        }
+
+        const now = Date.now();
+        if (now - this.lastTapTime > 400 || Math.hypot(x - this.lastTapPos.x, y - this.lastTapPos.y) > 40) {
+            this.tapCount = 0;
+        }
+        
+        this.tapCount++;
+        this.lastTapTime = now;
+        this.lastTapPos = { x, y };
+        
+        if (this.tapTimer) {
+            clearTimeout(this.tapTimer);
+            this.tapTimer = null;
+        }
+        
+        if (this.tapCount === 3) {
+            this.zoomStep(x, y, -1);
+            this.tapCount = 0;
+        } else {
+            this.tapTimer = setTimeout(() => {
+                if (this.tapCount === 1) this.handleSingleTap(x, y);
+                else if (this.tapCount === 2) this.handleDoubleTap(x, y);
+                this.tapCount = 0;
+                this.tapTimer = null;
+            }, 300);
+        }
+    }
+
+    handleSingleTap(x: number, y: number) {
+        // Use the node we pressed on, OR check if we clicked a new one (rare, but if node moved INTO cursor)
+        // Prioritize pressedNodeId to solve "fast moving node" issue
+        let targetId = this.pressedNodeId;
+        if (targetId === null) {
+             targetId = this.hitTestNode(x, y);
+        }
+
+        const currentSelected = useGraphStore.getState().selectedNodeId;
+        const store = useGraphStore.getState();
+
+        if (targetId !== null) {
+            if (currentSelected !== targetId) {
+                useGraphStore.getState().setSelectedNode(targetId);
+            } else {
+                useGraphStore.getState().setSelectedNode(null);
+            }
+        } else if (currentSelected !== null) {
+            useGraphStore.getState().setSelectedNode(null);
+        }
+        
+        // Handle agent selection
+        if (this.hitTestAgent) {
+            const agentId = this.pressedAgentId || this.hitTestAgent(x, y);
+            if (store.engine && store.engine.agentSystem) {
+                const currentSelectedAgent = store.engine.agentSystem.getSelectedAgent();
+                if (agentId) {
+                    if (currentSelectedAgent?.id !== agentId) {
+                        store.engine.agentSystem.setAgentSelected(agentId);
+                    } else {
+                        store.engine.agentSystem.setAgentSelected(null);
+                    }
+                } else if (currentSelectedAgent) {
+                    store.engine.agentSystem.setAgentSelected(null);
+                }
+            }
+        }
+    }
+
+    handleDoubleTap(x: number, y: number) {
+        // Logic same as single tap for target resolution
+        let targetId = this.pressedNodeId;
+        if (targetId === null) targetId = this.hitTestNode(x, y);
+
+        if (targetId !== null) {
+            this.zoomStep(x, y, 1);
+            useGraphStore.getState().setSelectedNode(targetId);
+            return;
+        }
+        this.zoomStep(x, y, 1);
+    }
+
+    zoomStep(x: number, y: number, dir: 1 | -1) {
+        this.bus.emit(EVENTS.CAMERA.ZOOM_STEP, x, y, dir);
+    }
+
+    getCentroid() {
+        let x = 0, y = 0;
+        this.activePointers.forEach(p => { x += p.x; y += p.y; });
+        const size = this.activePointers.size || 1;
+        return { x: x / size, y: y / size };
+    }
+
+    processAutoPan(width: number, height: number): { x: number, y: number } {
+        // Check if enabled
+        const conf = this.config.panning;
+        if (!conf.enabled) {
+            return { x: 0, y: 0 };
+        }
+
+        // Check activation mode
+        const isKeyActive = this.pressedKeys.has(conf.activationKey || 'Control') ||
+                          (conf.activationKey === 'Space' && this.pressedKeys.has(' ')) ||
+                          (conf.activationKey === 'Meta' && (this.pressedKeys.has('Meta') || this.pressedKeys.has('OS')));
+        
+        if (conf.activeMode === 'keyhold') {
+            // Keyhold: must hold key to pan
+            if (!isKeyActive) {
+                // Decelerate if in cursor mode with momentum
+                if (conf.mode === 'cursor') {
+                    this.cursorPanVelocity.x *= (1 - (conf.smoothing || 0.08));
+                    this.cursorPanVelocity.y *= (1 - (conf.smoothing || 0.08));
+                    if (Math.abs(this.cursorPanVelocity.x) < 0.1 && Math.abs(this.cursorPanVelocity.y) < 0.1) {
+                        return { x: 0, y: 0 };
+                    }
+                    return { ...this.cursorPanVelocity };
+                }
+                return { x: 0, y: 0 };
+            }
+        } else if (conf.activeMode === 'keytoggle') {
+            // Keytoggle: press key once to toggle on/off
+            if (!this.toggleActive) {
+                // Decelerate if in cursor mode with momentum
+                if (conf.mode === 'cursor') {
+                    this.cursorPanVelocity.x *= (1 - (conf.smoothing || 0.08));
+                    this.cursorPanVelocity.y *= (1 - (conf.smoothing || 0.08));
+                    if (Math.abs(this.cursorPanVelocity.x) < 0.1 && Math.abs(this.cursorPanVelocity.y) < 0.1) {
+                        return { x: 0, y: 0 };
+                    }
+                    return { ...this.cursorPanVelocity };
+                }
+                return { x: 0, y: 0 };
+            }
+        }
+
+        // Disable if dragging camera or if mouse is not over canvas
+        if (this.isDragging || this.lastMouseX === null || this.lastMouseY === null) {
+             // Quick decay to stop
+             this.cursorPanVelocity.x = 0;
+             this.cursorPanVelocity.y = 0;
+             return { x: 0, y: 0 };
+        }
+
+        let targetVx = 0;
+        let targetVy = 0;
+
+        // --- CURSOR / JOYSTICK MODE ---
+        if (conf.mode === 'cursor') {
+            const cx = width / 2;
+            const cy = height / 2;
+            const dx = this.lastMouseX - cx;
+            const dy = this.lastMouseY - cy;
+
+            // Normalize distance relative to screen size (using smallest dimension for consistent circular deadzone)
+            const maxDist = Math.min(width, height) / 2;
+            const dist = Math.hypot(dx, dy);
+            const normDist = Math.min(dist / maxDist, 1.0);
+
+            if (normDist > conf.deadzone) {
+                // Re-map 0..1 from deadzone edge to screen edge
+                const activeT = (normDist - conf.deadzone) / (1.0 - conf.deadzone);
+                
+                // Apply response curve
+                let intensity: number;
+                const curve = conf.speedCurve || 2.5;
+                const response = conf.cursorResponse || 'exponential';
+                
+                switch (response) {
+                    case 'linear':
+                        intensity = activeT;
+                        break;
+                    case 'sigmoid':
+                        // S-curve for smooth acceleration/deceleration
+                        intensity = 1 / (1 + Math.exp(-6 * (activeT - 0.5)));
+                        break;
+                    case 'exponential':
+                    default:
+                        // Power curve: Small movements = very slow precision. Large movements = fast.
+                        intensity = Math.pow(activeT, curve);
+                        break;
+                }
+                
+                // Interpolate between min and max speed
+                const minSpeed = conf.minSpeed || 1;
+                const maxSpeed = conf.speed;
+                const speed = minSpeed + (maxSpeed - minSpeed) * intensity;
+                
+                // Calculate direction
+                let dirX = dx / dist;
+                let dirY = dy / dist;
+                
+                // Apply inversion if enabled
+                if (conf.invertX) dirX = -dirX;
+                if (conf.invertY) dirY = -dirY;
+                
+                // Opposite direction: Negate the offset to pull the world toward the cursor
+                targetVx = -dirX * speed;
+                targetVy = -dirY * speed;
+            }
+            
+            // Apply Momentum (Smoothing)
+            const alpha = conf.smoothing; // e.g. 0.1
+            this.cursorPanVelocity.x += (targetVx - this.cursorPanVelocity.x) * alpha;
+            this.cursorPanVelocity.y += (targetVy - this.cursorPanVelocity.y) * alpha;
+
+            return { ...this.cursorPanVelocity };
+        }
+
+        // --- EDGE MODE (Classic) ---
+        const margin = conf.zoneSize;
+        const minSpeed = conf.minSpeed || 1;
+        const maxSpeed = conf.speed;
+        const power = conf.edgePower || 2;
+        const invertX = conf.invertX || false;
+        const invertY = conf.invertY || false;
+        const ease = (t: number) => Math.pow(t, power);
+
+        let vx = 0;
+        let vy = 0;
+
+        // X axis
+        if (this.lastMouseX < margin) {
+            const t = (margin - this.lastMouseX) / margin;
+            const speed = minSpeed + (maxSpeed - minSpeed) * ease(t);
+            vx = speed * (invertX ? -1 : 1);
+        } else if (this.lastMouseX > width - margin) {
+            const t = (this.lastMouseX - (width - margin)) / margin;
+            const speed = minSpeed + (maxSpeed - minSpeed) * ease(t);
+            vx = -speed * (invertX ? -1 : 1);
+        }
+
+        // Y axis
+        if (this.lastMouseY < margin) {
+            const t = (margin - this.lastMouseY) / margin;
+            const speed = minSpeed + (maxSpeed - minSpeed) * ease(t);
+            vy = speed * (invertY ? -1 : 1);
+        } else if (this.lastMouseY > height - margin) {
+            const t = (this.lastMouseY - (height - margin)) / margin;
+            const speed = minSpeed + (maxSpeed - minSpeed) * ease(t);
+            vy = -speed * (invertY ? -1 : 1);
+        }
+
+        // No momentum state for edge panning (usually preferred snappy)
+        return { x: vx, y: vy };
+    }
+}
+```
+
+## File: packages/axura-visual/src/engine/systems/ParallaxSystem.ts
+```typescript
+import { ParallaxConfig } from '../../types';
+import { BaseSystem } from '../core/System';
+import { SignalBus } from '../core/SignalBus';
+
+const DEFAULT_CONFIG: ParallaxConfig = {
+    enabled: true,
+    strength: 3.5,
+    scaleStrength: 2.5,
+    nodeDepthEnabled: true,
+    agentDepthEnabled: true,
+    groupDepthEnabled: true,
+    edgeDepthEnabled: true
+};
+
+export class ParallaxSystem extends BaseSystem {
+    config: ParallaxConfig = { ...DEFAULT_CONFIG };
+
+    constructor(bus: SignalBus) {
+        super(bus);
+    }
+
+    /**
+     * Centralized utility to calculate parallax offset from world coordinates.
+     * Handles the World -> Screen -> NDC pipeline.
+     */
+    getWorldOffset(
+        worldX: number,
+        worldY: number,
+        zDepth: number,
+        cameraTransform: { x: number, y: number, scale: number },
+        screen: { width: number, height: number }
+    ): { x: number, y: number } {
+        if (!this.config.enabled) return { x: 0, y: 0 };
+
+        // World to Screen
+        const sx = worldX * cameraTransform.scale + cameraTransform.x;
+        const sy = worldY * cameraTransform.scale + cameraTransform.y;
+
+        // Screen to NDC (-1 to 1)
+        const distX = (sx - screen.width / 2) / (screen.width / 2);
+        const distY = (sy - screen.height / 2) / (screen.height / 2);
+
+        return this.getOffset(distX, distY, zDepth);
+    }
+
+    updateConfig(config: Partial<ParallaxConfig>) {
+        this.config = { ...this.config, ...config };
+    }
+
+    /**
+     * Standard parallax offset calculation
+     * @param distX Normalized distance from center X (-1 to 1)
+     * @param distY Normalized distance from center Y (-1 to 1)
+     * @param zDepth Z-Depth (0 to 1)
+     */
+    getOffset(distX: number, distY: number, zDepth: number): { x: number, y: number } {
+        if (!this.config.enabled) return { x: 0, y: 0 };
+        // Base multiplier 100 matches the previous standard in systems
+        const factor = zDepth * this.config.strength * 100;
+        return {
+            x: distX * factor,
+            y: distY * factor
+        };
+    }
+
+    /**
+     * Standard parallax scale calculation
+     * @param zDepth Z-Depth (0 to 1)
+     * @param strengthMultiplier Optional multiplier for specific elements (default 4)
+     */
+    getScale(zDepth: number, strengthMultiplier: number = 4): number {
+        if (!this.config.enabled) return 1;
+        return Math.max(0.3, 1 + (zDepth - 0.5) * this.config.scaleStrength * strengthMultiplier);
     }
 }
 ```
@@ -1232,6 +2911,207 @@ export class PhysicsSystem {
 }
 ```
 
+## File: packages/axura-visual/src/engine/visuals/PixiFullCard.ts
+```typescript
+import * as PIXI from 'pixi.js';
+import { NodeData } from '../../types';
+import { CARD_DIMENSIONS } from '../../utils/constants';
+import { truncate, getColorHex } from '../../utils/helpers';
+import { TEXT_STYLES, createCardBg, createMaskedBar } from './shared';
+
+export function createPixiFullCard(node: NodeData): PIXI.Container {
+    const c = new PIXI.Container();
+    const { w, h, r } = CARD_DIMENSIONS.FULL;
+    c.pivot.set(w/2, h/2);
+    
+    const colorHex = getColorHex(node.type);
+    
+    // Bg
+    c.addChild(createCardBg(w, h, r));
+    
+    // Top Bar
+    c.addChild(createMaskedBar(w, h, r, colorHex, false));
+    
+    // Tag (Type)
+    const tagBg = new PIXI.Graphics();
+    tagBg.roundRect(12, 14, 55, 16, 4);
+    tagBg.fill({ color: colorHex, alpha: 0.2 });
+    c.addChild(tagBg);
+    
+    const tagText = new PIXI.Text({
+        text: node.type.toUpperCase(),
+        style: { ...TEXT_STYLES.TAG, fill: colorHex },
+        resolution: window.devicePixelRatio * 2
+    });
+    tagText.anchor.set(0.5);
+    tagText.position.set(12 + 27.5, 14 + 8);
+    c.addChild(tagText);
+    
+    // Status
+    const statusText = new PIXI.Text({
+        text: node.status.toUpperCase(),
+        style: TEXT_STYLES.STATUS,
+        resolution: window.devicePixelRatio * 2
+    });
+    statusText.anchor.set(1, 0.5);
+    statusText.position.set(w - 24, 22);
+    c.addChild(statusText);
+    
+    const statusDot = new PIXI.Graphics();
+    statusDot.circle(w - 16, 22, 4);
+    statusDot.fill({ color: colorHex });
+    c.addChild(statusDot);
+    
+    // Name
+    const name = new PIXI.Text({
+        text: truncate(node.name, 22),
+        style: TEXT_STYLES.NAME_FULL,
+        resolution: window.devicePixelRatio * 2
+    });
+    name.position.set(12, 40);
+    c.addChild(name);
+    
+    // Stats Row
+    // Assignees
+    const l1 = new PIXI.Text({ text: 'Assignees:', style: TEXT_STYLES.LABEL, resolution: window.devicePixelRatio * 2 });
+    l1.position.set(12, 65);
+    const v1 = new PIXI.Text({ text: String(node.assignees), style: TEXT_STYLES.VALUE, resolution: window.devicePixelRatio * 2 });
+    v1.position.set(l1.x + l1.width + 4, 65);
+    c.addChild(l1); c.addChild(v1);
+    
+    // Priority
+    const l2 = new PIXI.Text({ text: 'P', style: TEXT_STYLES.LABEL, resolution: window.devicePixelRatio * 2 });
+    l2.position.set(v1.x + v1.width + 12, 65);
+    const v2 = new PIXI.Text({ text: String(node.priority), style: TEXT_STYLES.VALUE, resolution: window.devicePixelRatio * 2 });
+    v2.position.set(l2.x + l2.width + 2, 65);
+    c.addChild(l2); c.addChild(v2);
+
+    // Progress Text
+    const v3 = new PIXI.Text({ text: `${node.progress}%`, style: TEXT_STYLES.VALUE, resolution: window.devicePixelRatio * 2 });
+    v3.anchor.set(1, 0);
+    v3.position.set(w - 12, 65);
+    c.addChild(v3);
+    
+    // Progress Bar
+    const barBg = new PIXI.Graphics();
+    barBg.roundRect(12, 85, w - 24, 4, 2);
+    barBg.fill({ color: 0x374151, alpha: 0.5 });
+    c.addChild(barBg);
+    
+    const barFill = new PIXI.Graphics();
+    barFill.roundRect(12, 85, (w - 24) * (node.progress / 100), 4, 2);
+    barFill.fill({ color: colorHex });
+    c.addChild(barFill);
+
+    return c;
+}
+```
+
+## File: packages/axura-visual/src/engine/visuals/PixiMiniCard.ts
+```typescript
+import * as PIXI from 'pixi.js';
+import { NodeData } from '../../types';
+import { CARD_DIMENSIONS } from '../../utils/constants';
+import { getTypeIcon, truncate, getColorHex } from '../../utils/helpers';
+import { TEXT_STYLES, createCardBg, createMaskedBar } from './shared';
+
+export function createPixiMiniCard(node: NodeData): PIXI.Container {
+    const c = new PIXI.Container();
+    const { w, h, r } = CARD_DIMENSIONS.MINI;
+    c.pivot.set(w / 2, h / 2);
+    
+    const colorHex = getColorHex(node.type);
+    
+    // Bg
+    c.addChild(createCardBg(w, h, r));
+    
+    // Left Edge
+    c.addChild(createMaskedBar(w, h, r, colorHex, true));
+    
+    // Icon
+    const icon = new PIXI.Text({
+        text: getTypeIcon(node.type),
+        style: { ...TEXT_STYLES.ICON, fill: colorHex },
+        resolution: window.devicePixelRatio * 2
+    });
+    icon.position.set(16, h/2 - 9); // pl-4 (16px) + gap
+    c.addChild(icon);
+    
+    // Name
+    const name = new PIXI.Text({
+        text: truncate(node.name, 14),
+        style: TEXT_STYLES.NAME_MINI,
+        resolution: window.devicePixelRatio * 2
+    });
+    name.position.set(38, 8);
+    c.addChild(name);
+    
+    // Type Label
+    const type = new PIXI.Text({
+        text: node.type.toUpperCase(),
+        style: { ...TEXT_STYLES.TYPE_MONO, fill: colorHex },
+        resolution: window.devicePixelRatio * 2
+    });
+    type.position.set(38, 26);
+    c.addChild(type);
+    
+    // Status Dot
+    const dot = new PIXI.Graphics();
+    dot.circle(w - 12, h/2, 3);
+    dot.fill({ color: colorHex });
+    c.addChild(dot);
+    
+    return c;
+}
+```
+
+## File: packages/axura-visual/src/engine/visuals/shared.ts
+```typescript
+import * as PIXI from 'pixi.js';
+
+export const TEXT_STYLES = {
+    BASE: { fontFamily: 'Inter, system-ui, sans-serif' },
+    TAG: { fontFamily: 'Inter, system-ui, sans-serif', fontSize: 9, fontWeight: 'bold' as const, letterSpacing: 1 },
+    STATUS: { fontFamily: 'Inter, system-ui, sans-serif', fontSize: 8, fill: 0x6b7280 },
+    NAME_FULL: { fontFamily: 'Inter, system-ui, sans-serif', fontSize: 12, fontWeight: '600' as const, fill: 0xffffff },
+    NAME_MINI: { fontFamily: 'Inter, system-ui, sans-serif', fontSize: 12, fontWeight: '500' as const, fill: 0xffffff },
+    LABEL: { fontFamily: 'Inter, system-ui, sans-serif', fontSize: 9, fill: 0x6b7280 },
+    VALUE: { fontFamily: 'Inter, system-ui, sans-serif', fontSize: 9, fill: 0xffffff, fontWeight: '500' as const },
+    ICON: { fontFamily: 'Inter, system-ui, sans-serif', fontSize: 18 },
+    TYPE_MONO: { fontFamily: 'SF Mono, monospace', fontSize: 9, letterSpacing: 1 }
+};
+
+export function createCardBg(w: number, h: number, r: number): PIXI.Graphics {
+    const bg = new PIXI.Graphics();
+    bg.roundRect(0, 0, w, h, r);
+    bg.fill({ color: 0x0f1217, alpha: 1 });
+    bg.stroke({ color: 0xffffff, alpha: 0.1, width: 1 });
+    return bg;
+}
+
+export function createMaskedBar(w: number, h: number, r: number, color: number, isVertical: boolean): PIXI.Container {
+    const container = new PIXI.Container();
+    const bar = new PIXI.Graphics();
+    
+    if (isVertical) {
+        bar.rect(0, 0, 4, h);
+    } else {
+        bar.rect(0, 0, w, 4);
+    }
+    bar.fill({ color });
+
+    const mask = new PIXI.Graphics();
+    mask.roundRect(0, 0, w, h, r);
+    mask.fill(0xffffff);
+    
+    bar.mask = mask;
+    container.addChild(mask);
+    container.addChild(bar);
+    
+    return container;
+}
+```
+
 ## File: packages/axura-visual/src/engine/FilterEngine.ts
 ```typescript
 import { GraphData, NodeData } from '../types';
@@ -1411,1002 +3291,456 @@ export class FilterEngine {
 }
 ```
 
-## File: packages/axura-visual/src/store/filterStore.ts
+## File: packages/axura-visual/src/index.ts
 ```typescript
-import { create } from 'zustand';
-import { FilterState, PropertyFilter } from '../types/filter';
+export { AxuraGraph } from './components/AxuraGraph';
+export { ZoomControls } from './components/ZoomControls';
+export { GraphCard } from './components/GraphCard';
+export { MiniCard } from './components/MiniCard';
+export { Minimap } from './components/Minimap';
+export { GraphControls } from './components/GraphControls';
+export { DevTools } from './components/DevTools';
+export { useGraphStore } from './store/graphStore';
+export * from './types';
+```
 
-interface FilterStoreActions {
-    // Filter Management
-    addNodeFilter: (filter: Omit<PropertyFilter, 'id' | 'enabled'>) => string; // Returns new ID
-    removeNodeFilter: (id: string) => void;
-    toggleNodeFilter: (id: string) => void;
-    updateNodeFilter: (id: string, updates: Partial<PropertyFilter>) => void;
+## File: packages/axura-visual/src/engine/systems/agent/AgentRenderer.ts
+```typescript
+import * as PIXI from 'pixi.js';
+import { AgentData } from '../../../types/agent';
+import { NodeData } from '../../../types';
+import { ParallaxSystem } from '../ParallaxSystem';
 
-    addEdgeFilter: (filter: Omit<PropertyFilter, 'id' | 'enabled'>) => string;
-    removeEdgeFilter: (id: string) => void;
-    toggleEdgeFilter: (id: string) => void; // Fixed: was toggleNodeFilter in comment reference
-
-    // Depth Management
-    setRelationshipDepth: (depth: number) => void;
-    setDepthOrigin: (nodeId: string | number | null) => void;
-
-    // Global Logic
-    setComposition: (composition: 'AND' | 'OR') => void;
-
-    // Presets
-    loadPreset: (presetId: string) => void;
-    savePreset: (name: string) => void;
-
-    // Reset
-    resetFilters: () => void;
-
-    // Counts (set by engine)
-    setVisibleCount: (visible: number, total: number) => void;
+export interface AgentRendererConfig {
+    colors: {
+        human: number;
+        ai: number;
+        beamHuman: number;
+        beamAI: number;
+        beamCore: number;
+        impactGlow: number;
+    };
+    sizeMultiplier: number;
+    entranceDuration: number;
+    exitDuration: number;
+    beamEnabled: boolean;
+    beamWidthBase: number;
+    beamCoreWidth: number;
+    impactRippleCount: number;
+    impactRippleSpeed: number;
 }
 
-type FilterStore = FilterState & FilterStoreActions;
+export class AgentRenderer {
+    // Pools
+    private haloPool: PIXI.Graphics[] = [];
+    private bodyPool: PIXI.Graphics[] = [];
+    private corePool: PIXI.Graphics[] = [];
+    private ringPool: PIXI.Graphics[] = [];
+    private labelPool: PIXI.Text[] = [];
 
-const generateId = () => Math.random().toString(36).substring(2, 9);
+    private parallaxSystem?: ParallaxSystem;
 
-// Generic Reducers
-const addItem = <T>(list: T[], item: Omit<T, 'id' | 'enabled'>): { list: T[], id: string } => {
-    const id = generateId();
-    return { list: [...list, { ...item, id, enabled: true } as unknown as T], id };
-};
-const removeItem = <T extends { id: string }>(list: T[], id: string) => list.filter(i => i.id !== id);
-const toggleItem = <T extends { id: string, enabled: boolean }>(list: T[], id: string) => list.map(i => i.id === id ? { ...i, enabled: !i.enabled } : i);
-const updateItem = <T extends { id: string }>(list: T[], id: string, u: Partial<T>) => list.map(i => i.id === id ? { ...i, ...u } : i);
+    constructor(private config: AgentRendererConfig) {}
 
-export const useFilterStore = create<FilterStore>((set, get) => ({
-    // Initial State
-    nodeFilters: [],
-    edgeFilters: [],
-    relationshipDepth: -1, 
-    depthOrigin: null,
-    composition: 'AND',
-    presets: [],
-    visibleCount: 0,
-    totalCount: 0,
+    updateConfig(config: AgentRendererConfig) {
+        this.config = config;
+    }
 
-    // Node Filters Actions
-    addNodeFilter: (f) => {
-        const { list, id } = addItem(get().nodeFilters, f);
-        set({ nodeFilters: list });
-        return id;
-    },
-    removeNodeFilter: (id) => set(s => ({ nodeFilters: removeItem(s.nodeFilters, id) })),
-    toggleNodeFilter: (id) => set(s => ({ nodeFilters: toggleItem(s.nodeFilters, id) })),
-    updateNodeFilter: (id, u) => set(s => ({ nodeFilters: updateItem(s.nodeFilters, id, u) })),
+    /**
+     * Calculate z-depth for an agent based on its properties
+     * Returns a value between 0 (farthest) and 1 (closest to camera)
+     */
+    private calculateAgentZDepth(agent: AgentData): number {
+        // Base depth from energy (higher energy = closer)
+        let depth = agent.energy * 0.5;
 
-    // Edge Filters Actions
-    addEdgeFilter: (f) => {
-        const { list, id } = addItem(get().edgeFilters, f);
-        set({ edgeFilters: list });
-        return id;
-    },
-    removeEdgeFilter: (id) => set(s => ({ edgeFilters: removeItem(s.edgeFilters, id) })),
-    toggleEdgeFilter: (id) => set(s => ({ edgeFilters: toggleItem(s.edgeFilters, id) })),
+        // Type-based depth adjustment (AI agents appear closer)
+        const typeDepthBonus = agent.type === 'ai' ? 0.2 : 0.1;
+        depth += typeDepthBonus;
 
-    // Depth
-    setRelationshipDepth: (depth) => set({ relationshipDepth: depth }),
-    setDepthOrigin: (nodeId) => set({ depthOrigin: nodeId }),
+        // Size-based depth (larger agents appear closer)
+        depth += (agent.size / 15) * 0.2;
 
-    // Logic
-    setComposition: (composition) => set({ composition }),
+        // Interaction state bonus (hovered/selected agents appear closer)
+        if (agent.isSelected) depth += 0.15;
+        if (agent.isHovered) depth += 0.1;
 
-    // Presets
-    loadPreset: (presetId) => {
-        const preset = get().presets.find(p => p.id === presetId);
-        if (preset) {
-            set({
-                nodeFilters: [...preset.filters], // Clone to avoid ref issues
-                relationshipDepth: preset.relationshipDepth,
-                composition: preset.composition
-            });
-        }
-    },
+        // Clamp to 0-1 range
+        return Math.max(0, Math.min(1, depth));
+    }
 
-    savePreset: (name) => {
-        const { nodeFilters, edgeFilters, relationshipDepth, composition } = get();
-        const newPreset = {
-            id: generateId(),
-            name,
-            filters: [...nodeFilters, ...edgeFilters],
-            relationshipDepth,
-            composition
-        };
-        set((state) => ({
-            presets: [...state.presets, newPreset]
+    /**
+     * Calculate parallax offset for an agent based on its z-depth and screen position
+     * Returns {x, y} offset in world coordinates
+     */
+    public calculateParallaxOffset(agent: AgentData, screenCenter: { x: number; y: number }, worldScale: number): { x: number; y: number } {
+        if (!this.parallaxSystem?.config.enabled || !this.parallaxSystem?.config.agentDepthEnabled) return { x: 0, y: 0 };
+
+        const zDepth = agent.zDepth ?? this.calculateAgentZDepth(agent);
+
+        // Calculate agent's screen position
+        const screenX = agent.x * worldScale + screenCenter.x;
+        const screenY = agent.y * worldScale + screenCenter.y;
+
+        // Distance from center (normalized -1 to 1)
+        const distX = (screenX - screenCenter.x) / screenCenter.x;
+        const distY = (screenY - screenCenter.y) / screenCenter.y;
+
+        return this.parallaxSystem.getOffset(distX, distY, zDepth);
+    }
+
+    /**
+     * Set parallax system
+     */
+    setParallaxSystem(system: ParallaxSystem) {
+        this.parallaxSystem = system;
+    }
+
+    createVisual(agent: AgentData): PIXI.Container {
+        const container = new PIXI.Container();
+        container.x = agent.x;
+        container.y = agent.y;
+        container.zIndex = 1000;
+
+        const halo = this.getFromPool(this.haloPool, () => new PIXI.Graphics());
+        this.drawHalo(halo, agent);
+        halo.name = 'halo';
+        container.addChild(halo);
+
+        const body = this.getFromPool(this.bodyPool, () => new PIXI.Graphics());
+        this.drawBody(body, agent);
+        body.name = 'body';
+        container.addChild(body);
+
+        const core = this.getFromPool(this.corePool, () => new PIXI.Graphics());
+        this.drawCore(core, agent);
+        core.name = 'core';
+        container.addChild(core);
+
+        const ring = this.getFromPool(this.ringPool, () => new PIXI.Graphics());
+        this.drawRing(ring, agent);
+        ring.name = 'ring';
+        container.addChild(ring);
+
+        const label = this.getFromPool(this.labelPool, () => new PIXI.Text({
+            text: agent.name,
+            style: {
+                fontFamily: 'Inter, system-ui, sans-serif',
+                fontSize: 10,
+                fill: agent.color,
+                align: 'center'
+            }
         }));
-    },
-
-    resetFilters: () => set({
-        nodeFilters: [],
-        edgeFilters: [],
-        relationshipDepth: -1,
-        depthOrigin: null
-    }),
-
-    setVisibleCount: (visible, total) => set({ visibleCount: visible, totalCount: total })
-}));
-```
-
-## File: packages/axura-visual/src/store/graphStore.ts
-```typescript
-import { create } from 'zustand';
-import { GraphData, ZoomLevelDef, PhysicsConfig, GroupingField, CardScaleConfig, BackgroundConfig, CameraConfig, AgentConfig, ParallaxConfig, GraphLayer, LayerType } from '../types';
-import { ZOOM_LEVELS, DEFAULT_CAMERA_CONFIG, DEFAULT_PARALLAX_CONFIG } from '../utils/constants';
-import type { GraphEngine } from '../engine/GraphEngine';
-
-interface GraphState {
-  // Data
-  data: GraphData;
-  setData: (data: GraphData) => void;
-
-  // Engine Reference
-  engine: GraphEngine | null;
-  setEngine: (engine: GraphEngine | null) => void;
-
-  // Viewport State
-  zoomLevel: number;
-  currentLevelDef: ZoomLevelDef;
-  setZoomLevel: (level: number) => void;
-  
-  // Visual Sync
-  visualVersion: number;
-  triggerVisualUpdate: () => void;
-
-  // Selection & Interaction
-  selectedNodeId: string | number | null;
-  hoveredNodeId: string | number | null;
-  setSelectedNode: (id: string | number | null) => void;
-  setHoveredNode: (id: string | number | null) => void;
-
-  // Controls
-  isGroupingEnabled: boolean;
-  toggleGrouping: () => void;
-  isTunnelVisionEnabled: boolean;
-  toggleTunnelVision: () => void;
-  renderMode: import('../types').RenderMode;
-  setRenderMode: (mode: import('../types').RenderMode) => void;
-    activePanel: 'none' | 'settings' | 'filters' | 'group' | 'layers';
-    setActivePanel: (panel: 'none' | 'settings' | 'filters' | 'group' | 'layers') => void;
-
-  // Physics & Advanced Controls
-  physicsConfig: PhysicsConfig;
-  groupingField: GroupingField;
-  setPhysicsConfig: (config: Partial<PhysicsConfig>) => void;
-  setGroupingField: (field: GroupingField) => void;
-  
-  // Card Settings
-  cardScale: CardScaleConfig;
-  setCardScale: (scale: Partial<CardScaleConfig>) => void;
-
-  // Background Settings
-  backgroundConfig: BackgroundConfig;
-  setBackgroundConfig: (config: Partial<BackgroundConfig>) => void;
-
-  // Camera Settings
-  cameraConfig: CameraConfig;
-  setCameraConfig: (config: Partial<CameraConfig> | ((prev: CameraConfig) => Partial<CameraConfig>)) => void;
-
-  // Agent Settings
-  agentConfig: AgentConfig;
-  setAgentConfig: (config: Partial<AgentConfig>) => void;
-
-  // Parallax Settings
-  parallaxConfig: ParallaxConfig;
-  setParallaxConfig: (config: Partial<ParallaxConfig>) => void;
-
-  // Layer Management
-  layers: GraphLayer[];
-  toggleLayer: (type: LayerType) => void;
-  moveLayer: (type: LayerType, direction: 'up' | 'down') => void;
-
-  // Agent Demo Actions
-  assignRandomTargets: () => void;
-  clearAllTargets: () => void;
-  exitRandomAgents: (count?: number) => void;
-  exitAllAgents: () => void;
-
-  // Engine Actions (Proxies)
-  zoomIn: () => void;
-  zoomOut: () => void;
-  fitView: () => void;
-  fitToFocusedNode: () => void;
-}
-
-const withEngine = (get: () => GraphState, fn: (engine: GraphEngine) => void) => {
-    const engine = get().engine;
-    if (engine) fn(engine);
-};
-
-export const useGraphStore = create<GraphState>((set, get) => ({
-  data: { nodes: [], edges: [], groups: [] },
-  
-  setData: (data) => {
-    set({ data });
-    withEngine(get, (e) => e.setData(data));
-  },
-
-  engine: null,
-  setEngine: (engine) => set({ engine }),
-
-  zoomLevel: 0.5,
-  currentLevelDef: ZOOM_LEVELS.BADGES, // Default
-  setZoomLevel: (level) => {
-    // Calculate new level definition
-    let currentDef = ZOOM_LEVELS.CARDS_FULL;
-    for (const def of Object.values(ZOOM_LEVELS)) {
-        if (level >= def.min && level < def.max) {
-            currentDef = def;
-            break;
-        }
-    }
-    set({ zoomLevel: level, currentLevelDef: currentDef });
-  },
-
-  visualVersion: 0,
-  triggerVisualUpdate: () => set((state) => ({ visualVersion: state.visualVersion + 1 })),
-
-  selectedNodeId: null,
-  hoveredNodeId: null,
-  
-  setSelectedNode: (id) => {
-    if (get().selectedNodeId === id) return;
-    set({ selectedNodeId: id });
-    withEngine(get, (e) => e.handleStoreSelectionChange(id));
-  },
-  
-  setHoveredNode: (id) => {
-    set({ hoveredNodeId: id });
-    withEngine(get, (e) => e.handleStoreHoverChange(id));
-  },
-
-  isGroupingEnabled: true,
-  toggleGrouping: () => {
-    const newState = !get().isGroupingEnabled;
-    set({ isGroupingEnabled: newState });
-    withEngine(get, (e) => e.setGroupingEnabled(newState));
-  },
-
-  isTunnelVisionEnabled: false,
-  toggleTunnelVision: () => {
-      const nextState = !get().isTunnelVisionEnabled;
-      set({ isTunnelVisionEnabled: nextState });
-      withEngine(get, (e) => {
-          if (nextState && get().selectedNodeId) {
-              e.cameraSystem.trackNode(get().selectedNodeId);
-          }
-      });
-  },
-
-  renderMode: 'react',
-  setRenderMode: (mode) => {
-    set({ renderMode: mode });
-    withEngine(get, (e) => e.setRenderMode(mode));
-  },
-
-  activePanel: 'none',
-  setActivePanel: (panel) => set({ activePanel: panel }),
-
-  layers: [
-    { type: 'agents', label: 'Agents', visible: true },
-    { type: 'nodes', label: 'Nodes', visible: true },
-    { type: 'edges', label: 'Connections', visible: true },
-    { type: 'groups', label: 'Groups', visible: true },
-  ],
-
-  toggleLayer: (type) => {
-    set(state => ({
-      layers: state.layers.map(l => l.type === type ? { ...l, visible: !l.visible } : l)
-    }));
-    withEngine(get, (e) => e.updateLayerConfig(get().layers));
-  },
-
-  moveLayer: (type, direction) => {
-    const state = get();
-    const index = state.layers.findIndex(l => l.type === type);
-    if (index === -1) return;
-    if (direction === 'up' && index === 0) return;
-    if (direction === 'down' && index === state.layers.length - 1) return;
-
-    const newLayers = [...state.layers];
-    const swapIndex = direction === 'up' ? index - 1 : index + 1;
-    [newLayers[index], newLayers[swapIndex]] = [newLayers[swapIndex], newLayers[index]];
-    
-    set({ layers: newLayers });
-    withEngine(get, (e) => e.updateLayerConfig(newLayers));
-  },
-
-  physicsConfig: {
-    gravity: 0.25,
-    friction: 0.85,
-    repulsion: 0.8,
-    stiffness: 0.05,
-    collisionRadius: 80,
-    groupingForce: 0.8,
-    groupDistance: 100,
-    orbitSpeed: 1.0
-  },
-
-  groupingField: 'groupId',
-
-  setPhysicsConfig: (config) => {
-    set((state) => ({ physicsConfig: { ...state.physicsConfig, ...config } }));
-    withEngine(get, (e) => e.updatePhysicsConfig(get().physicsConfig));
-  },
-
-  setGroupingField: (field) => {
-    set({ groupingField: field });
-    withEngine(get, (e) => e.setGroupingField(field));
-  },
-
-  cardScale: { mini: 1.0, full: 1.0 },
-
-  setCardScale: (scale) => {
-    set((state) => ({ cardScale: { ...state.cardScale, ...scale } }));
-    withEngine(get, (e) => e.updateCardScale(get().cardScale));
-  },
-
-  backgroundConfig: {
-    enabled: true,
-    speed: 1.0,
-    opacity: 1.0,
-    nebulaDensity: 0.5
-  },
-
-  setBackgroundConfig: (config) => {
-    set((state) => ({ backgroundConfig: { ...state.backgroundConfig, ...config } }));
-    withEngine(get, (e) => e.updateBackgroundConfig(get().backgroundConfig));
-  },
-
-  cameraConfig: DEFAULT_CAMERA_CONFIG,
-
-  setCameraConfig: (input) => {
-    set((state) => {
-      const newConfig = typeof input === 'function' ? input(state.cameraConfig) : input;
-      // Deep merge for panning object to prevent overwrites
-      let panning = state.cameraConfig.panning;
-      if (newConfig.panning) {
-          panning = { ...panning, ...newConfig.panning };
-      }
-      
-      const merged = { 
-          ...state.cameraConfig, 
-          ...newConfig,
-          panning 
-      };
-      return { cameraConfig: merged };
-    });
-    withEngine(get, (e) => e.updateCameraConfig(get().cameraConfig));
-  },
-
-  agentConfig: {
-    enabled: true,
-    count: 12,
-
-    // === MOVEMENT ===
-    speed: 1.5,
-    acceleration: 0.8,
-    deceleration: 0.9,
-    turnSpeed: 0.15,
-    orbitSpeed: 1.0,
-    orbitRadius: 1.0,
-    orbitTilt: 0.3,
-    orbitVariation: 0.2,
-
-    // === VISUAL ===
-    size: 1.0,
-    sizeVariation: 0.2,
-    glowIntensity: 1.0,
-    glowSize: 1.0,
-    trailLength: 8,
-    trailWidth: 1.0,
-    trailFade: 0.85,
-    pulseSpeed: 1.0,
-
-    // === COLLISION AVOIDANCE ===
-    avoidanceRadius: 150,
-    avoidanceStrength: 1.0,
-    avoidanceSmoothing: 0.9,
-    separationWeight: 1.5,
-    alignmentWeight: 0.5,
-    cohesionWeight: 0.3,
-
-    // === LASER BEAMING ===
-    beamEnabled: true,
-    beamIntensity: 1.0,
-    beamWidth: 1.0,
-    beamRange: 150,
-    beamPulseSpeed: 1.0,
-    beamColorShift: 0.3,
-    approachSpeed: 2.0,
-    approachCurve: 0.5,
-    hoverSpeed: 0.8,
-    hoverRadius: 60,
-    hoverJitter: 0.3,
-
-    // === ENTRANCE/EXIT (WARP) ===
-    warpSpeed: 1.0,
-    warpCurve: 0.6,
-    entranceSpread: 200,
-    exitSpread: 200,
-    cometTrailLength: 20,
-    cometGlowIntensity: 2.0,
-
-    // === IDLE BEHAVIOR ===
-    idleTimeout: 300,           // 5 minutes in seconds
-    idleOrbitSpeed: 0.5,
-    idleOrbitRadius: 120,
-    idleWander: 0.2,
-
-    // === AGENT TYPES ===
-    humanRatio: 0.5,
-    humanSpeedBonus: 1.2,
-    aiSpeedBonus: 1.0,
-    humanColor: '#3b82f6',
-    aiColor: '#10b981',
-
-    // === FORMATION ===
-    formationType: 'swarm',
-    formationTightness: 0.7,
-    formationSpeed: 0.9,
-
-    // === INTERACTION ===
-    hoverScale: 1.3,
-    selectedScale: 1.5,
-    hitRadius: 30
-  },
-
-  setAgentConfig: (config) => {
-    set((state) => ({ agentConfig: { ...state.agentConfig, ...config } }));
-    withEngine(get, (e) => e.updateAgentConfig(get().agentConfig));
-  },
-
-  parallaxConfig: DEFAULT_PARALLAX_CONFIG,
-
-  setParallaxConfig: (config) => {
-    set((state) => ({ parallaxConfig: { ...state.parallaxConfig, ...config } }));
-    withEngine(get, (e) => e.updateParallaxConfig(get().parallaxConfig));
-  },
-
-  // Agent Demo Actions
-  assignRandomTargets: () => {
-    withEngine(get, (e) => {
-      if (e.agentSystem) {
-        e.agentSystem.setRandomTargets(e.graphData.nodes);
-      }
-    });
-  },
-
-  clearAllTargets: () => {
-    withEngine(get, (e) => {
-      if (e.agentSystem) {
-        e.agentSystem.clearAllTargets();
-      }
-    });
-  },
-
-  exitRandomAgents: (count = 3) => {
-    withEngine(get, (e) => {
-      if (e.agentSystem) {
-        e.agentSystem.exitRandomAgents(count);
-      }
-    });
-  },
-
-  exitAllAgents: () => {
-    withEngine(get, (e) => {
-      if (e.agentSystem) {
-        e.agentSystem.exitAllAgents();
-      }
-    });
-  },
-
-  zoomIn: () => withEngine(get, (e) => e.zoomIn()),
-  zoomOut: () => withEngine(get, (e) => e.zoomOut()),
-  fitView: () => withEngine(get, (e) => e.fitView()),
-  
-  fitToFocusedNode: () => {
-    const id = get().selectedNodeId;
-    if (id) withEngine(get, (e) => e.fitToFocusedNode(id));
-  }
-}));
-```
-
-## File: packages/axura-visual/src/types/agent.ts
-```typescript
-export interface AgentData {
-  id: string;
-  x: number;
-  y: number;
-  zDepth?: number; // 3D depth for parallax effect (0-1, higher = closer to camera)
-  vx: number;
-  vy: number;
-  type: 'human' | 'ai';
-  name: string;
-  energy: number;
-  targetNodeId?: string | number | null;
-  isBeaming: boolean;
-  beamProgress: number;
-  color: number;
-  size: number;
-  pulsePhase: number;
-  rotation: number;
-  rotationSpeed: number;
-  orbitCenterX: number;
-  orbitCenterY: number;
-  orbitRadius: number;
-  orbitAngle: number;
-  orbitSpeed: number;
-  floatOffset: number;
-  floatSpeed: number;
-  trail: { x: number; y: number; alpha: number }[];
-  // Edge entrance/exit
-  isEntering: boolean;
-  isExiting: boolean;
-  entranceProgress: number;
-  exitProgress: number;
-  entranceEdge: 'top' | 'bottom' | 'left' | 'right';
-  exitEdge: 'top' | 'bottom' | 'left' | 'right';
-  // Collision avoidance
-  avoidanceVector: { x: number; y: number };
-  avoidanceStrength: number;
-  // Target approach behavior
-  isApproaching: boolean;
-  approachProgress: number;
-  approachOffset: { x: number; y: number };
-  // Beam effects
-  beamIntensity: number;
-  beamPulsePhase: number;
-  // Idle behavior after beaming
-  lastTargetNodeId?: string | number | null;
-  idleStartTime?: number;
-  // Interaction state
-  isHovered: boolean;
-  isSelected: boolean;
-  // Runtime properties
-  entranceEdgePosition?: { x: number; y: number } | null;
-  exitEdgePosition?: { x: number; y: number } | null;
-  exitStartPosition?: { x: number; y: number } | null;
-  approachPosition?: { x: number; y: number } | null;
-  approachStartPosition?: { x: number; y: number } | null;
-  hasReachedApproach?: boolean;
-}
-```
-
-## File: packages/axura-visual/src/types/filter.ts
-```typescript
-export type FilterOperator =
-    | 'eq'
-    | 'neq'
-    | 'contains'
-    | 'between'
-    | 'gt'
-    | 'gte'
-    | 'lt'
-    | 'lte'
-    | 'in'
-    | 'notIn';
-
-export type FilterValue = string | number | boolean | Date | [number, number] | [Date, Date] | (string | number)[];
-
-export interface PropertyFilter {
-    id: string;
-    property: string; // e.g., 'type', 'status', 'heat', 'progress'
-    operator: FilterOperator;
-    value: FilterValue;
-    enabled: boolean;
-    label?: string; // Optional custom label
-}
-
-export interface FilterPreset {
-    id: string;
-    name: string;
-    filters: PropertyFilter[];
-    relationshipDepth: number;
-    composition: 'AND' | 'OR';
-}
-
-export interface FilterState {
-    nodeFilters: PropertyFilter[];
-    edgeFilters: PropertyFilter[];
-
-    // Depth settings
-    relationshipDepth: number; // -1 for infinite/all, 0 for none, 1, 2, ...
-    depthOrigin: string | number | null; // Node ID to calculate depth from
-
-    // Logic
-    composition: 'AND' | 'OR';
-
-    // Presets
-    presets: FilterPreset[];
-
-    // Counts (managed by engine, read by UI)
-    visibleCount: number;
-    totalCount: number;
-}
-```
-
-## File: packages/axura-visual/src/types/index.ts
-```typescript
-export type NodeType = 'project' | 'task' | 'person' | 'milestone' | 'blocker';
-export type NodeStatus = 'active' | 'pending' | 'completed' | 'blocked';
-
-export interface NodeData {
-  id: number | string;
-  x: number;
-  y: number;
-  zDepth?: number; // 3D depth for parallax effect (0-1, higher = closer to camera)
-  vx?: number;
-  vy?: number;
-  type: NodeType;
-  status: NodeStatus;
-  name: string;
-  priority: number;
-  progress: number;
-  assignees: number;
-  heat: number;
-  groupId?: string;
-  _isHidden?: boolean;
-  isSleeping?: boolean;
-  [key: string]: string | number | boolean | object | null | undefined;
-}
-
-export interface EdgeData {
-  source: number; // Index in nodes array
-  target: number; // Index in nodes array
-  strength: number;
-}
-
-export interface GroupStats {
-  totalNodes: number;
-  avgProgress: number;
-  avgHeat: number;
-}
-
-export interface GroupData {
-  id: string;
-  name: string;
-  color: number; // Hex color
-  stats?: GroupStats;
-  [key: string]: string | number | boolean | object | null | undefined;
-}
-
-export interface GraphData {
-  nodes: NodeData[];
-  edges: EdgeData[];
-  groups: GroupData[];
-}
-
-export interface PhysicsConfig {
-  gravity: number;
-  friction: number;
-  repulsion: number;
-  stiffness: number;
-  collisionRadius: number;
-  groupingForce: number;
-  groupDistance: number;
-  orbitSpeed: number;
-}
-
-export type GroupingField = 'type' | 'status' | 'priority' | 'groupId';
-
-export type RenderMode = 'react' | 'pixi';
-
-export interface CardScaleConfig {
-  mini: number;
-  full: number;
-}
-
-export interface ZoomLevelDef {
-  min: number;
-  max: number;
-  name: string;
-  detail: number;
-}
-
-export interface BackgroundConfig {
-  enabled: boolean;
-  speed: number;
-  opacity: number;
-  nebulaDensity: number;
-}
-
-export interface ParallaxConfig {
-  enabled: boolean;
-  strength: number; // How much z-depth affects visual position (0-10)
-  scaleStrength: number; // How much z-depth affects scale (0-10)
-  nodeDepthEnabled: boolean; // Enable parallax for nodes
-  agentDepthEnabled: boolean; // Enable parallax for agents
-  groupDepthEnabled: boolean; // Enable parallax for groups
-  edgeDepthEnabled: boolean; // Enable parallax for edges
-}
-
-export type LayerType = 'agents' | 'nodes' | 'edges' | 'groups';
-
-export interface GraphLayer {
-  type: LayerType;
-  label: string;
-  visible: boolean;
-}
-
-export interface CameraConfig {
-  zoomSensitivity: number;
-  panMomentum: boolean;
-  panFriction: number;     // 0.0 to 1.0 (For drag flinging)
-  panning: {
-    enabled: boolean;
-    mode: 'edge' | 'cursor'; // 'edge' = Classic RTS, 'cursor' = Joystick/Touchpad feel
-    activeMode: 'always' | 'keyhold' | 'keytoggle'; // 'always' = always on, 'keyhold' = hold key to pan, 'keytoggle' = press to toggle
-    activationKey: 'Control' | 'Shift' | 'Alt' | 'Space' | 'Meta';
-    speed: number;        // Max speed
-    zoneSize: number;     // Pixel distance for Edge mode
-    deadzone: number;     // 0.0-1.0% radius for Cursor mode
-    smoothing: number;    // 0.0-1.0, Lower = more momentum/slide
-    // Granular speed control
-    minSpeed: number;     // Minimum speed (for fine control at edge of deadzone)
-    speedCurve: number;   // 1.0 = linear, 2.0+ = exponential curve for precision
-    // Edge mode specific
-    edgePower: number;    // Easing power for edge panning (1.0 = linear, 2.0+ = ease-in)
-    // Cursor mode specific
-    cursorResponse: 'linear' | 'exponential' | 'sigmoid'; // Response curve type
-    // Invert directions
-    invertX: boolean;
-    invertY: boolean;
-  };
-}
-
-export interface AgentConfig {
-  enabled: boolean;
-  count: number;
-
-  // === MOVEMENT ===
-  speed: number;
-  acceleration: number;      // How quickly agents reach max speed
-  deceleration: number;      // How quickly agents slow down
-  turnSpeed: number;         // How quickly agents can change direction
-  orbitSpeed: number;
-  orbitRadius: number;
-  orbitTilt: number;         // Orbit plane tilt (0-1)
-  orbitVariation: number;    // Random variation in orbit radius
-
-  // === VISUAL ===
-  size: number;
-  sizeVariation: number;     // Random size variation
-  glowIntensity: number;     // Halo glow strength
-  glowSize: number;          // Halo size multiplier
-  trailLength: number;
-  trailWidth: number;        // Trail thickness
-  trailFade: number;         // How quickly trail fades (0-1)
-  pulseSpeed: number;        // Pulsing animation speed
-
-  // === COLLISION AVOIDANCE ===
-  avoidanceRadius: number;
-  avoidanceStrength: number;
-  avoidanceSmoothing: number; // Smoothing factor for avoidance vectors
-  separationWeight: number;   // How much agents avoid each other
-  alignmentWeight: number;    // How much agents align with neighbors
-  cohesionWeight: number;     // How much agents group together
-
-  // === LASER BEAMING ===
-  beamEnabled: boolean;
-  beamIntensity: number;
-  beamWidth: number;
-  beamRange: number;
-  beamPulseSpeed: number;     // Beam pulsing animation speed
-  beamColorShift: number;     // Color variation in beam (0-1)
-  approachSpeed: number;      // Speed when approaching target
-  approachCurve: number;      // Curvature of approach path (0-1)
-  hoverSpeed: number;         // Speed when hovering around target
-  hoverRadius: number;        // Hover orbit radius
-  hoverJitter: number;        // Random movement when hovering
-
-  // === ENTRANCE/EXIT (WARP) ===
-  warpSpeed: number;
-  warpCurve: number;          // Curvature of warp path
-  entranceSpread: number;     // How spread out entrance positions are
-  exitSpread: number;         // How spread out exit positions are
-  cometTrailLength: number;   // Trail length during warp
-  cometGlowIntensity: number; // Glow intensity during warp
-
-  // === IDLE BEHAVIOR ===
-  idleTimeout: number;        // Seconds before auto-exit (0 = disabled)
-  idleOrbitSpeed: number;     // Orbit speed when idle
-  idleOrbitRadius: number;    // Orbit radius when idle
-  idleWander: number;         // Random wandering when idle
-
-  // === AGENT TYPES ===
-  humanRatio: number;
-  humanSpeedBonus: number;    // Speed multiplier for human agents
-  aiSpeedBonus: number;       // Speed multiplier for AI agents
-  humanColor: string;         // Human agent color (hex)
-  aiColor: string;            // AI agent color (hex)
-
-  // === FORMATION ===
-  formationType: 'swarm' | 'v' | 'line' | 'circle' | 'random';
-  formationTightness: number;  // How tight the formation is
-  formationSpeed: number;     // Speed when in formation
-
-  // === INTERACTION ===
-  hoverScale: number;         // Scale multiplier on hover
-  selectedScale: number;      // Scale multiplier when selected
-  hitRadius: number;          // Hit test radius for interaction
-}
-```
-
-## File: packages/axura-visual/src/utils/helpers.ts
-```typescript
-import { COLORS } from './constants';
-import { NodeData } from '../types';
-
-export function getTypeIcon(type: string): string {
-    const icons: Record<string, string> = {
-        project: '◆',
-        task: '▣',
-        person: '●',
-        milestone: '★',
-        blocker: '⚠'
-    };
-    return icons[type] || '●';
-}
-
-export function truncate(str: string, len: number): string {
-    return str.length > len ? str.slice(0, len) + '…' : str;
-}
-
-export function lerpColor(c1: number, c2: number, t: number): number {
-    const r1 = (c1 >> 16) & 0xff;
-    const g1 = (c1 >> 8) & 0xff;
-    const b1 = c1 & 0xff;
-    const r2 = (c2 >> 16) & 0xff;
-    const g2 = (c2 >> 8) & 0xff;
-    const b2 = c2 & 0xff;
-    const r = Math.round(r1 + (r2 - r1) * t);
-    const g = Math.round(g1 + (g2 - g1) * t);
-    const b = Math.round(b1 + (b2 - b1) * t);
-    return (r << 16) | (g << 8) | b;
-}
-
-export function getHashColor(str: string, colors: number[] = [COLORS.project, COLORS.task, COLORS.person, COLORS.milestone, COLORS.blocker]): number {
-    let hash = 0;
-    for (let j = 0; j < str.length; j++) hash = str.charCodeAt(j) + ((hash << 5) - hash);
-    return colors[Math.abs(hash) % colors.length];
-}
-
-// Monotone Chain Convex Hull Algorithm
-export function getConvexHull(points: {x: number, y: number}[]): {x: number, y: number}[] {
-    points.sort((a, b) => a.x === b.x ? a.y - b.y : a.x - b.x);
-
-    const cross = (o: {x: number, y: number}, a: {x: number, y: number}, b: {x: number, y: number}) => {
-        return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-    };
-
-    const lower: {x: number, y: number}[] = [];
-    for (const p of points) {
-        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
-            lower.pop();
-        }
-        lower.push(p);
+        label.anchor.set(0.5, 0);
+        label.y = agent.size + 8;
+        label.alpha = 0;
+        label.name = 'label';
+        container.addChild(label);
+
+        container.scale.set(0);
+        container.alpha = 0;
+        return container;
     }
 
-    const upper: {x: number, y: number}[] = [];
-    for (let i = points.length - 1; i >= 0; i--) {
-        const p = points[i];
-        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
-            upper.pop();
+    updateVisual(agent: AgentData, sprite: PIXI.Container, time: number, screenCenter?: { x: number; y: number }, worldScale?: number) {
+        // Calculate and store z-depth if not already set
+        if (agent.zDepth === undefined) {
+            agent.zDepth = this.calculateAgentZDepth(agent);
         }
-        upper.push(p);
-    }
 
-    upper.pop();
-    lower.pop();
-    return lower.concat(upper);
-}
+        const { enabled, agentDepthEnabled } = this.parallaxSystem?.config || { enabled: false, agentDepthEnabled: false };
 
-export function getColorHex(type: string): number {
-    return (COLORS as Record<string, number>)[type] || COLORS.task;
-}
+        // Unified parallax offset calculation
+        let parallaxOffset = { x: 0, y: 0 };
+        if (enabled && agentDepthEnabled && screenCenter && worldScale && this.parallaxSystem) {
+            parallaxOffset = this.parallaxSystem.getWorldOffset(
+                agent.x, 
+                agent.y, 
+                agent.zDepth, 
+                { x: screenCenter.x, y: screenCenter.y, scale: worldScale }, 
+                { width: screenCenter.x * 2, height: screenCenter.y * 2 }
+            );
+        }
 
-export function getColorString(type: string): string {
-    const hex = getColorHex(type);
-    return `#${hex.toString(16).padStart(6, '0')}`;
-}
+        // Optimized parallax scale calculation (inline for performance)
+        const zDepth = agent.zDepth;
+        // Increased scale strength for much stronger depth perception
+        // Clamp to minimum 0.3 to prevent negative scale (mirroring effect)
+        let parallaxScale = 1;
+        if (enabled && agentDepthEnabled && this.parallaxSystem) {
+            parallaxScale = this.parallaxSystem.getScale(zDepth, 4);
+        }
 
-export function searchNodes(nodes: NodeData[], query: string): NodeData[] {
-    if (!query || query.length < 2) return [];
-    
-    const lowerQuery = query.toLowerCase();
-    
-    return nodes
-        .filter(n => {
-            const nameMatch = n.name.toLowerCase().includes(lowerQuery);
-            const typeMatch = n.type.toLowerCase().includes(lowerQuery);
-            return nameMatch || typeMatch;
-        })
-        .sort((a, b) => {
-            // Prioritize Exact Matches or "Starts With"
-            const aName = a.name.toLowerCase();
-            const bName = b.name.toLowerCase();
-            const aStarts = aName.startsWith(lowerQuery);
-            const bStarts = bName.startsWith(lowerQuery);
+        // Calculate base scale with hover/selection effects
+        let targetScale = (agent.isBeaming ? 1.2 : 1) * this.config.sizeMultiplier * parallaxScale;
+        if (agent.isHovered) targetScale *= 1.3;
+        if (agent.isSelected) targetScale *= 1.5;
+
+        if (agent.isEntering) {
+            const progress = Math.min(1, agent.entranceProgress / this.config.entranceDuration);
+            sprite.alpha = Math.min(1, progress * 3);
+            sprite.scale.set(targetScale * Math.min(1, progress * 2));
+        } else if (agent.isExiting) {
+            const progress = Math.min(1, agent.exitProgress / this.config.exitDuration);
+            sprite.alpha = Math.max(0, 1 - progress * 1.5);
+            sprite.scale.set(targetScale * (1 - progress * 0.5));
+        } else {
+            sprite.scale.x += (targetScale - sprite.scale.x) * 0.1;
+            sprite.scale.y += (targetScale - sprite.scale.y) * 0.1;
+            sprite.alpha += (1 - sprite.alpha) * 0.1;
+            sprite.rotation += (agent.rotation - sprite.rotation) * 0.1;
+        }
+
+        // Apply parallax offset to position
+        sprite.x = agent.x + parallaxOffset.x;
+        sprite.y = agent.y + parallaxOffset.y;
+
+        const halo = sprite.getChildByName('halo') as PIXI.Graphics;
+        if (halo) {
+            // Enhanced halo for hover/selection
+            const baseHaloScale = 1 + Math.sin(agent.pulsePhase) * 0.1;
+            const hoverMultiplier = agent.isHovered ? 1.5 : 1;
+            const selectMultiplier = agent.isSelected ? 2 : 1;
+            halo.scale.set(baseHaloScale * hoverMultiplier * selectMultiplier);
+            halo.alpha = agent.energy * (agent.isHovered || agent.isSelected ? 0.8 : 0.5);
             
-            if (aStarts && !bStarts) return -1;
-            if (!aStarts && bStarts) return 1;
-            return 0;
-        })
-        .slice(0, 8); // Max 8 results
-}
-```
-
-## File: packages/axura-visual/src/utils/mockData.ts
-```typescript
-import { GraphData, NodeData, EdgeData, GroupData } from '../types';
-import { COLORS } from './constants';
-
-export const generateGraphData = (): GraphData => {
-    const nodes: NodeData[] = [];
-    const edges: EdgeData[] = [];
-    const groups: GroupData[] = [];
-    const types = ['project', 'task', 'person', 'milestone', 'blocker'] as const;
-    const statuses = ['active', 'pending', 'completed', 'blocked'] as const;
-    const names = [
-        'API Integration', 'UI Redesign', 'Database Migration', 'Auth System',
-        'Sarah Chen', 'Mike Ross', 'Alex Kim', 'Jordan Lee', 'Casey Brown',
-        'Sprint Review', 'Launch v2.0', 'Q4 Goals', 'Security Audit',
-        'Performance Fix', 'Bug Triage', 'Code Review', 'Deploy Pipeline'
-    ];
-    
-    const groupDefinitions = [
-        { id: 'g1', name: 'Core Platform', color: COLORS.project, x: 0, y: 0 },
-        { id: 'g2', name: 'Mobile App', color: COLORS.person, x: 800, y: -400 },
-        { id: 'g3', name: 'Analytics', color: COLORS.task, x: -600, y: 400 },
-        { id: 'g4', name: 'Security', color: COLORS.blocker, x: 400, y: 600 },
-        { id: 'g5', name: 'Design Sys', color: COLORS.milestone, x: -800, y: -300 }
-    ];
-    
-    groups.push(...groupDefinitions.map(({id, name, color}) => ({ id, name, color })));
-    
-    for (let i = 0; i < 80; i++) {
-        const groupIndex = Math.floor(Math.random() * groupDefinitions.length);
-        const group = groupDefinitions[groupIndex];
-        
-        const angle = Math.random() * Math.PI * 2;
-        const dist = Math.random() * 300 + 50;
-        
-        nodes.push({
-            id: `n-${i}`,
-            x: group.x + Math.cos(angle) * dist,
-            y: group.y + Math.sin(angle) * dist,
-            type: types[Math.floor(Math.random() * types.length)],
-            status: statuses[Math.floor(Math.random() * statuses.length)],
-            name: names[Math.floor(Math.random() * names.length)],
-            priority: Math.floor(Math.random() * 5) + 1,
-            progress: Math.floor(Math.random() * 100),
-            assignees: Math.floor(Math.random() * 4) + 1,
-            heat: Math.random(),
-            groupId: group.id
-        });
-    }
-    
-    for (let i = 0; i < nodes.length; i++) {
-        const numConnections = Math.floor(Math.random() * 3) + 1;
-        for (let j = 0; j < numConnections; j++) {
-            const target = Math.floor(Math.random() * nodes.length);
-            if (target !== i) {
-                edges.push({
-                    source: i,
-                    target: target,
-                    strength: Math.random() * 0.5 + 0.5
-                });
+            // Change halo color for selection
+            if (agent.isSelected) {
+                halo.clear();
+                halo.circle(0, 0, agent.size * 3);
+                halo.fill({ color: 0xffd700, alpha: 0.3 }); // Gold glow for selected
+                const blur = new PIXI.BlurFilter();
+                blur.strength = 12;
+                halo.filters = [blur];
+            } else if (agent.isHovered) {
+                halo.clear();
+                halo.circle(0, 0, agent.size * 3);
+                halo.fill({ color: agent.color, alpha: 0.4 });
+                const blur = new PIXI.BlurFilter();
+                blur.strength = 10;
+                halo.filters = [blur];
             }
         }
+
+        const ring = sprite.getChildByName('ring') as PIXI.Graphics;
+        if (ring) {
+            ring.rotation = -time * 0.001;
+            // Make ring more visible on hover/selection
+            ring.alpha = agent.isHovered ? 0.8 : (agent.isSelected ? 1 : 0.4);
+        }
+
+        const core = sprite.getChildByName('core') as PIXI.Graphics;
+        if (core) {
+            core.alpha = 0.7 + agent.energy * 0.3;
+            // Brighten core on hover/selection
+            if (agent.isHovered || agent.isSelected) {
+                core.alpha = 1;
+            }
+        }
+
+        const label = sprite.getChildByName('label') as PIXI.Text;
+        if (label) {
+            // Show label on hover or selection
+            const targetLabelAlpha = (agent.isHovered || agent.isSelected) ? 1 : 0;
+            label.alpha += (targetLabelAlpha - label.alpha) * 0.2;
+        }
     }
-    
-    return { nodes, edges, groups };
-};
+
+    renderTrails(graphics: PIXI.Graphics, agents: AgentData[], screenCenter?: { x: number; y: number }, worldScale?: number) {
+        graphics.clear();
+        agents.forEach(agent => {
+            // Render trails for all states including entrance/exit for comet effect
+            // Skip only during approach phase to prevent artifacts
+            if (!agent.isApproaching && agent.trail.length >= 2) {
+                const isWarping = agent.isEntering || agent.isExiting;
+                const trailLength = agent.trail.length;
+
+                // Unified parallax offset calculation
+                let parallaxOffset = { x: 0, y: 0 };
+                if (this.parallaxSystem?.config.enabled && this.parallaxSystem?.config.agentDepthEnabled && screenCenter && worldScale) {
+                    parallaxOffset = this.parallaxSystem.getWorldOffset(
+                        agent.x, 
+                        agent.y, 
+                        agent.zDepth ?? this.calculateAgentZDepth(agent),
+                        { x: screenCenter.x, y: screenCenter.y, scale: worldScale }, 
+                        { width: screenCenter.x * 2, height: screenCenter.y * 2 }
+                    );
+                }
+
+                for (let i = 0; i < trailLength - 1; i++) {
+                    const t1 = agent.trail[i];
+                    const t2 = agent.trail[i + 1];
+                    // Apply parallax offset to trail positions
+                    graphics.moveTo(t1.x + parallaxOffset.x, t1.y + parallaxOffset.y);
+                    graphics.lineTo(t2.x + parallaxOffset.x, t2.y + parallaxOffset.y);
+
+                    // Comet effect: longer, more visible trails during warp
+                    const progress = i / trailLength;
+                    const baseWidth = isWarping ? 6 : 2;
+                    const baseAlpha = isWarping ? 0.6 : 0.3;
+                    const width = baseWidth * (1 - progress * 0.8);
+                    const alpha = baseAlpha * t1.alpha * (1 - progress * 0.5);
+
+                    graphics.stroke({
+                        color: agent.color,
+                        width: width,
+                        alpha: alpha
+                    });
+                }
+
+                // Add glow effect for comet tail during warp
+                if (isWarping && trailLength >= 3) {
+                    for (let i = 2; i < trailLength; i += 2) {
+                        const t = agent.trail[i];
+                        const progress = i / trailLength;
+                        const size = 4 * (1 - progress);
+                        // Apply parallax offset to glow positions
+                        graphics.circle(t.x + parallaxOffset.x, t.y + parallaxOffset.y, size);
+                        graphics.fill({ color: agent.color, alpha: 0.2 * (1 - progress) });
+                    }
+                }
+            }
+        });
+    }
+
+    renderBeams(graphics: PIXI.Graphics, agents: AgentData[], nodes: NodeData[], time: number, screenCenter?: { x: number; y: number }, worldScale?: number) {
+        graphics.clear();
+        if (!this.config.beamEnabled) return;
+
+        agents.forEach(agent => {
+            if (!agent.isBeaming || !agent.targetNodeId || agent.beamProgress <= 0) return;
+            const target = nodes.find(n => n.id === agent.targetNodeId);
+            if (!target) return;
+
+            const color = agent.type === 'human' ? this.config.colors.beamHuman : this.config.colors.beamAI;
+            const progress = agent.beamProgress;
+            const intensity = agent.beamIntensity;
+            const pulse = Math.sin(agent.beamPulsePhase) * 0.3 + 0.7;
+
+            // Calculate parallax offset for agent
+            const agentParallaxOffset = screenCenter && worldScale
+                ? this.calculateParallaxOffset(agent, screenCenter, worldScale)
+                : { x: 0, y: 0 };
+
+            // Calculate parallax offset for target node (using node's z-depth)
+            const targetZDepth = target.zDepth ?? 0.5;
+            const targetParallaxOffset = screenCenter && worldScale
+                ? this.calculateNodeParallaxOffset(target, screenCenter, worldScale, targetZDepth)
+                : { x: 0, y: 0 };
+
+            const agentX = agent.x + agentParallaxOffset.x;
+            const agentY = agent.y + agentParallaxOffset.y;
+            const targetX = target.x + targetParallaxOffset.x;
+            const targetY = target.y + targetParallaxOffset.y;
+
+            const endX = agentX + (targetX - agentX) * progress;
+            const endY = agentY + (targetY - agentY) * progress;
+            const dx = targetX - agentX;
+            const dy = targetY - agentY;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            // Glow
+            graphics.moveTo(agentX, agentY);
+            graphics.lineTo(endX, endY);
+            graphics.stroke({ color, width: this.config.beamWidthBase * 4 * intensity * pulse, alpha: 0.15 * intensity });
+
+            // Core
+            graphics.moveTo(agentX, agentY);
+            graphics.lineTo(endX, endY);
+            graphics.stroke({ color: this.config.colors.beamCore, width: this.config.beamCoreWidth * intensity * pulse, alpha: intensity });
+
+            // Particles
+            const count = Math.floor(dist / 50);
+            for (let i = 0; i < count; i++) {
+                const t = (i / count + time * 0.002) % 1;
+                graphics.circle(agentX + dx * t, agentY + dy * t, (2 + Math.sin(time * 0.01 + i)) * intensity);
+                graphics.fill({ color: this.config.colors.beamCore, alpha: 0.6 * intensity });
+            }
+
+            // Impact
+            if (progress > 0.5) {
+                const ip = (progress - 0.5) * 2;
+                const size = 25 * ip * intensity * pulse;
+                graphics.circle(targetX, targetY, size * 1.5);
+                graphics.fill({ color, alpha: 0.2 * ip * intensity });
+
+                // Ripples
+                for (let i = 0; i < this.config.impactRippleCount; i++) {
+                    const rp = (time * this.config.impactRippleSpeed + i / this.config.impactRippleCount) % 1;
+                    graphics.circle(targetX, targetY, size * (0.5 + rp * 1.5));
+                    graphics.stroke({ color, width: 2, alpha: (1 - rp) * 0.5 * ip * intensity });
+                }
+            }
+        });
+    }
+
+    /**
+     * Calculate parallax offset for a node (used by beam rendering)
+     */
+    private calculateNodeParallaxOffset(node: NodeData, screenCenter: { x: number; y: number }, worldScale: number, zDepth: number): { x: number; y: number } {
+        if (!this.parallaxSystem?.config.enabled || !this.parallaxSystem?.config.nodeDepthEnabled) return { x: 0, y: 0 };
+
+        // Calculate node's screen position
+        const screenX = node.x * worldScale + screenCenter.x;
+        const screenY = node.y * worldScale + screenCenter.y;
+
+        // Distance from center (normalized -1 to 1)
+        const distX = (screenX - screenCenter.x) / screenCenter.x;
+        const distY = (screenY - screenCenter.y) / screenCenter.y;
+
+        return this.parallaxSystem.getOffset(distX, distY, zDepth);
+    }
+
+    private getFromPool<T>(pool: T[], factory: () => T): T {
+        return pool.length > 0 ? pool.pop()! : factory();
+    }
+
+    private drawHalo(g: PIXI.Graphics, agent: AgentData) {
+        g.clear();
+        g.circle(0, 0, agent.size * 3);
+        g.fill({ color: agent.color, alpha: 0.15 });
+        const blur = new PIXI.BlurFilter();
+        blur.strength = 8;
+        g.filters = [blur];
+    }
+
+    private drawBody(g: PIXI.Graphics, agent: AgentData) {
+        g.clear();
+        if (agent.type === 'human') {
+            g.moveTo(0, -agent.size);
+            g.lineTo(agent.size * 0.7, 0);
+            g.lineTo(0, agent.size);
+            g.lineTo(-agent.size * 0.7, 0);
+        } else {
+            for (let i = 0; i < 6; i++) {
+                const angle = (i / 6) * Math.PI * 2 - Math.PI / 2;
+                const x = Math.cos(angle) * agent.size;
+                const y = Math.sin(angle) * agent.size;
+                i === 0 ? g.moveTo(x, y) : g.lineTo(x, y);
+            }
+        }
+        g.closePath();
+        g.fill({ color: agent.color, alpha: 0.3 });
+        g.stroke({ color: agent.color, width: 2, alpha: 0.8 });
+    }
+
+    private drawCore(g: PIXI.Graphics, agent: AgentData) {
+        g.clear();
+        g.circle(0, 0, agent.size * 0.4);
+        g.fill({ color: 0xffffff, alpha: 0.9 });
+        g.circle(0, 0, agent.size * 0.25);
+        g.fill({ color: agent.color, alpha: 1 });
+    }
+
+    private drawRing(g: PIXI.Graphics, agent: AgentData) {
+        g.clear();
+        const r = agent.size * 1.5;
+        for (let i = 0; i < 8; i += 2) {
+            g.arc(0, 0, r, (i/8)*Math.PI*2, ((i+1)/8)*Math.PI*2);
+        }
+        g.stroke({ color: agent.color, width: 1, alpha: 0.4 });
+    }
+}
 ```
 
 ## File: packages/axura-visual/src/engine/systems/RenderSystem.ts
@@ -4106,6 +5440,7 @@ export class GraphEngine {
     "react-dom": ">=18.0.0"
   },
   "dependencies": {
+    "@axura/schema": "workspace:*",
     "clsx": "2.1.1",
     "gsap": "^3.12.5",
     "lucide-react": "^0.563.0",
@@ -4123,56 +5458,6 @@ export class GraphEngine {
     "vite": "5.4.21",
     "vite-plugin-dts": "^4.5.4"
   }
-}
-```
-
-## File: packages/axura-visual/tsconfig.json
-```json
-{
-  "extends": "../../tsconfig.json",
-  "compilerOptions": {
-    "baseUrl": ".",
-    "paths": {
-      "@/*": ["src/*"]
-    },
-    "outDir": "./dist",
-    "noEmit": false,
-    "emitDeclarationOnly": true
-  },
-  "include": ["src"]
-}
-```
-
-## File: tsconfig.json
-```json
-{
-  "files": [],
-  "references": [
-    { "path": "./packages/axura-visual" },
-    { "path": "./apps/web" }
-  ],
-  "compilerOptions": {
-    "target": "ES2020",
-    "useDefineForClassFields": true,
-    "lib": ["ES2020", "DOM", "DOM.Iterable"],
-    "module": "ESNext",
-    "skipLibCheck": true,
-    "moduleResolution": "bundler",
-    "allowImportingTsExtensions": true,
-    "resolveJsonModule": true,
-    "isolatedModules": true,
-    "noEmit": true,
-    "jsx": "react-jsx",
-    "strict": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true,
-    "composite": true,
-    "declaration": true,
-    "declarationMap": true,
-    "forceConsistentCasingInFileNames": true
-  },
-  "exclude": ["node_modules", "dist", "build"]
 }
 ```
 

@@ -20,11 +20,12 @@ export default defineConfig({
       fileName: (format) => `axura-visual.${format}.js`
     },
     rollupOptions: {
-      external: ['react', 'react-dom', '@axura/schema'],
+      external: ['react', 'react-dom', '@axura/schema', '@axura/renderer-pixi'],
       output: {
         globals: {
           react: 'React',
-          'react-dom': 'ReactDOM'
+          'react-dom': 'ReactDOM',
+          '@axura/renderer-pixi': 'AxuraRendererPixi'
         }
       }
     }

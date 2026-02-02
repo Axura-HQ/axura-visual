@@ -46,15 +46,30 @@
         "vite": "^5.3.1",
       },
     },
+    "packages/axura-renderer-pixi": {
+      "name": "@axura/renderer-pixi",
+      "version": "1.0.0",
+      "dependencies": {
+        "@axura/schema": "workspace:*",
+        "gsap": "^3.12.5",
+        "pixi.js": "8.15.0",
+        "zustand": "4.5.7",
+      },
+      "devDependencies": {
+        "typescript": "5.9.3",
+        "vite": "5.4.21",
+        "vite-plugin-dts": "^4.5.4",
+      },
+    },
     "packages/axura-visual": {
       "name": "@axura/visual",
       "version": "1.0.0",
       "dependencies": {
+        "@axura/renderer-pixi": "workspace:*",
         "@axura/schema": "workspace:*",
         "clsx": "2.1.1",
         "gsap": "^3.12.5",
         "lucide-react": "^0.563.0",
-        "pixi.js": "8.15.0",
         "tailwind-merge": "2.6.0",
         "zustand": "4.5.7",
       },
@@ -83,6 +98,8 @@
   },
   "packages": {
     "@alloc/quick-lru": ["@alloc/quick-lru@5.2.0", "", {}, "sha512-UrcABB+4bUrFABwbluTIBErXwvbsU/V7TZWfmbgJfbkwiBuziS9gxdODUyuiecfdGQ85jglMW6juS3+z5TsKLw=="],
+
+    "@axura/renderer-pixi": ["@axura/renderer-pixi@workspace:packages/axura-renderer-pixi"],
 
     "@axura/schema": ["@axura/schema@workspace:packages/schema"],
 

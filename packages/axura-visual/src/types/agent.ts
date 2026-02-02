@@ -1,1 +1,1 @@
-export * from '@axura/schema';
+export * from '@axura/renderer-pixi';
