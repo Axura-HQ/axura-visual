@@ -12,7 +12,7 @@
     "files": true,
     "removeComments": false,
     "removeEmptyLines": false,
-    "compress": true,
+    "compress": false,
     "topFilesLength": 5,
     "showLineNumbers": false,
     "truncateBase64": false,
@@ -42,12 +42,12 @@
             "relay.config.json",
             "repomix.config.json",
             ".gitignore",
-            "tsconfig.node.json",
-            "tsconfig.node.tsbuildinfo",
-            "tsconfig.tsbuildinfo",
-            "src/components/DevTools.tsx",
-            "src/hooks/useMinimap.ts",
-            "src/components/Minimap.tsx"
+       //     "tsconfig.node.json",
+        //    "tsconfig.node.tsbuildinfo",
+        //    "tsconfig.tsbuildinfo",
+        //    "src/components/DevTools.tsx",
+        //    "src/hooks/useMinimap.ts",
+        //    "src/components/Minimap.tsx"
             
     ]
   },

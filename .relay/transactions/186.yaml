@@ -1,0 +1,308 @@
+uuid: b10738e4-8c88-4f9e-bd42-123456789012
+projectId: quackgraph-visual
+createdAt: '2026-02-02T00:51:39.659Z'
+gitCommitMsg: >-
+  chore: scaffold bun monorepo structure
+
+  - Updated root package.json with workspaces and bun scripts - Converted
+  tsconfig.json to base configuration - Initialized packages/ and apps/
+  directories
+promptSummary: >-
+  Scaffolded the monorepo structure by updating `package.json` to define
+  workspaces (`packages/*`, `apps/*`)  and configuring `tsconfig.json` as a
+  composite base. Initialized workspace directories.
+reasoning:
+  - >-
+    Step 1: Scaffolding the monorepo structure by defining the workspace root
+    configuration.
+  - >-
+    1.  **Update `package.json`**: Define `workspaces` for `packages/*` and
+    `apps/*`. Update scripts to use `bun --filter` for monorepo task management.
+    Retain dependencies for now to ease the transition of files in subsequent
+    steps.
+  - >-
+    2.  **Update `tsconfig.json`**: Convert this into a base configuration
+    (`composite: true`) that child packages will extend. Remove source-specific
+    inclusions (`include`, `paths`, `references`) as those belong in the
+    individual package configs.
+  - >-
+    3.  **Update `biome.json`**: Ensure consistent formatting/linting rules at
+    the root.
+  - >-
+    4.  **Create Directories**: Initialize `packages/` and `apps/` to establish
+    the workspace structure.
+operations:
+  - type: write
+    path: package.json
+    content: |-
+      {
+        "name": "axura-visual-monorepo",
+        "private": true,
+        "version": "0.0.0",
+        "type": "module",
+        "workspaces": [
+          "packages/*",
+          "apps/*"
+        ],
+        "scripts": {
+          "dev": "bun --filter web dev",
+          "build": "bun --filter '*' build",
+          "check": "bun --filter '*' check",
+          "lint": "biome check .",
+          "format": "biome check --write ."
+        },
+        "dependencies": {
+          "clsx": "2.1.1",
+          "gsap": "^3.12.5",
+          "lucide-react": "^0.563.0",
+          "pixi.js": "8.15.0",
+          "tailwind-merge": "2.6.0",
+          "zustand": "4.5.7"
+        },
+        "devDependencies": {
+          "@biomejs/biome": "1.9.4",
+          "@types/react": "18.3.27",
+          "@types/react-dom": "18.3.7",
+          "@types/node": "20.19.30",
+          "@vitejs/plugin-react-swc": "3.11.0",
+          "autoprefixer": "10.4.23",
+          "postcss": "8.5.6",
+          "tailwindcss": "3.4.19",
+          "typescript": "5.9.3",
+          "vite": "5.4.21",
+          "react": "18.3.1",
+          "react-dom": "18.3.1"
+        }
+      }
+    patchStrategy: replace
+  - type: write
+    path: tsconfig.json
+    content: |-
+      {
+        "compilerOptions": {
+          "target": "ES2020",
+          "useDefineForClassFields": true,
+          "lib": ["ES2020", "DOM", "DOM.Iterable"],
+          "module": "ESNext",
+          "skipLibCheck": true,
+          "moduleResolution": "bundler",
+          "allowImportingTsExtensions": true,
+          "resolveJsonModule": true,
+          "isolatedModules": true,
+          "noEmit": true,
+          "jsx": "react-jsx",
+          "strict": true,
+          "noUnusedLocals": true,
+          "noUnusedParameters": true,
+          "noFallthroughCasesInSwitch": true,
+          "composite": true,
+          "declaration": true,
+          "declarationMap": true,
+          "forceConsistentCasingInFileNames": true
+        },
+        "exclude": ["node_modules", "dist", "build"]
+      }
+    patchStrategy: replace
+  - type: write
+    path: biome.json
+    content: |-
+      {
+          "$schema": "https://biomejs.dev/schemas/1.9.4/schema.json",
+          "vcs": {
+              "enabled": false,
+              "clientKind": "git",
+              "useIgnoreFile": false
+          },
+          "files": {
+              "ignoreUnknown": false,
+              "ignore": ["dist", "build", "node_modules", ".relay", "relay.config.json", "repomix.config.json"]
+          },
+          "formatter": {
+              "enabled": false
+          },
+          "organizeImports": {
+              "enabled": false
+          },
+          "linter": {
+              "enabled": true,
+              "rules": {
+                  "recommended": false,
+                  "style": {
+                      "useImportType": "off",
+                      "useNumberNamespace": "off",
+                      "useSingleVarDeclarator": "off",
+                      "useNodejsImportProtocol": "off",
+                      "useTemplate": "off",
+                      "useSelfClosingElements": "off"
+                  },
+                  "a11y": {
+                      "useButtonType": "off",
+                      "useKeyWithClickEvents": "off",
+                      "noLabelWithoutControl": "off"
+                  },
+                  "complexity": {
+                      "useOptionalChain": "off",
+                      "noForEach": "off",
+                      "noUselessConstructor": "off"
+                  },
+                  "suspicious": {
+                      "noExplicitAny": "error",
+                      "noArrayIndexKey": "off",
+                      "noDoubleEquals": "off",
+                      "noExtraNonNullAssertion": "off"
+                  },
+                  "correctness": {
+                      "useExhaustiveDependencies": "off"
+                  }
+              }
+          }
+      }
+    patchStrategy: replace
+  - type: write
+    path: packages/.gitkeep
+    content: // Workspace directory
+    patchStrategy: replace
+  - type: write
+    path: apps/.gitkeep
+    content: // Workspace directory
+    patchStrategy: replace
+snapshot:
+  packages/.gitkeep: null
+  apps/.gitkeep: null
+  package.json: |-
+    {
+      "name": "workforce-graph-visual",
+      "version": "1.0.0",
+      "type": "module",
+      "files": ["dist"],
+      "main": "./dist/workforce-graph.umd.js",
+      "module": "./dist/workforce-graph.es.js",
+      "types": "./dist/index.d.ts",
+      "exports": {
+        ".": {
+          "import": "./dist/workforce-graph.es.js",
+          "require": "./dist/workforce-graph.umd.js"
+        }
+      },
+      "scripts": {
+        "dev": "vite",
+        "build": "tsc && vite build",
+        "preview": "vite preview",
+        "check": "bun tsc -b",
+        "lint": "bun biome check .",
+        "lint:fix": "bun biome check --write .",
+        "typecheck": "bun tsc -b --noEmit",
+        "validate": "bun tsc -b && bun biome check ."
+      },
+      "peerDependencies": {
+        "react": "18.3.1",
+        "react-dom": "18.3.1"
+      },
+      "dependencies": {
+        "clsx": "2.1.1",
+        "gsap": "^3.12.5",
+        "lucide-react": "^0.563.0",
+        "pixi.js": "8.15.0",
+        "tailwind-merge": "2.6.0",
+        "zustand": "4.5.7"
+      },
+      "devDependencies": {
+        "@biomejs/biome": "1.9.4",
+        "@types/react": "18.3.27",
+        "@types/react-dom": "18.3.7",
+        "@types/node": "20.19.30",
+        "@vitejs/plugin-react-swc": "3.11.0",
+        "autoprefixer": "10.4.23",
+        "postcss": "8.5.6",
+        "tailwindcss": "3.4.19",
+        "typescript": "5.9.3",
+        "vite": "5.4.21",
+        "react": "18.3.1",
+        "react-dom": "18.3.1"
+      }
+    }
+  biome.json: |
+    {
+        "$schema": "https://biomejs.dev/schemas/1.9.4/schema.json",
+        "vcs": {
+            "enabled": false,
+            "clientKind": "git",
+            "useIgnoreFile": false
+        },
+        "files": {
+            "ignoreUnknown": false,
+            "ignore": ["dist", "node_modules", ".relay", "relay.config.json", "repomix.config.json"]
+        },
+        "formatter": {
+            "enabled": false
+        },
+        "organizeImports": {
+            "enabled": false
+        },
+        "linter": {
+            "enabled": true,
+            "rules": {
+                "recommended": false,
+                "style": {
+                    "useImportType": "off",
+                    "useNumberNamespace": "off",
+                    "useSingleVarDeclarator": "off",
+                    "useNodejsImportProtocol": "off",
+                    "useTemplate": "off",
+                    "useSelfClosingElements": "off"
+                },
+                "a11y": {
+                    "useButtonType": "off",
+                    "useKeyWithClickEvents": "off",
+                    "noLabelWithoutControl": "off"
+                },
+                "complexity": {
+                    "useOptionalChain": "off",
+                    "noForEach": "off",
+                    "noUselessConstructor": "off"
+                },
+                "suspicious": {
+                    "noExplicitAny": "error",
+                    "noArrayIndexKey": "off",
+                    "noDoubleEquals": "off",
+                    "noExtraNonNullAssertion": "off"
+                },
+                "correctness": {
+                    "useExhaustiveDependencies": "off"
+                }
+            }
+        }
+    }
+  tsconfig.json: |-
+    {
+      "compilerOptions": {
+        "target": "ES2020",
+        "useDefineForClassFields": true,
+        "lib": ["ES2020", "DOM", "DOM.Iterable"],
+        "module": "ESNext",
+        "skipLibCheck": true,
+        "moduleResolution": "bundler",
+        "allowImportingTsExtensions": true,
+        "resolveJsonModule": true,
+        "isolatedModules": true,
+        "noEmit": true,
+        "jsx": "react-jsx",
+        "strict": true,
+        "noUnusedLocals": true,
+        "noUnusedParameters": true,
+        "noFallthroughCasesInSwitch": true,
+        "baseUrl": ".",
+        "paths": {
+          "@/*": ["src/*"]
+        }
+      },
+      "include": ["src"],
+      "references": [{ "path": "./tsconfig.node.json" }]
+    }
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 186

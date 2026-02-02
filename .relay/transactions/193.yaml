@@ -1,0 +1,101 @@
+uuid: a30d0611-3e42-4f9e-bc43-690240d02461
+projectId: quackgraph-visual
+createdAt: '2026-02-02T01:07:06.051Z'
+gitCommitMsg: >-
+  fix(web): remove tsconfig references to fix TS6305 error
+
+  - Removed project references in apps/web/tsconfig.json - Relies on path
+  mapping to source for type resolution, bypassing strict declaration output
+  checks
+promptSummary: >-
+  Removed project references from `apps/web/tsconfig.json` to resolve `TS6305`.
+  This forces TypeScript to rely solely on the path alias to `@axura/visual`
+  source, avoiding conflicts with unbuilt declaration files during the build
+  process.
+reasoning:
+  - >-
+    The `TS6305` error indicates that TypeScript's composite build is confused.
+    `apps/web` expects declarations (`index.d.ts`) to be available in
+    `packages/axura-visual/dist` (because of `package.json` config or `tsconfig`
+    setup), but it seems `tsc -b` hasn't generated them or they aren't where
+    expected when `apps/web` tries to compile, despite the alias pointing to
+    source.
+  - 'The issue stems from mixing strategies:'
+  - >-
+    1.  **Project References (`references`)**: Tells `tsc` to look for compiled
+    outputs (`.d.ts`) in the referenced project.
+  - >-
+    2.  **Path Mapping (`paths`)**: Tells `tsc` to resolve the import to the
+    *source file* (`src/index.ts`).
+  - >-
+    When both are used, `tsc` behavior can be strict about output files existing
+    if `composite` is true.
+  - >-
+    To fix this for a seamless "build-from-source" dev experience (which is what
+    we want with the path alias):
+  - >-
+    1.  **Remove `references` from `apps/web/tsconfig.json`**: This stops `tsc`
+    from demanding that the upstream project be fully built (declarations
+    generated) before checking the consumer. Since we mapped the path to source,
+    we want `tsc` to compile the library source as part of the app check.
+  - >-
+    2.  **Ensure `tsconfig.json` in `apps/web` includes the library source**: If
+    we alias to a file outside `rootDir`, we sometimes need to include it or
+    ensure `tsc` can see it. But usually, `paths` + `baseUrl` is enough if
+    resolution works.
+  - >-
+    Let's modify `apps/web/tsconfig.json` to decouple the strict build
+    dependency for type checking, relying purely on source resolution.
+  - >-
+    Wait, removing `references` breaks the "build order" guarantee of `tsc -b`,
+    but since we are using `bun --filter '*' build`, we are running tasks in
+    parallel or via Bun's orchestration. The error `TS6305` specifically
+    complains about the *output file* not being built from the source. This
+    happens because the root `tsconfig` or the package `tsconfig` likely
+    declares `outDir` and `composite: true`.
+  - >-
+    Actually, a cleaner fix for monorepo "dev" mode vs "build" mode is often
+    just to ensure `tsconfig` paths are set correctly in the *root* or widely
+    applied, but here we just want `axura-web` to compile.
+  - >-
+    Let's try removing the `references` block in `apps/web/tsconfig.json` as
+    proposed.
+operations:
+  - type: write
+    path: apps/web/tsconfig.json
+    content: |-
+      {
+        "extends": "../../tsconfig.json",
+        "compilerOptions": {
+          "baseUrl": ".",
+          "paths": {
+            "@/*": ["src/*"],
+            "@axura/visual": ["../../packages/axura-visual/src/index.ts"]
+          }
+        },
+        "include": ["src"]
+      }
+    patchStrategy: replace
+snapshot:
+  apps/web/tsconfig.json: |-
+    {
+      "extends": "../../tsconfig.json",
+      "compilerOptions": {
+        "baseUrl": ".",
+        "paths": {
+          "@/*": ["src/*"],
+          "@axura/visual": ["../../packages/axura-visual/src/index.ts"]
+        }
+      },
+      "include": ["src"],
+      "references": [
+        { "path": "../../packages/axura-visual" }
+      ]
+    }
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 193

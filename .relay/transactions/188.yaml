@@ -1,0 +1,495 @@
+uuid: 9b2d8e1f-7c6a-4a8b-9e0c-1d2e3f4a5b6c
+projectId: quackgraph-visual
+createdAt: '2026-02-02T00:56:16.364Z'
+gitCommitMsg: >-
+  feat: setup web consumer app and cleanup root
+
+  - Initialized apps/web with package.json and vite config - Migrated
+  src/main.tsx, index.css, and index.html to apps/web - Updated web app to
+  consume @axura/visual package - Removed obsolete root config files (tailwind,
+  vite, etc.)
+promptSummary: >-
+  Configured `apps/web` as the consumer application. Moved main entry, CSS, and
+  HTML to `apps/web`. Updated data generation to import types from
+  `@axura/visual`. Updated entry point to use `AxuraGraph` from the package.
+  Cleaned up residual root configuration files.
+reasoning:
+  - 'Step 1: Set up the consumer app `apps/web`.'
+  - 'Step 2: Move and update source files for the consumer app.'
+  - 'Step 3: Update `apps/web/src/data.ts` to import types from the package.'
+  - >-
+    Step 4: Update `apps/web/src/main.tsx` to use the package component and
+    local data.
+  - 'Step 5: Clean up old root files.'
+operations:
+  - type: write
+    path: apps/web/package.json
+    content: |-
+      {
+        "name": "axura-web",
+        "private": true,
+        "version": "0.0.0",
+        "type": "module",
+        "scripts": {
+          "dev": "vite",
+          "build": "tsc && vite build",
+          "lint": "biome check .",
+          "preview": "vite preview"
+        },
+        "dependencies": {
+          "@axura/visual": "workspace:*",
+          "react": "^18.3.1",
+          "react-dom": "^18.3.1"
+        },
+        "devDependencies": {
+          "@types/react": "^18.3.3",
+          "@types/react-dom": "^18.3.0",
+          "@vitejs/plugin-react-swc": "^3.5.0",
+          "autoprefixer": "^10.4.19",
+          "postcss": "^8.4.38",
+          "tailwindcss": "^3.4.4",
+          "typescript": "^5.2.2",
+          "vite": "^5.3.1"
+        }
+      }
+    patchStrategy: replace
+  - type: write
+    path: apps/web/vite.config.ts
+    content: |-
+      import { defineConfig } from 'vite';
+      import react from '@vitejs/plugin-react-swc';
+      import path from 'path';
+
+      export default defineConfig({
+        plugins: [react()],
+        resolve: {
+          alias: {
+            '@': path.resolve(__dirname, './src'),
+          },
+        },
+        server: {
+          port: 3000
+        }
+      });
+    patchStrategy: replace
+  - type: write
+    path: apps/web/tailwind.config.js
+    content: |-
+      /** @type {import('tailwindcss').Config} */
+      export default {
+        content: [
+          "./index.html",
+          "./src/**/*.{js,ts,jsx,tsx}",
+          "../../packages/axura-visual/src/**/*.{js,ts,jsx,tsx}" // Scan package source for classes
+        ],
+        theme: {
+          extend: {
+            fontFamily: {
+              mono: ['SF Mono', 'Fira Code', 'Consolas', 'monospace'],
+            },
+            colors: {
+              graph: {
+                bg: '#0a0c0f',
+                panel: 'rgba(15, 18, 23, 0.9)',
+                teal: '#38bdba',
+                amber: '#f59e42',
+                text: '#e8f4f3',
+                muted: '#6b7280'
+              }
+            }
+          },
+        },
+        plugins: [],
+      }
+    patchStrategy: replace
+  - type: rename
+    from: postcss.config.js
+    to: apps/web/postcss.config.js
+  - type: rename
+    from: src/main.tsx
+    to: apps/web/src/main.tsx
+  - type: rename
+    from: src/index.css
+    to: apps/web/src/index.css
+  - type: rename
+    from: src/utils/mockData.ts
+    to: apps/web/src/data.ts
+  - type: rename
+    from: index.html
+    to: apps/web/index.html
+  - type: write
+    path: apps/web/src/data.ts
+    content: |-
+      import { GraphData, NodeData, EdgeData, GroupData } from '@axura/visual';
+
+      const COLORS = {
+        project: 0x38bdba,
+        task: 0xf59e42,
+        person: 0xa78bfa,
+        milestone: 0x34d399,
+        blocker: 0xef4444
+      };
+
+      export const generateGraphData = (): GraphData => {
+          const nodes: NodeData[] = [];
+          const edges: EdgeData[] = [];
+          const groups: GroupData[] = [];
+          const types = ['project', 'task', 'person', 'milestone', 'blocker'] as const;
+          const statuses = ['active', 'pending', 'completed', 'blocked'] as const;
+          const names = [
+              'API Integration', 'UI Redesign', 'Database Migration', 'Auth System',
+              'Sarah Chen', 'Mike Ross', 'Alex Kim', 'Jordan Lee', 'Casey Brown',
+              'Sprint Review', 'Launch v2.0', 'Q4 Goals', 'Security Audit',
+              'Performance Fix', 'Bug Triage', 'Code Review', 'Deploy Pipeline'
+          ];
+          
+          const groupDefinitions = [
+              { id: 'g1', name: 'Core Platform', color: COLORS.project, x: 0, y: 0 },
+              { id: 'g2', name: 'Mobile App', color: COLORS.person, x: 800, y: -400 },
+              { id: 'g3', name: 'Analytics', color: COLORS.task, x: -600, y: 400 },
+              { id: 'g4', name: 'Security', color: COLORS.blocker, x: 400, y: 600 },
+              { id: 'g5', name: 'Design Sys', color: COLORS.milestone, x: -800, y: -300 }
+          ];
+          
+          groups.push(...groupDefinitions.map(({id, name, color}) => ({ id, name, color })));
+          
+          for (let i = 0; i < 80; i++) {
+              const groupIndex = Math.floor(Math.random() * groupDefinitions.length);
+              const group = groupDefinitions[groupIndex];
+              
+              const angle = Math.random() * Math.PI * 2;
+              const dist = Math.random() * 300 + 50;
+              
+              nodes.push({
+                  id: `n-${i}`,
+                  x: group.x + Math.cos(angle) * dist,
+                  y: group.y + Math.sin(angle) * dist,
+                  type: types[Math.floor(Math.random() * types.length)],
+                  status: statuses[Math.floor(Math.random() * statuses.length)],
+                  name: names[Math.floor(Math.random() * names.length)],
+                  priority: Math.floor(Math.random() * 5) + 1,
+                  progress: Math.floor(Math.random() * 100),
+                  assignees: Math.floor(Math.random() * 4) + 1,
+                  heat: Math.random(),
+                  groupId: group.id
+              });
+          }
+          
+          for (let i = 0; i < nodes.length; i++) {
+              const numConnections = Math.floor(Math.random() * 3) + 1;
+              for (let j = 0; j < numConnections; j++) {
+                  const target = Math.floor(Math.random() * nodes.length);
+                  if (target !== i) {
+                      edges.push({
+                          source: i,
+                          target: target,
+                          strength: Math.random() * 0.5 + 0.5
+                      });
+                  }
+              }
+          }
+          
+          return { nodes, edges, groups };
+      };
+    patchStrategy: replace
+  - type: write
+    path: apps/web/src/main.tsx
+    content: |-
+      import React from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { AxuraGraph } from '@axura/visual';
+      import { generateGraphData } from './data';
+      import './index.css';
+
+      const data = generateGraphData();
+
+      const root = createRoot(document.getElementById('root')!);
+      root.render(
+        <React.StrictMode>
+          <AxuraGraph data={data} />
+        </React.StrictMode>,
+      );
+    patchStrategy: replace
+  - type: delete
+    path: src/index.ts
+  - type: delete
+    path: tailwind.config.js
+  - type: delete
+    path: vite.config.d.ts
+  - type: delete
+    path: vite.config.ts
+  - type: delete
+    path: tsconfig.node.json
+snapshot:
+  apps/web/package.json: null
+  apps/web/vite.config.ts: null
+  apps/web/tailwind.config.js: null
+  apps/web/postcss.config.js: null
+  apps/web/src/main.tsx: null
+  apps/web/src/index.css: null
+  apps/web/src/data.ts: null
+  apps/web/index.html: null
+  postcss.config.js: |-
+    export default {
+      plugins: {
+        tailwindcss: {},
+        autoprefixer: {},
+      },
+    }
+  src/main.tsx: |-
+    import React from 'react';
+    import { createRoot } from 'react-dom/client';
+    import { WorkforceGraph } from './components/WorkforceGraph';
+    import { generateGraphData } from './utils/mockData';
+    import './index.css';
+
+    const data = generateGraphData();
+
+    const root = createRoot(document.getElementById('root')!);
+    root.render(
+      <React.StrictMode>
+        <WorkforceGraph data={data} />
+      </React.StrictMode>,
+    );
+  src/index.css: |-
+    @tailwind base;
+    @tailwind components;
+    @tailwind utilities;
+
+    html, body, #root {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background-color: #0a0c0f;
+    }
+
+    canvas {
+      display: block;
+    }
+
+    .blinders-vignette {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 30; /* Above canvas/overlay (0-10), below UI (40-50) */
+      opacity: 0;
+      transition: opacity 0.4s ease-out;
+      /* Stronger black gradient for clear visibility */
+      background: radial-gradient(
+          circle at var(--focus-x, 50%) var(--focus-y, 50%),
+          transparent 150px,
+          rgba(0, 0, 0, 0.6) 300px,
+          rgba(5, 5, 10, 0.98) 100%
+      );
+      will-change: background-position; /* Optimize repaint */
+    }
+
+    .blinders-vignette.active {
+      opacity: 1;
+    }
+
+    /* Custom Scrollbar for Search Dropdown */
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 3px;
+    }
+
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.2);
+    }
+
+    @keyframes slideDown {
+      from { opacity: 0; transform: translateY(-10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .animate-slide-down {
+      animation: slideDown 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes slideRight {
+      from { opacity: 0; transform: translateX(-10px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+
+    .animate-slide-right {
+      animation: slideRight 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+  src/utils/mockData.ts: |-
+    import { GraphData, NodeData, EdgeData, GroupData } from '../types';
+    import { COLORS } from './constants';
+
+    export const generateGraphData = (): GraphData => {
+        const nodes: NodeData[] = [];
+        const edges: EdgeData[] = [];
+        const groups: GroupData[] = [];
+        const types = ['project', 'task', 'person', 'milestone', 'blocker'] as const;
+        const statuses = ['active', 'pending', 'completed', 'blocked'] as const;
+        const names = [
+            'API Integration', 'UI Redesign', 'Database Migration', 'Auth System',
+            'Sarah Chen', 'Mike Ross', 'Alex Kim', 'Jordan Lee', 'Casey Brown',
+            'Sprint Review', 'Launch v2.0', 'Q4 Goals', 'Security Audit',
+            'Performance Fix', 'Bug Triage', 'Code Review', 'Deploy Pipeline'
+        ];
+        
+        const groupDefinitions = [
+            { id: 'g1', name: 'Core Platform', color: COLORS.project, x: 0, y: 0 },
+            { id: 'g2', name: 'Mobile App', color: COLORS.person, x: 800, y: -400 },
+            { id: 'g3', name: 'Analytics', color: COLORS.task, x: -600, y: 400 },
+            { id: 'g4', name: 'Security', color: COLORS.blocker, x: 400, y: 600 },
+            { id: 'g5', name: 'Design Sys', color: COLORS.milestone, x: -800, y: -300 }
+        ];
+        
+        groups.push(...groupDefinitions.map(({id, name, color}) => ({ id, name, color })));
+        
+        for (let i = 0; i < 80; i++) {
+            const groupIndex = Math.floor(Math.random() * groupDefinitions.length);
+            const group = groupDefinitions[groupIndex];
+            
+            const angle = Math.random() * Math.PI * 2;
+            const dist = Math.random() * 300 + 50;
+            
+            nodes.push({
+                id: `n-${i}`,
+                x: group.x + Math.cos(angle) * dist,
+                y: group.y + Math.sin(angle) * dist,
+                type: types[Math.floor(Math.random() * types.length)],
+                status: statuses[Math.floor(Math.random() * statuses.length)],
+                name: names[Math.floor(Math.random() * names.length)],
+                priority: Math.floor(Math.random() * 5) + 1,
+                progress: Math.floor(Math.random() * 100),
+                assignees: Math.floor(Math.random() * 4) + 1,
+                heat: Math.random(),
+                groupId: group.id
+            });
+        }
+        
+        for (let i = 0; i < nodes.length; i++) {
+            const numConnections = Math.floor(Math.random() * 3) + 1;
+            for (let j = 0; j < numConnections; j++) {
+                const target = Math.floor(Math.random() * nodes.length);
+                if (target !== i) {
+                    edges.push({
+                        source: i,
+                        target: target,
+                        strength: Math.random() * 0.5 + 0.5
+                    });
+                }
+            }
+        }
+        
+        return { nodes, edges, groups };
+    };
+  index.html: |-
+    <!DOCTYPE html>
+    <html lang="en">
+      <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Workforce Graph Dev</title>
+      </head>
+      <body>
+        <div id="root"></div>
+        <script type="module" src="/src/main.tsx"></script>
+      </body>
+    </html>
+  tailwind.config.js: |-
+    /** @type {import('tailwindcss').Config} */
+    export default {
+      content: [
+        "./index.html",
+        "./src/**/*.{js,ts,jsx,tsx}",
+      ],
+      theme: {
+        extend: {
+          fontFamily: {
+            mono: ['SF Mono', 'Fira Code', 'Consolas', 'monospace'],
+          },
+          colors: {
+            graph: {
+              bg: '#0a0c0f',
+              panel: 'rgba(15, 18, 23, 0.9)',
+              teal: '#38bdba',
+              amber: '#f59e42',
+              text: '#e8f4f3',
+              muted: '#6b7280'
+            }
+          }
+        },
+      },
+      plugins: [],
+    }
+  vite.config.ts: |-
+    import { defineConfig } from 'vite';
+    import react from '@vitejs/plugin-react-swc';
+    import path from 'path';
+
+    export default defineConfig({
+      plugins: [react()],
+      resolve: {
+        alias: {
+          '@': path.resolve(__dirname, './src'),
+        },
+      },
+      build: {
+        lib: {
+          entry: path.resolve(__dirname, 'src/index.ts'),
+          name: 'WorkforceGraph',
+          fileName: (format) => `workforce-graph.${format}.js`
+        },
+        rollupOptions: {
+          external: ['react', 'react-dom'],
+          output: {
+            globals: {
+              react: 'React',
+              'react-dom': 'ReactDOM'
+            }
+          }
+        }
+      }
+    });
+  tsconfig.node.json: |-
+    {
+      "compilerOptions": {
+        "composite": true,
+        "skipLibCheck": true,
+        "module": "ESNext",
+        "moduleResolution": "bundler",
+        "allowSyntheticDefaultImports": true
+      },
+      "include": ["vite.config.ts"]
+    }
+  src/index.ts: |-
+    export { WorkforceGraph } from './components/WorkforceGraph';
+    export { ZoomControls } from './components/ZoomControls';
+    export { GraphCard } from './components/GraphCard';
+    export { MiniCard } from './components/MiniCard';
+    export { Minimap } from './components/Minimap';
+    export { GraphControls } from './components/GraphControls';
+    export { DevTools } from './components/DevTools';
+    export { useGraphStore } from './store/graphStore';
+    export * from './types';
+  vite.config.d.ts: |
+    declare const _default: import("vite").UserConfig;
+    export default _default;
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 188

@@ -1,7 +1,6 @@
 import React from 'react';
 import { Layers, Eye, EyeOff, ChevronUp, ChevronDown, GripVertical, X } from 'lucide-react';
 import { useGraphStore } from '../../store/graphStore';
-import { LayerType } from '../../types';
 
 interface LayerPanelProps {
     isOpen: boolean;

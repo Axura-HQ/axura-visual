@@ -1,6 +1,6 @@
 import * as PIXI from 'pixi.js';
 import { AgentData } from '../../../types/agent';
-import { NodeData, ParallaxConfig } from '../../../types';
+import { NodeData } from '../../../types';
 import { ParallaxSystem } from '../ParallaxSystem';
 
 export interface AgentRendererConfig {

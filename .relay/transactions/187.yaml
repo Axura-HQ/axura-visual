@@ -1,0 +1,905 @@
+uuid: 443a50d2-b43e-48a5-9273-0305886477e5
+projectId: quackgraph-visual
+createdAt: '2026-02-02T00:53:07.732Z'
+gitCommitMsg: >-
+  refactor: extract core visual engine to @axura/visual package
+
+  - Moved engine, store, components, types, and utils to
+  packages/axura-visual/src - Renamed WorkforceGraph to AxuraGraph - Initialized
+  package configuration for @axura/visual - Created package entry point
+  exporting AxuraGraph
+promptSummary: >-
+  Extracted the `@axura/visual` package by moving core logic, store, components,
+  and types to `packages/axura-visual`. Renamed `WorkforceGraph.tsx` to
+  `AxuraGraph.tsx` and updated it. Created package configuration files
+  (`package.json`, `vite.config.ts`, `tsconfig.json`) and the entry point
+  `index.ts`.
+reasoning:
+  - 'Step 1: Create the package configuration files for `@axura/visual`.'
+  - 'Step 2: Move core logic and components to `packages/axura-visual/src`.'
+  - 'Step 3: Update `AxuraGraph.tsx` to reflect the name change.'
+  - 'Step 4: Create the package entry point `index.ts`.'
+operations:
+  - type: write
+    path: packages/axura-visual/package.json
+    content: |-
+      {
+        "name": "@axura/visual",
+        "version": "1.0.0",
+        "type": "module",
+        "main": "./dist/axura-visual.umd.js",
+        "module": "./dist/axura-visual.es.js",
+        "types": "./dist/index.d.ts",
+        "exports": {
+          ".": {
+            "import": "./dist/axura-visual.es.js",
+            "require": "./dist/axura-visual.umd.js"
+          }
+        },
+        "files": [
+          "dist"
+        ],
+        "scripts": {
+          "dev": "vite",
+          "build": "tsc && vite build",
+          "check": "tsc --noEmit"
+        },
+        "peerDependencies": {
+          "react": ">=18.0.0",
+          "react-dom": ">=18.0.0"
+        },
+        "dependencies": {
+          "clsx": "2.1.1",
+          "gsap": "^3.12.5",
+          "lucide-react": "^0.563.0",
+          "pixi.js": "8.15.0",
+          "tailwind-merge": "2.6.0",
+          "zustand": "4.5.7"
+        },
+        "devDependencies": {
+          "@types/react": "18.3.27",
+          "@types/react-dom": "18.3.7",
+          "typescript": "5.9.3",
+          "vite": "5.4.21",
+          "@vitejs/plugin-react-swc": "3.11.0",
+          "tailwindcss": "3.4.19",
+          "autoprefixer": "10.4.23"
+        }
+      }
+    patchStrategy: replace
+  - type: write
+    path: packages/axura-visual/vite.config.ts
+    content: |-
+      import { defineConfig } from 'vite';
+      import react from '@vitejs/plugin-react-swc';
+      import path from 'path';
+
+      export default defineConfig({
+        plugins: [react()],
+        build: {
+          lib: {
+            entry: path.resolve(__dirname, 'src/index.ts'),
+            name: 'AxuraVisual',
+            fileName: (format) => `axura-visual.${format}.js`
+          },
+          rollupOptions: {
+            external: ['react', 'react-dom'],
+            output: {
+              globals: {
+                react: 'React',
+                'react-dom': 'ReactDOM'
+              }
+            }
+          }
+        }
+      });
+    patchStrategy: replace
+  - type: write
+    path: packages/axura-visual/tsconfig.json
+    content: |-
+      {
+        "extends": "../../tsconfig.json",
+        "compilerOptions": {
+          "baseUrl": ".",
+          "paths": {
+            "@/*": ["src/*"]
+          },
+          "outDir": "./dist"
+        },
+        "include": ["src"]
+      }
+    patchStrategy: replace
+  - type: rename
+    from: src/engine
+    to: packages/axura-visual/src/engine
+  - type: rename
+    from: src/store
+    to: packages/axura-visual/src/store
+  - type: rename
+    from: src/components
+    to: packages/axura-visual/src/components
+  - type: rename
+    from: src/hooks
+    to: packages/axura-visual/src/hooks
+  - type: rename
+    from: src/utils/constants.ts
+    to: packages/axura-visual/src/utils/constants.ts
+  - type: rename
+    from: src/utils/helpers.ts
+    to: packages/axura-visual/src/utils/helpers.ts
+  - type: rename
+    from: src/types.ts
+    to: packages/axura-visual/src/types/index.ts
+  - type: rename
+    from: src/types
+    to: packages/axura-visual/src/types
+  - type: rename
+    from: packages/axura-visual/src/components/WorkforceGraph.tsx
+    to: packages/axura-visual/src/components/AxuraGraph.tsx
+  - type: write
+    path: packages/axura-visual/src/components/AxuraGraph.tsx
+    content: >-
+      import React, { useEffect, useRef, useCallback } from 'react';
+
+      import { GraphEngine } from '../engine/GraphEngine';
+
+      import { ZoomControls } from './ZoomControls';
+
+      import { GraphControls } from './GraphControls';
+
+      import { DevTools } from './DevTools';
+
+      import { GraphData } from '../types';
+
+      import { Minimap } from './Minimap';
+
+      import { useGraphStore } from '../store/graphStore';
+
+      import { GraphOverlay } from './GraphOverlay';
+
+      import { SearchBar } from './SearchBar';
+
+
+      export interface AxuraGraphProps {
+          data: GraphData;
+          className?: string;
+          showUI?: boolean;
+      }
+
+
+      export const AxuraGraph: React.FC<AxuraGraphProps> = ({ data, className,
+      showUI = true }) => {
+          const containerRef = useRef<HTMLDivElement>(null);
+          const engineRef = useRef<GraphEngine | null>(null);
+          const overlayRef = useRef<HTMLDivElement>(null);
+          const vignetteRef = useRef<HTMLDivElement>(null);
+          const nodeRefsMap = useRef<Map<string | number, { mini: HTMLDivElement | null, full: HTMLDivElement | null }>>(new Map());
+
+          const [visibleNodes, setVisibleNodes] = React.useState<typeof data.nodes>([]);
+          const lastFilterTime = useRef(0);
+          const prevVisibleIds = useRef<string>('');
+
+          const setEngine = useGraphStore(state => state.setEngine);
+          const setData = useGraphStore(state => state.setData);
+
+          // Reactive State for Vignette Stability
+          // We subscribe here so the component reacts immediately to UI changes
+          const isTunnelVisionEnabled = useGraphStore(state => state.isTunnelVisionEnabled);
+          const selectedNodeId = useGraphStore(state => state.selectedNodeId);
+
+          useEffect(() => {
+              setData(data);
+          }, [data, setData]);
+
+          // Engine reference is managed via store subscription
+          // Filter syncing is now managed internally by the GraphEngine via store subscription
+
+          useEffect(() => {
+              if (!containerRef.current) return;
+
+              const engine = new GraphEngine(containerRef.current);
+              engine.init(data);
+              engine.setGroupingEnabled(useGraphStore.getState().isGroupingEnabled);
+              engineRef.current = engine;
+              setEngine(engine);
+
+              engine.onTick = () => {
+                  if (!overlayRef.current) return;
+                  const level = engine.getCurrentZoomLevelDef();
+                  const detail = level.detail;
+                  const renderMode = useGraphStore.getState().renderMode;
+
+                  // Viewport Culling for React Components
+                  // We only calculate this if we are in React mode and at a zoom level where cards are visible
+                  const showMini = detail === 4;
+                  const showFull = detail === 5;
+                  const shouldRenderOverlay = renderMode === 'react' && (showMini || showFull);
+
+                  const currentNodes = engine.graphData.nodes;
+
+                  if (shouldRenderOverlay) {
+                      const now = Date.now();
+                      // Throttle the bounding box calculation and state update
+                      if (now - lastFilterTime.current > 100) {
+                          lastFilterTime.current = now;
+
+                          const t = engine.getWorldTransform();
+                          const screenW = containerRef.current?.clientWidth || window.innerWidth;
+                          const screenH = containerRef.current?.clientHeight || window.innerHeight;
+
+                          // Add padding to prevent pop-in during panning (in world units)
+                          const padding = 600;
+                          const worldLeft = (-t.x - padding) / t.scale;
+                          const worldTop = (-t.y - padding) / t.scale;
+                          const worldRight = (screenW - t.x + padding) / t.scale;
+                          const worldBottom = (screenH - t.y + padding) / t.scale;
+
+                          const nextVisibleNodes = currentNodes.filter(n =>
+                              !n._isHidden &&
+                              n.x >= worldLeft && n.x <= worldRight &&
+                              n.y >= worldTop && n.y <= worldBottom
+                          );
+
+                          // Sort to ensure stable key generation if needed, but ID string check is enough
+                          const ids = nextVisibleNodes.map(n => n.id).sort().join(',');
+                          if (ids !== prevVisibleIds.current) {
+                              prevVisibleIds.current = ids;
+                              setVisibleNodes(nextVisibleNodes);
+                          }
+                      }
+                  } else {
+                      // If overlay is hidden or using Pixi render mode, clear React nodes to save memory
+                      if (prevVisibleIds.current !== '') {
+                          prevVisibleIds.current = '';
+                          setVisibleNodes([]);
+                      }
+                  }
+
+                  // If Pixi mode is active, hide the entire overlay layer
+                  if (renderMode === 'pixi') {
+                      overlayRef.current.style.display = 'none';
+                      return;
+                  }
+                  overlayRef.current.style.display = 'block';
+
+                  overlayRef.current.style.opacity = (showMini || showFull) ? '1' : '0';
+
+                  // Direct DOM manipulation for performance
+                  const mini = overlayRef.current.querySelector('#mini-overlay') as HTMLElement;
+                  const full = overlayRef.current.querySelector('#full-overlay') as HTMLElement;
+                  if (mini) mini.style.display = showMini ? 'block' : 'none';
+                  if (full) full.style.display = showFull ? 'block' : 'none';
+
+                  const t = engine.getWorldTransform();
+                  overlayRef.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
+
+                  // Access state directly for performance in tick loop
+                  const tickState = useGraphStore.getState();
+                  const isTunnel = tickState.isTunnelVisionEnabled;
+                  const selectedId = tickState.selectedNodeId;
+                  // Get current scales from state to apply during animation loop
+                  const { mini: miniScale, full: fullScale } = tickState.cardScale;
+
+                  if (vignetteRef.current) {
+                      if (isTunnel && selectedId) {
+                          // The active class is now managed by useEffect, but we still update position here
+                          const selectedNode = currentNodes.find(n => n.id === selectedId);
+                          if (selectedNode) {
+                              const screenX = selectedNode.x * t.scale + t.x;
+                              const screenY = selectedNode.y * t.scale + t.y;
+                              vignetteRef.current.style.setProperty('--focus-x', `${screenX}px`);
+                              vignetteRef.current.style.setProperty('--focus-y', `${screenY}px`);
+                          }
+                      }
+                  }
+
+                  // Sync positions for visible nodes
+                  currentNodes.forEach((node, index) => {
+                      const refs = nodeRefsMap.current.get(node.id);
+                      if (refs && (refs.mini || refs.full)) {
+                          // Calculate parallax offset for 3D effect
+                          const parallaxOffset = engine.renderSystem.calculateParallaxOffset(node, engine.cameraSystem);
+                          const parallaxScale = engine.renderSystem.calculateParallaxScale(node);
+
+                          // Base position with parallax offset
+                          const baseX = node.x + parallaxOffset.x;
+                          const baseY = node.y + parallaxOffset.y;
+                          const baseTransform = `translate(${baseX}px, ${baseY}px)`;
+
+                          let opacity = '0.15';
+                          // Base visibility logic: Highlight connected nodes, dim others
+                          const isFocused = engine.isNodeFocusedByIndex(index);
+                          opacity = isFocused ? '1' : '0.2'; // Slightly brighter dim to allow vignette to do the work
+
+                          if (refs.mini) {
+                              refs.mini.style.transform = `${baseTransform} scale(${miniScale * parallaxScale})`;
+                              refs.mini.style.opacity = opacity;
+                          }
+                          if (refs.full) {
+                              refs.full.style.transform = `${baseTransform} scale(${fullScale * parallaxScale})`;
+                              refs.full.style.opacity = opacity;
+                          }
+                      }
+                  });
+              };
+
+              const hint = document.getElementById('focus-hint');
+              if (hint) {
+                  hint.style.opacity = '1';
+                  setTimeout(() => { if (hint) hint.style.opacity = '0'; }, 3000);
+              }
+
+              return () => {
+                  engine.onTick = null;
+                  setEngine(null);
+                  engine.destroy();
+                  engineRef.current = null;
+              };
+          }, []);
+
+          // Dedicated Effect for Vignette State Stability
+          // This ensures that even if the engine tick is busy or delayed, the UI state is respected immediately.
+          // Vignette is temporarily deactivated during bounds tracking (when viewing focused node + connections)
+          useEffect(() => {
+              if (!vignetteRef.current || !engineRef.current) return;
+
+              const isBoundsTracking = engineRef.current.cameraSystem.isBoundsTrackingActive();
+
+              // Deactivate vignette if bounds tracking is active, otherwise respect tunnel vision state
+              if (isBoundsTracking) {
+                  vignetteRef.current.classList.remove('active');
+              } else if (isTunnelVisionEnabled && selectedNodeId) {
+                  vignetteRef.current.classList.add('active');
+              } else {
+                  vignetteRef.current.classList.remove('active');
+              }
+          }, [isTunnelVisionEnabled, selectedNodeId]);
+
+          // Poll for bounds tracking state changes (since it's not in store)
+          useEffect(() => {
+              if (!vignetteRef.current || !engineRef.current) return;
+
+              const checkBoundsTracking = () => {
+                  if (!vignetteRef.current || !engineRef.current) return;
+
+                  const isBoundsTracking = engineRef.current.cameraSystem.isBoundsTrackingActive();
+
+                  // Update vignette state based on bounds tracking
+                  if (isBoundsTracking) {
+                      vignetteRef.current.classList.remove('active');
+                  } else if (isTunnelVisionEnabled && selectedNodeId) {
+                      vignetteRef.current.classList.add('active');
+                  } else {
+                      vignetteRef.current.classList.remove('active');
+                  }
+              };
+
+              // Check periodically for bounds tracking state
+              const interval = setInterval(checkBoundsTracking, 100);
+
+              return () => clearInterval(interval);
+          }, [isTunnelVisionEnabled, selectedNodeId]);
+
+          const setNodeRef = useCallback((id: string | number, type: 'mini' | 'full', el: HTMLDivElement | null) => {
+              const existing = nodeRefsMap.current.get(id) || { mini: null, full: null };
+              if (type === 'mini') existing.mini = el;
+              else existing.full = el;
+
+              if (!existing.mini && !existing.full) {
+                  nodeRefsMap.current.delete(id);
+              } else {
+                  nodeRefsMap.current.set(id, existing);
+              }
+          }, []);
+
+          return (
+              <div className="relative w-full h-full bg-graph-bg overflow-hidden font-mono touch-none">
+                  <div ref={containerRef} className={`w-full h-full absolute inset-0 ${className || ''}`} />
+
+                  <GraphOverlay
+                      ref={overlayRef}
+                      nodes={visibleNodes}
+                      setNodeRef={setNodeRef}
+                  />
+
+                  <div
+                      ref={vignetteRef}
+                      className="blinders-vignette"
+                      style={{
+                          '--focus-x': '50%',
+                          '--focus-y': '50%'
+                      } as React.CSSProperties}
+                  />
+
+                  {showUI && (
+                      <>
+                          {/* Search Bar - Top Left (Desktop) / Top Center (Mobile) */}
+                          <SearchBar />
+
+                          {/* Main Dock and Panels (Highest Priority) */}
+                          <GraphControls />
+                          
+                          {/* Navigation Layer (Fade out when panels open on mobile) */}
+                          <ZoomControls />
+
+                          <div className="fixed top-0 right-0 p-4 z-50 pointer-events-auto">
+                              <DevTools />
+                          </div>
+
+                          {/* Minimap Wrapper */}
+                          <div className="fixed z-[100] top-6 right-6 pointer-events-auto">
+                              <Minimap />
+                          </div>
+                      </>
+                  )}
+              </div>
+          );
+      };
+    patchStrategy: replace
+  - type: write
+    path: packages/axura-visual/src/index.ts
+    content: |-
+      export { AxuraGraph } from './components/AxuraGraph';
+      export { ZoomControls } from './components/ZoomControls';
+      export { GraphCard } from './components/GraphCard';
+      export { MiniCard } from './components/MiniCard';
+      export { Minimap } from './components/Minimap';
+      export { GraphControls } from './components/GraphControls';
+      export { DevTools } from './components/DevTools';
+      export { useGraphStore } from './store/graphStore';
+      export * from './types';
+    patchStrategy: replace
+snapshot:
+  packages/axura-visual/package.json: null
+  packages/axura-visual/vite.config.ts: null
+  packages/axura-visual/tsconfig.json: null
+  src/engine: null
+  packages/axura-visual/src/engine: null
+  src/store: null
+  packages/axura-visual/src/store: null
+  src/components: null
+  packages/axura-visual/src/components: null
+  src/hooks: null
+  packages/axura-visual/src/hooks: null
+  packages/axura-visual/src/utils/constants.ts: null
+  packages/axura-visual/src/utils/helpers.ts: null
+  packages/axura-visual/src/types/index.ts: null
+  src/types: null
+  packages/axura-visual/src/types: null
+  packages/axura-visual/src/components/WorkforceGraph.tsx: null
+  packages/axura-visual/src/components/AxuraGraph.tsx: null
+  packages/axura-visual/src/index.ts: null
+  src/utils/constants.ts: >-
+    export const COLORS = {
+      bg: 0x0a0c0f,
+      bgLight: 0x1e293b,
+      
+      // Node type colors
+      project: 0x38bdba,    // Teal
+      task: 0xf59e42,       // Amber
+      person: 0xa78bfa,     // Purple
+      milestone: 0x34d399,  // Green
+      blocker: 0xef4444,    // Red
+      
+      // UI colors
+      edge: 0x2a3441,
+      edgeActive: 0x38bdba,
+      guide: 0xffffff,
+      text: 0xe8f4f3,
+      textMuted: 0x6b7280,
+      
+      // Heat map gradient
+      heatLow: 0x1e3a5f,
+      heatMid: 0x38bdba,
+      heatHigh: 0xf59e42
+    };
+
+
+    export const NEBULA_COLORS = {
+      void: 0x050505,       // Deepest background
+      dust: 0x1e293b,       // Subtle particulate
+      nebulaPrimary: 0x312e81, // Deep Indigo
+      nebulaSecondary: 0x115e59 // Deep Teal
+    };
+
+
+    export const CARD_DIMENSIONS = {
+      MINI: { w: 140, h: 48, r: 8 },
+      FULL: { w: 200, h: 100, r: 8 }
+    };
+
+
+    export const NODE_HIT_RADII = {
+      HEAT: 15,
+      DOTS: 25,
+      BADGES: 28,
+      PADDING: 15
+    };
+
+
+    export const ZOOM_LEVELS: Record<string, import('../types').ZoomLevelDef> =
+    {
+      // Adjusted zoom thresholds to allow seeing stable clusters before details pop in
+      HEAT: { min: 0.05, max: 0.2, name: 'HEAT MAP', detail: 1 },
+      DOTS: { min: 0.2, max: 0.4, name: 'CLUSTERS', detail: 2 },
+      BADGES: { min: 0.4, max: 0.8, name: 'BADGES', detail: 3 },
+      CARDS_MINI: { min: 0.8, max: 1.5, name: 'MINI CARDS', detail: 4 },
+      CARDS_FULL: { min: 1.5, max: 5.0, name: 'FULL DETAILS', detail: 5 }
+    };
+
+
+    export const DEFAULT_CAMERA_CONFIG: import('../types').CameraConfig = {
+      zoomSensitivity: 0.15,
+      panMomentum: true,
+      panFriction: 0.88,
+      panning: {
+        enabled: true,
+        mode: 'cursor',           // Defaulting to the requested "Cursor/Touchpad" feel
+        activeMode: 'always',     // 'always', 'keyhold', 'keytoggle'
+        activationKey: 'Control', // 'Control', 'Shift', 'Alt', 'Space', 'Meta'
+        speed: 12,                // Maximum pan speed
+        minSpeed: 1,              // Minimum pan speed (for fine control)
+        zoneSize: 100,            // Pixel distance for Edge mode
+        deadzone: 0.15,           // 15% center deadzone for cursor mode
+        smoothing: 0.08,          // Low value = high momentum/smoothness (0.01 - 0.5)
+        speedCurve: 2.5,          // Exponential curve for precision control (1.0 - 5.0)
+        edgePower: 2,             // Easing power for edge panning (1.0 - 4.0)
+        cursorResponse: 'exponential', // Response curve: 'linear', 'exponential', 'sigmoid'
+        invertX: false,
+        invertY: false
+      }
+    };
+
+
+    export const DEFAULT_PARALLAX_CONFIG: import('../types').ParallaxConfig = {
+      enabled: true,
+      strength: 3.0,              // How much z-depth affects visual position (0-10)
+      scaleStrength: 2.0,         // How much z-depth affects scale (0-10)
+      nodeDepthEnabled: true,     // Enable parallax for nodes
+      agentDepthEnabled: true,    // Enable parallax for agents
+      groupDepthEnabled: true,    // Enable parallax for groups
+      edgeDepthEnabled: true      // Enable parallax for edges
+    };
+  src/utils/helpers.ts: >-
+    import { COLORS } from './constants';
+
+    import { NodeData } from '../types';
+
+
+    export function getTypeIcon(type: string): string {
+        const icons: Record<string, string> = {
+            project: '◆',
+            task: '▣',
+            person: '●',
+            milestone: '★',
+            blocker: '⚠'
+        };
+        return icons[type] || '●';
+    }
+
+
+    export function truncate(str: string, len: number): string {
+        return str.length > len ? str.slice(0, len) + '…' : str;
+    }
+
+
+    export function lerpColor(c1: number, c2: number, t: number): number {
+        const r1 = (c1 >> 16) & 0xff;
+        const g1 = (c1 >> 8) & 0xff;
+        const b1 = c1 & 0xff;
+        const r2 = (c2 >> 16) & 0xff;
+        const g2 = (c2 >> 8) & 0xff;
+        const b2 = c2 & 0xff;
+        const r = Math.round(r1 + (r2 - r1) * t);
+        const g = Math.round(g1 + (g2 - g1) * t);
+        const b = Math.round(b1 + (b2 - b1) * t);
+        return (r << 16) | (g << 8) | b;
+    }
+
+
+    export function getHashColor(str: string, colors: number[] =
+    [COLORS.project, COLORS.task, COLORS.person, COLORS.milestone,
+    COLORS.blocker]): number {
+        let hash = 0;
+        for (let j = 0; j < str.length; j++) hash = str.charCodeAt(j) + ((hash << 5) - hash);
+        return colors[Math.abs(hash) % colors.length];
+    }
+
+
+    // Monotone Chain Convex Hull Algorithm
+
+    export function getConvexHull(points: {x: number, y: number}[]): {x: number,
+    y: number}[] {
+        points.sort((a, b) => a.x === b.x ? a.y - b.y : a.x - b.x);
+
+        const cross = (o: {x: number, y: number}, a: {x: number, y: number}, b: {x: number, y: number}) => {
+            return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+        };
+
+        const lower: {x: number, y: number}[] = [];
+        for (const p of points) {
+            while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
+                lower.pop();
+            }
+            lower.push(p);
+        }
+
+        const upper: {x: number, y: number}[] = [];
+        for (let i = points.length - 1; i >= 0; i--) {
+            const p = points[i];
+            while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
+                upper.pop();
+            }
+            upper.push(p);
+        }
+
+        upper.pop();
+        lower.pop();
+        return lower.concat(upper);
+    }
+
+
+    export function getColorHex(type: string): number {
+        return (COLORS as Record<string, number>)[type] || COLORS.task;
+    }
+
+
+    export function getColorString(type: string): string {
+        const hex = getColorHex(type);
+        return `#${hex.toString(16).padStart(6, '0')}`;
+    }
+
+
+    export function searchNodes(nodes: NodeData[], query: string): NodeData[] {
+        if (!query || query.length < 2) return [];
+        
+        const lowerQuery = query.toLowerCase();
+        
+        return nodes
+            .filter(n => {
+                const nameMatch = n.name.toLowerCase().includes(lowerQuery);
+                const typeMatch = n.type.toLowerCase().includes(lowerQuery);
+                return nameMatch || typeMatch;
+            })
+            .sort((a, b) => {
+                // Prioritize Exact Matches or "Starts With"
+                const aName = a.name.toLowerCase();
+                const bName = b.name.toLowerCase();
+                const aStarts = aName.startsWith(lowerQuery);
+                const bStarts = bName.startsWith(lowerQuery);
+                
+                if (aStarts && !bStarts) return -1;
+                if (!aStarts && bStarts) return 1;
+                return 0;
+            })
+            .slice(0, 8); // Max 8 results
+    }
+  src/types.ts: >-
+    export type NodeType = 'project' | 'task' | 'person' | 'milestone' |
+    'blocker';
+
+    export type NodeStatus = 'active' | 'pending' | 'completed' | 'blocked';
+
+
+    export interface NodeData {
+      id: number | string;
+      x: number;
+      y: number;
+      zDepth?: number; // 3D depth for parallax effect (0-1, higher = closer to camera)
+      vx?: number;
+      vy?: number;
+      type: NodeType;
+      status: NodeStatus;
+      name: string;
+      priority: number;
+      progress: number;
+      assignees: number;
+      heat: number;
+      groupId?: string;
+      _isHidden?: boolean;
+      isSleeping?: boolean;
+      [key: string]: string | number | boolean | object | null | undefined;
+    }
+
+
+    export interface EdgeData {
+      source: number; // Index in nodes array
+      target: number; // Index in nodes array
+      strength: number;
+    }
+
+
+    export interface GroupStats {
+      totalNodes: number;
+      avgProgress: number;
+      avgHeat: number;
+    }
+
+
+    export interface GroupData {
+      id: string;
+      name: string;
+      color: number; // Hex color
+      stats?: GroupStats;
+      [key: string]: string | number | boolean | object | null | undefined;
+    }
+
+
+    export interface GraphData {
+      nodes: NodeData[];
+      edges: EdgeData[];
+      groups: GroupData[];
+    }
+
+
+    export interface PhysicsConfig {
+      gravity: number;
+      friction: number;
+      repulsion: number;
+      stiffness: number;
+      collisionRadius: number;
+      groupingForce: number;
+      groupDistance: number;
+      orbitSpeed: number;
+    }
+
+
+    export type GroupingField = 'type' | 'status' | 'priority' | 'groupId';
+
+
+    export type RenderMode = 'react' | 'pixi';
+
+
+    export interface CardScaleConfig {
+      mini: number;
+      full: number;
+    }
+
+
+    export interface ZoomLevelDef {
+      min: number;
+      max: number;
+      name: string;
+      detail: number;
+    }
+
+
+    export interface BackgroundConfig {
+      enabled: boolean;
+      speed: number;
+      opacity: number;
+      nebulaDensity: number;
+    }
+
+
+    export interface ParallaxConfig {
+      enabled: boolean;
+      strength: number; // How much z-depth affects visual position (0-10)
+      scaleStrength: number; // How much z-depth affects scale (0-10)
+      nodeDepthEnabled: boolean; // Enable parallax for nodes
+      agentDepthEnabled: boolean; // Enable parallax for agents
+      groupDepthEnabled: boolean; // Enable parallax for groups
+      edgeDepthEnabled: boolean; // Enable parallax for edges
+    }
+
+
+    export type LayerType = 'agents' | 'nodes' | 'edges' | 'groups';
+
+
+    export interface GraphLayer {
+      type: LayerType;
+      label: string;
+      visible: boolean;
+    }
+
+
+    export interface CameraConfig {
+      zoomSensitivity: number;
+      panMomentum: boolean;
+      panFriction: number;     // 0.0 to 1.0 (For drag flinging)
+      panning: {
+        enabled: boolean;
+        mode: 'edge' | 'cursor'; // 'edge' = Classic RTS, 'cursor' = Joystick/Touchpad feel
+        activeMode: 'always' | 'keyhold' | 'keytoggle'; // 'always' = always on, 'keyhold' = hold key to pan, 'keytoggle' = press to toggle
+        activationKey: 'Control' | 'Shift' | 'Alt' | 'Space' | 'Meta';
+        speed: number;        // Max speed
+        zoneSize: number;     // Pixel distance for Edge mode
+        deadzone: number;     // 0.0-1.0% radius for Cursor mode
+        smoothing: number;    // 0.0-1.0, Lower = more momentum/slide
+        // Granular speed control
+        minSpeed: number;     // Minimum speed (for fine control at edge of deadzone)
+        speedCurve: number;   // 1.0 = linear, 2.0+ = exponential curve for precision
+        // Edge mode specific
+        edgePower: number;    // Easing power for edge panning (1.0 = linear, 2.0+ = ease-in)
+        // Cursor mode specific
+        cursorResponse: 'linear' | 'exponential' | 'sigmoid'; // Response curve type
+        // Invert directions
+        invertX: boolean;
+        invertY: boolean;
+      };
+    }
+
+
+    export interface AgentConfig {
+      enabled: boolean;
+      count: number;
+
+      // === MOVEMENT ===
+      speed: number;
+      acceleration: number;      // How quickly agents reach max speed
+      deceleration: number;      // How quickly agents slow down
+      turnSpeed: number;         // How quickly agents can change direction
+      orbitSpeed: number;
+      orbitRadius: number;
+      orbitTilt: number;         // Orbit plane tilt (0-1)
+      orbitVariation: number;    // Random variation in orbit radius
+
+      // === VISUAL ===
+      size: number;
+      sizeVariation: number;     // Random size variation
+      glowIntensity: number;     // Halo glow strength
+      glowSize: number;          // Halo size multiplier
+      trailLength: number;
+      trailWidth: number;        // Trail thickness
+      trailFade: number;         // How quickly trail fades (0-1)
+      pulseSpeed: number;        // Pulsing animation speed
+
+      // === COLLISION AVOIDANCE ===
+      avoidanceRadius: number;
+      avoidanceStrength: number;
+      avoidanceSmoothing: number; // Smoothing factor for avoidance vectors
+      separationWeight: number;   // How much agents avoid each other
+      alignmentWeight: number;    // How much agents align with neighbors
+      cohesionWeight: number;     // How much agents group together
+
+      // === LASER BEAMING ===
+      beamEnabled: boolean;
+      beamIntensity: number;
+      beamWidth: number;
+      beamRange: number;
+      beamPulseSpeed: number;     // Beam pulsing animation speed
+      beamColorShift: number;     // Color variation in beam (0-1)
+      approachSpeed: number;      // Speed when approaching target
+      approachCurve: number;      // Curvature of approach path (0-1)
+      hoverSpeed: number;         // Speed when hovering around target
+      hoverRadius: number;        // Hover orbit radius
+      hoverJitter: number;        // Random movement when hovering
+
+      // === ENTRANCE/EXIT (WARP) ===
+      warpSpeed: number;
+      warpCurve: number;          // Curvature of warp path
+      entranceSpread: number;     // How spread out entrance positions are
+      exitSpread: number;         // How spread out exit positions are
+      cometTrailLength: number;   // Trail length during warp
+      cometGlowIntensity: number; // Glow intensity during warp
+
+      // === IDLE BEHAVIOR ===
+      idleTimeout: number;        // Seconds before auto-exit (0 = disabled)
+      idleOrbitSpeed: number;     // Orbit speed when idle
+      idleOrbitRadius: number;    // Orbit radius when idle
+      idleWander: number;         // Random wandering when idle
+
+      // === AGENT TYPES ===
+      humanRatio: number;
+      humanSpeedBonus: number;    // Speed multiplier for human agents
+      aiSpeedBonus: number;       // Speed multiplier for AI agents
+      humanColor: string;         // Human agent color (hex)
+      aiColor: string;            // AI agent color (hex)
+
+      // === FORMATION ===
+      formationType: 'swarm' | 'v' | 'line' | 'circle' | 'random';
+      formationTightness: number;  // How tight the formation is
+      formationSpeed: number;     // Speed when in formation
+
+      // === INTERACTION ===
+      hoverScale: number;         // Scale multiplier on hover
+      selectedScale: number;      // Scale multiplier when selected
+      hitRadius: number;          // Hit test radius for interaction
+    }
+approved: false
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: undone
+id: 187

@@ -5,7 +5,9 @@
     "paths": {
       "@/*": ["src/*"]
     },
-    "outDir": "./dist"
+    "outDir": "./dist",
+    "noEmit": false,
+    "emitDeclarationOnly": true
   },
   "include": ["src"]
 }

@@ -1,0 +1,102 @@
+uuid: 05f3be2e-b42c-4d3a-adc2-caade1dae32e
+projectId: quackgraph-visual
+createdAt: '2026-02-02T01:06:11.836Z'
+gitCommitMsg: >-
+  fix(web): add vite alias for @axura/visual source
+
+  - Configured vite.config.ts in apps/web to resolve @axura/visual to
+  packages/axura-visual/src/index.ts - Fixes build failure due to missing dist/
+  in workspace dependency
+promptSummary: >-
+  Updated `apps/web/vite.config.ts` to add an alias for `@axura/visual`.  This
+  points directly to the library's source `index.ts`, resolving build issues
+  caused by missing `dist` artifacts.
+reasoning:
+  - >-
+    The build failure seems to be happening during the `resolveId` phase of
+    Rollup (which Vite uses under the hood) in the `axura-web` package. The
+    repeated stack trace indicates an issue resolving a module, likely the
+    `@axura/visual` workspace package, because `vite` in `apps/web` might not be
+    correctly following the `tsconfig` path mappings or node module resolution
+    for the workspace dependency before it is built.
+  - >-
+    Since `@axura/visual` is a workspace dependency, `bun install` symlinks it.
+    However, the `package.json` for `@axura/visual` points `main` and `module`
+    to `./dist/...`, which doesn't exist yet if the build happens concurrently
+    or if the consumer tries to resolve it before the producer has finished
+    building.
+  - >-
+    For a smoother dev/build experience in a monorepo without building the
+    library first every time, we typically rely on:
+  - >-
+    1.  **Path Aliases:** Already configured in `apps/web/tsconfig.json` and
+    `vite.config.ts`.
+  - >-
+    2.  **Vite Configuration:** Ensure Vite in the consumer knows to resolve the
+    *source* of the library, not the missing *dist*.
+  - >-
+    The `apps/web/vite.config.ts` currently has an alias for `@/` but not for
+    `@axura/visual`. While `tsconfig` helps the IDE and `tsc`, Vite needs its
+    own alias to handle the import during build/serve if we want to skip the
+    pre-build step.
+  - >-
+    I will update `apps/web/vite.config.ts` to alias `@axura/visual` to the
+    source entry point. This allows `axura-web` to build/dev against the raw TS
+    source of the library, which is generally preferred for internal monorepo
+    development.
+  - >-
+    Additionally, I'll ensure the library builds successfully on its own first.
+    The error log suggests `axura-web` failed, but `@axura/visual` seemed to be
+    running. If we want `axura-web` to consume the *built* artifact in
+    production builds (not dev), we should ensure the library is built first.
+    However, for simplicity and robustness in this setup, relying on source
+    aliases for both dev and build in the consumer is safer unless we set up
+    strict build orchestration (e.g., Turborepo).
+  - >-
+    Let's stick to the source alias strategy for now as it fixes the "missing
+    dist" issue immediately.
+operations:
+  - type: write
+    path: apps/web/vite.config.ts
+    content: |-
+      import { defineConfig } from 'vite';
+      import react from '@vitejs/plugin-react-swc';
+      import path from 'path';
+
+      export default defineConfig({
+        plugins: [react()],
+        resolve: {
+          alias: {
+            '@': path.resolve(__dirname, './src'),
+            '@axura/visual': path.resolve(__dirname, '../../packages/axura-visual/src/index.ts')
+          },
+        },
+        server: {
+          port: 3000
+        }
+      });
+    patchStrategy: replace
+snapshot:
+  apps/web/vite.config.ts: |-
+    import { defineConfig } from 'vite';
+    import react from '@vitejs/plugin-react-swc';
+    import path from 'path';
+
+    export default defineConfig({
+      plugins: [react()],
+      resolve: {
+        alias: {
+          '@': path.resolve(__dirname, './src'),
+        },
+      },
+      server: {
+        port: 3000
+      }
+    });
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 192

@@ -1,0 +1,123 @@
+uuid: 4210d322-8344-41d8-bd2f-d89345224e75
+projectId: quackgraph-visual
+createdAt: '2026-02-02T00:59:58.584Z'
+gitCommitMsg: >-
+  fix: typescript path mapping for monorepo
+
+  - Added paths alias in apps/web/tsconfig.json for @axura/visual source
+  resolution - Updated root tsconfig.json with project references to workspaces
+promptSummary: >-
+  Fixed `Cannot find module '@axura/visual'` error by adding path mapping in
+  `apps/web/tsconfig.json` to point directly to the package source. Updated root
+  `tsconfig.json` to include references to `packages/axura-visual` and
+  `apps/web` for correct `tsc -b` execution.
+reasoning:
+  - >-
+    To fix the module resolution errors, I need to map the `@axura/visual`
+    import in the consumer app (`apps/web`) directly to the source code of the
+    package (`packages/axura-visual/src/index.ts`). This ensures TypeScript can
+    resolve the types during development without waiting for the package to be
+    built into `dist/`.
+  - >-
+    I will also update the root `tsconfig.json` to explicitly reference the
+    workspaces, enabling proper build orchestration when running `tsc -b` from
+    the root.
+operations:
+  - type: write
+    path: apps/web/tsconfig.json
+    content: |-
+      {
+        "extends": "../../tsconfig.json",
+        "compilerOptions": {
+          "baseUrl": ".",
+          "paths": {
+            "@/*": ["src/*"],
+            "@axura/visual": ["../../packages/axura-visual/src/index.ts"]
+          }
+        },
+        "include": ["src"],
+        "references": [
+          { "path": "../../packages/axura-visual" }
+        ]
+      }
+    patchStrategy: replace
+  - type: write
+    path: tsconfig.json
+    content: |-
+      {
+        "files": [],
+        "references": [
+          { "path": "./packages/axura-visual" },
+          { "path": "./apps/web" }
+        ],
+        "compilerOptions": {
+          "target": "ES2020",
+          "useDefineForClassFields": true,
+          "lib": ["ES2020", "DOM", "DOM.Iterable"],
+          "module": "ESNext",
+          "skipLibCheck": true,
+          "moduleResolution": "bundler",
+          "allowImportingTsExtensions": true,
+          "resolveJsonModule": true,
+          "isolatedModules": true,
+          "noEmit": true,
+          "jsx": "react-jsx",
+          "strict": true,
+          "noUnusedLocals": true,
+          "noUnusedParameters": true,
+          "noFallthroughCasesInSwitch": true,
+          "composite": true,
+          "declaration": true,
+          "declarationMap": true,
+          "forceConsistentCasingInFileNames": true
+        },
+        "exclude": ["node_modules", "dist", "build"]
+      }
+    patchStrategy: replace
+snapshot:
+  apps/web/tsconfig.json: |-
+    {
+      "extends": "../../tsconfig.json",
+      "compilerOptions": {
+        "baseUrl": ".",
+        "paths": {
+          "@/*": ["src/*"]
+        }
+      },
+      "include": ["src"],
+      "references": [
+        { "path": "../../packages/axura-visual" }
+      ]
+    }
+  tsconfig.json: |-
+    {
+      "compilerOptions": {
+        "target": "ES2020",
+        "useDefineForClassFields": true,
+        "lib": ["ES2020", "DOM", "DOM.Iterable"],
+        "module": "ESNext",
+        "skipLibCheck": true,
+        "moduleResolution": "bundler",
+        "allowImportingTsExtensions": true,
+        "resolveJsonModule": true,
+        "isolatedModules": true,
+        "noEmit": true,
+        "jsx": "react-jsx",
+        "strict": true,
+        "noUnusedLocals": true,
+        "noUnusedParameters": true,
+        "noFallthroughCasesInSwitch": true,
+        "composite": true,
+        "declaration": true,
+        "declarationMap": true,
+        "forceConsistentCasingInFileNames": true
+      },
+      "exclude": ["node_modules", "dist", "build"]
+    }
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 190

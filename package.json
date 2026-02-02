@@ -1,30 +1,18 @@
 {
-  "name": "workforce-graph-visual",
-  "version": "1.0.0",
+  "name": "axura-visual-monorepo",
+  "private": true,
+  "version": "0.0.0",
   "type": "module",
-  "files": ["dist"],
-  "main": "./dist/workforce-graph.umd.js",
-  "module": "./dist/workforce-graph.es.js",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "import": "./dist/workforce-graph.es.js",
-      "require": "./dist/workforce-graph.umd.js"
-    }
-  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
-    "preview": "vite preview",
-    "check": "bun tsc -b",
-    "lint": "bun biome check .",
-    "lint:fix": "bun biome check --write .",
-    "typecheck": "bun tsc -b --noEmit",
-    "validate": "bun tsc -b && bun biome check ."
-  },
-  "peerDependencies": {
-    "react": "18.3.1",
-    "react-dom": "18.3.1"
+    "dev": "bun --filter axura-web dev",
+    "build": "bun --filter '*' build",
+    "check": "bun --filter '*' check",
+    "lint": "biome check .",
+    "format": "biome check --write ."
   },
   "dependencies": {
     "clsx": "2.1.1",

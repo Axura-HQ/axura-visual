@@ -1,6 +1,6 @@
 import * as PIXI from 'pixi.js';
 import gsap from 'gsap';
-import { GraphData, NodeData, EdgeData, RenderMode, CardScaleConfig, NodeType, ParallaxConfig } from '../../types';
+import { GraphData, NodeData, EdgeData, RenderMode, CardScaleConfig, NodeType } from '../../types';
 import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII } from '../../utils/constants';
 import { lerpColor, getTypeIcon } from '../../utils/helpers';
 import { GroupSystem } from './GroupSystem';

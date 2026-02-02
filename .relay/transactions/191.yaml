@@ -1,0 +1,76 @@
+uuid: 73bf6ea8-55c8-4d82-a3f9-f1dd30021dfa
+projectId: quackgraph-visual
+createdAt: '2026-02-02T01:04:59.405Z'
+gitCommitMsg: 'fix: correct bun filter package name in dev script'
+promptSummary: >-
+  Updated root `dev` script to filter by the correct package name `axura-web`
+  instead of `web`.
+reasoning:
+  - >-
+    To resolve the "No packages matched the filter" error, I need to update the
+    `dev` script in the root `package.json` to use the correct package name
+    defined in `apps/web/package.json`, which is `axura-web`.
+operations:
+  - type: write
+    path: package.json
+    content: |
+      --- package.json
+      +++ package.json
+      @@ -8,7 +8,7 @@
+           "apps/*"
+         ],
+         "scripts": {
+      -    "dev": "bun --filter web dev",
+      +    "dev": "bun --filter axura-web dev",
+           "build": "bun --filter '*' build",
+           "check": "bun --filter '*' check",
+           "lint": "biome check .",
+    patchStrategy: standard-diff
+snapshot:
+  package.json: |-
+    {
+      "name": "axura-visual-monorepo",
+      "private": true,
+      "version": "0.0.0",
+      "type": "module",
+      "workspaces": [
+        "packages/*",
+        "apps/*"
+      ],
+      "scripts": {
+        "dev": "bun --filter web dev",
+        "build": "bun --filter '*' build",
+        "check": "bun --filter '*' check",
+        "lint": "biome check .",
+        "format": "biome check --write ."
+      },
+      "dependencies": {
+        "clsx": "2.1.1",
+        "gsap": "^3.12.5",
+        "lucide-react": "^0.563.0",
+        "pixi.js": "8.15.0",
+        "tailwind-merge": "2.6.0",
+        "zustand": "4.5.7"
+      },
+      "devDependencies": {
+        "@biomejs/biome": "1.9.4",
+        "@types/react": "18.3.27",
+        "@types/react-dom": "18.3.7",
+        "@types/node": "20.19.30",
+        "@vitejs/plugin-react-swc": "3.11.0",
+        "autoprefixer": "10.4.23",
+        "postcss": "8.5.6",
+        "tailwindcss": "3.4.19",
+        "typescript": "5.9.3",
+        "vite": "5.4.21",
+        "react": "18.3.1",
+        "react-dom": "18.3.1"
+      }
+    }
+approved: true
+linesAdded: null
+linesRemoved: null
+linesDifference: null
+gitCommittedAt: null
+status: committed
+id: 191

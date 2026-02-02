@@ -7,7 +7,7 @@
     },
     "files": {
         "ignoreUnknown": false,
-        "ignore": ["dist", "node_modules", ".relay", "relay.config.json", "repomix.config.json"]
+        "ignore": ["dist", "build", "node_modules", ".relay", "relay.config.json", "repomix.config.json"]
     },
     "formatter": {
         "enabled": false
