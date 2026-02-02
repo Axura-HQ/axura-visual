@@ -2,6 +2,7 @@
   "name": "@axura/renderer-pixi",
   "version": "1.0.0",
   "type": "module",
+  "license": "AGPL-3.0-or-later",
   "main": "./dist/index.umd.js",
   "module": "./dist/index.es.js",
   "types": "./dist/src/index.d.ts",

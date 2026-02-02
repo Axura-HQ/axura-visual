@@ -26,6 +26,10 @@ add amazing holographic legends
 
 remove all labels from grouping and agents fleet in canvas
 
+===
+
+set the license as agpl so user need to contribute the code if not, should pay enterprise license
+
 === DONE
 
 lets make the project as bun monorepo --filter in packages/ with @ schema and apps/web as the consumer . the vision is to let any graph db like neo4j, falkordb etc having amazing graph visual ... so consumer is only the example of how to use the everything in super simple e2e type safe config based. the name is axura-visual.
