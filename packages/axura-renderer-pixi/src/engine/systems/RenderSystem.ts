@@ -5,6 +5,7 @@ import { COLORS, CARD_DIMENSIONS, NODE_HIT_RADII, lerpColor, getTypeIcon, GroupS
 import { CameraSystem } from './CameraSystem';
 import { createPixiMiniCard } from '../visuals/PixiMiniCard';
 import { createPixiFullCard } from '../visuals/PixiFullCard';
+import { createHolographicLabel, HolographicLabel } from '../visuals/HolographicLabel';
 
 // Extended type definitions for PIXI.Container with custom properties
 interface NodeSprite extends PIXI.Container {
@@ -336,6 +337,13 @@ export class RenderSystem extends BaseSystem {
         fullCard.visible = false;
         container.addChild(fullCard);
 
+        // Level 6: Holographic Label (Hidden by default, appears on hover)
+        const holographicLabel = createHolographicLabel(node);
+        holographicLabel.label = 'holographicLabel';
+        holographicLabel.visible = false;
+        holographicLabel.y = 40; // Position below the node
+        container.addChild(holographicLabel);
+
         container.on('pointerover', () => {
             onHover(node.id);
             this.animateHover(container, true);
@@ -361,9 +369,22 @@ export class RenderSystem extends BaseSystem {
         if (container.isHiding) return;
         if (container.scale.x < 0.01) return;
 
+        // Get holographic label
+        const holographicLabel = container.getChildByLabel('holographicLabel') as HolographicLabel;
+        
+        if (holographicLabel) {
+            // Expand/collapse holographic label on hover
+            if (isHovered) {
+                holographicLabel.expand();
+            } else {
+                holographicLabel.collapse();
+            }
+        }
+        
+        // Keep node scale at 1.0 (don't expand the node itself)
         gsap.to(container.scale, {
-            x: isHovered ? 1.2 : 1.0,
-            y: isHovered ? 1.2 : 1.0,
+            x: 1.0,
+            y: 1.0,
             duration: 0.3,
             ease: "back.out(2)"
         });
@@ -425,6 +446,12 @@ export class RenderSystem extends BaseSystem {
                 if (badge) badge.scale.set(parallaxScale);
                 if (miniCard) miniCard.scale.set(this.cardScale.mini * parallaxScale);
                 if (fullCard) fullCard.scale.set(this.cardScale.full * parallaxScale);
+                
+                // Apply parallax scale to holographic label
+                const holographicLabel = sprite.getChildByLabel('holographicLabel') as HolographicLabel;
+                if (holographicLabel) {
+                    holographicLabel.scale.set(parallaxScale);
+                }
             }
         });
     }
@@ -573,7 +600,21 @@ export class RenderSystem extends BaseSystem {
         this.drawEdges(data, cameraSystem, groupSystem); // Pass group system for parallax consistency
         this.syncGuides(data.nodes, groupSystem); // Pass group system for parallax consistency
         this.syncSprites(data.nodes, groupSystem); // Apply parallax effect with group system
+        this.updateHolographicLabels(); // Update holographic label animations
         this.updateDetailLevel(cameraSystem);
+    }
+
+    /**
+     * Update all holographic labels with animation effects
+     */
+    private updateHolographicLabels() {
+        this.nodeSprites.forEach(sprite => {
+            const holographicLabel = sprite.getChildByLabel('holographicLabel') as HolographicLabel;
+            if (holographicLabel && holographicLabel.visible) {
+                // Update holographic effects with delta time (approximate 16ms per frame)
+                holographicLabel.update(16);
+            }
+        });
     }
 
     resetNodeVisuals() {

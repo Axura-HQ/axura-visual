@@ -22,11 +22,11 @@ single tap/click at focused node on full card detail(react/pixi) LOD, should ope
 
 add amazing holographic legends
 
-===
+=== DONE
 
 remove all labels from grouping and agents fleet in canvas
 
-===
+=== DONE
 
 set the license as agpl so user need to contribute the code if not, should pay enterprise license
 
@@ -109,7 +109,7 @@ fix minimap
 
 pixi: add depth perceived and cool smoky nebulas cloud effect so everything as good as Ephemeris YrdVaab game
 
-=== DOING
+=== DONE
 
 lets add new type of node which is agent. implement it as AgentSystem, dont forget the laser beaming to nodes to represent human or ai working on task nodes and amazing UI UX.... but first create the Agent visuals as amazing fleet floating around like  Ephemeris YrdVaab game... then continue the interaction beaming lasers to nodes after my mark
 
@@ -287,7 +287,7 @@ cursor on viewport edge should auto pan the camera
 
 the edge panning should be smooth and momentum force, should also work for corner panning where side up/down is moving parallel
 
-===
+=== DONE
 
 can you improve the performance because when load the react, the pixi feel lag.
 
